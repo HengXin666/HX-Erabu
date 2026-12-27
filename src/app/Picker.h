@@ -55,6 +55,7 @@ public:
     static Picker *create(QQmlEngine *, QJSEngine *);
 
     void setWindow(QQuickWindow *window);
+    bool windowFocused() const { return m_window && m_window->isActive(); }
     void setUiAvailable(bool ok) { m_uiOk = ok; }
     bool available() const override { return m_uiOk && m_window; }
     bool busy() const override { return m_id != 0; }

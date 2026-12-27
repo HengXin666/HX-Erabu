@@ -1,5 +1,6 @@
 // org.hx.Erabu1 at /org/hx/Erabu: a Shown(ms) signal per opened dialog for benches, and with --test-hooks
-// TestAccept(paths) / TestState() so a test can finish a dialog without input
+// TestAccept(paths) / TestState() so a test can finish a dialog without input, and TestHang() which blocks the
+// event loop for good after replying (watchdog tests)
 #pragma once
 
 #include <QDBusContext>
@@ -21,6 +22,7 @@ public slots:
     double LastOpenMs() const;
     QString TestAccept(const QStringList &paths, const QString &name);
     QString TestState() const;
+    void TestHang();
 
 signals:
     void Shown(double ms);

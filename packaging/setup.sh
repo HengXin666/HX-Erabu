@@ -8,7 +8,8 @@
 #                                kde-portals.conf, then restarts xdg-desktop-portal (unless NO_RESTART=1)
 #   setup.sh status              routing, unit state, what xdg-desktop-portal loaded
 #   setup.sh uninstall           routes back to KDE and removes everything install wrote
-# hx-erabu.service runs hx-erabu-fallback.service (route kde) when it fails, so a crash puts KDE back.
+# hx-erabu.service runs hx-erabu-fallback.service (route kde) when it fails, so a crash, or a hang the systemd
+# watchdog kills after 10 s, puts KDE back.
 # Environment: APPS_DIR (default ~/Apps), NO_RESTART=1 (do not restart xdg-desktop-portal)
 set -euo pipefail
 
@@ -106,6 +107,11 @@ BusName=${BUS_NAME}
 ExecStart=${APPIMAGE} --portal
 Restart=no
 Slice=session.slice
+# the event loop pings every few seconds (Watchdog.cpp); a hang is killed outright, which fails the unit
+# and runs OnFailure, so a browser waits at most WatchdogSec before its portal call errors out
+WatchdogSec=10
+WatchdogSignal=SIGKILL
+NotifyAccess=all
 EOT
     put "${UNIT_DIR}/hx-erabu-fallback.service" 0644 <<EOT
 [Unit]
@@ -156,5 +162,5 @@ case "${1:-}" in
     route) route "${2:-}" ;;
     status) status ;;
     uninstall) uninstall_all ;;
-    *) sed -n '2,12p' "${BASH_SOURCE[0]}"; exit 2 ;;
+    *) sed -n '2,13p' "${BASH_SOURCE[0]}"; exit 2 ;;
 esac

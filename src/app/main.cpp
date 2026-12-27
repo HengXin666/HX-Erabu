@@ -4,7 +4,8 @@
 //   hx-erabu bench --soak N        open/close latency and memory of the running service (--idle S, --via-portal)
 //   hx-erabu --shot DIR            render the picker for a set of requests to PNGs and quit (--theme, --folder)
 //   hx-erabu --self-test           load the UI without a window and quit (CI smoke test)
-// --portal options: --test-hooks (TestAccept over D-Bus), --bus-name NAME (a second instance for tests)
+// --portal options: --test-hooks (TestAccept, TestHang over D-Bus), --bus-name NAME (a second instance for tests)
+// Under systemd WatchdogSec= the service pings the watchdog from its event loop (Watchdog.h)
 #include "Bench.h"
 #include "DBusPlain.h"
 #include "DesktopFiles.h"
@@ -14,6 +15,7 @@
 #include "PortalService.h"
 #include "Shooter.h"
 #include "Stats.h"
+#include "Watchdog.h"
 
 #include <HxUi/HxUi.h>
 
@@ -148,5 +150,7 @@ int main(int argc, char *argv[])
         qWarning("hx-erabu: %s is already owned", qPrintable(p.value(busName)));
         return 0;
     }
+    if (const int ms = erabu::startWatchdog(&app))
+        qInfo("hx-erabu: systemd watchdog ping every %d ms", ms);
     return app.exec();
 }

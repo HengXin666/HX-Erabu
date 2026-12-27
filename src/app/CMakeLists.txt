@@ -9,6 +9,7 @@ qt_add_executable(hx-erabu
     Session.h
     Shooter.cpp Shooter.h
     Stats.cpp Stats.h
+    Watchdog.cpp Watchdog.h
 )
 
 file(GLOB ERABU_QML CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/qml/*.qml)

@@ -5,6 +5,8 @@
 #include <QDBusConnection>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QThread>
+#include <QTimer>
 
 namespace erabu {
 
@@ -29,9 +31,23 @@ QString Stats::TestAccept(const QStringList &paths, const QString &name)
     return m_picker->accept(paths);
 }
 
+void Stats::TestHang()
+{
+    if (!m_hooks) {
+        sendErrorReply(QDBusError::AccessDenied, QStringLiteral("start with --test-hooks"));
+        return;
+    }
+    qWarning("hx-erabu: TestHang, the event loop stops now");
+    QTimer::singleShot(0, [] {
+        for (;;)
+            QThread::sleep(3600);
+    });
+}
+
 QString Stats::TestState() const
 {
     const QJsonObject o{{QStringLiteral("active"), m_picker->active()},
+                        {QStringLiteral("focused"), m_picker->windowFocused()},
                         {QStringLiteral("mode"), m_picker->mode()},
                         {QStringLiteral("folder"), m_picker->folder()},
                         {QStringLiteral("count"), m_picker->files()->rowCount()},

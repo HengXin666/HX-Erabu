@@ -25,8 +25,8 @@ hx-erabu-setup uninstall                                       # everything back
 `install` copies the AppImage to `~/Apps`, writes the D-Bus service, `hx-erabu.service` (with
 `OnFailure=hx-erabu-fallback.service`), the portal file and `~/.local/bin/hx-pick`, then sets
 `org.freedesktop.impl.portal.FileChooser=hxerabu;kde` in `~/.config/xdg-desktop-portal/kde-portals.conf` (a copy of
-the system file, so every other portal stays KDE's) and restarts xdg-desktop-portal. If hx-erabu ever fails, the
-fallback unit routes the file chooser back to KDE; a picker UI that cannot load forwards each request to KDE.
+the system file, so every other portal stays KDE's) and restarts xdg-desktop-portal. If hx-erabu ever fails, or hangs
+long enough for the systemd watchdog (10 s) to kill it, the fallback unit routes the file chooser back to KDE; a picker UI that cannot load forwards each request to KDE.
 
 ## hx-pick
 
