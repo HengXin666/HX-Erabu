@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=HX-Erabu
+GenericName=File Picker
+GenericName[zh_CN]=文件选择器
+Comment=Pick files for other apps (xdg-desktop-portal backend)
+Comment[zh_CN]=替其他应用选文件 (xdg-desktop-portal 后端)
+Exec=hx-erabu --portal
+TryExec=hx-erabu
+Icon=hx-erabu
+Terminal=false
+NoDisplay=true
+Categories=System;Utility;Qt;
+StartupWMClass=hx-erabu

@@ -1,0 +1,153 @@
+// The picker window's state for QML (singleton Picker): the request being answered, the folder and its
+// history, places and devices, view settings; also the PickerHost the portal hands requests to
+#pragma once
+
+#include "FolderModel.h"
+#include "Session.h"
+#include "ViewStore.h"
+
+#include <QElapsedTimer>
+#include <QFileSystemWatcher>
+#include <QPointer>
+#include <QQmlEngine>
+#include <QQuickWindow>
+#include <QSocketNotifier>
+
+class QFileSystemModel;
+
+namespace erabu {
+
+class IconTheme;
+
+class Picker : public PickerHost
+{
+    Q_OBJECT
+    QML_ELEMENT
+    QML_SINGLETON
+    Q_PROPERTY(bool active READ active NOTIFY activeChanged)
+    Q_PROPERTY(QString mode READ mode NOTIFY requestChanged)
+    Q_PROPERTY(QString title READ title NOTIFY requestChanged)
+    Q_PROPERTY(QString acceptLabel READ acceptLabel NOTIFY requestChanged)
+    Q_PROPERTY(bool multiple READ multiple NOTIFY requestChanged)
+    Q_PROPERTY(bool directory READ directory NOTIFY requestChanged)
+    Q_PROPERTY(QStringList filters READ filters NOTIFY requestChanged)
+    Q_PROPERTY(int currentFilter READ currentFilter WRITE setCurrentFilter NOTIFY currentFilterChanged)
+    Q_PROPERTY(QVariantList choices READ choices NOTIFY choicesChanged)
+    Q_PROPERTY(QString currentName READ currentName WRITE setCurrentName NOTIFY currentNameChanged)
+    Q_PROPERTY(QString folder READ folder NOTIFY folderChanged)
+    Q_PROPERTY(bool canBack READ canBack NOTIFY folderChanged)
+    Q_PROPERTY(bool canForward READ canForward NOTIFY folderChanged)
+    Q_PROPERTY(QString view READ view WRITE setView NOTIFY viewChanged)
+    Q_PROPERTY(erabu::FolderModel *files READ files CONSTANT)
+    Q_PROPERTY(QAbstractItemModel *tree READ tree NOTIFY treeChanged)
+    Q_PROPERTY(QVariantList places READ places NOTIFY placesChanged)
+    Q_PROPERTY(QVariantList devices READ devices NOTIFY devicesChanged)
+    Q_PROPERTY(bool showHidden READ showHidden WRITE setShowHidden NOTIFY showHiddenChanged)
+    Q_PROPERTY(bool systemDark READ systemDark CONSTANT)
+    Q_PROPERTY(QString homePath READ homePath CONSTANT)
+    Q_PROPERTY(double lastOpenMs READ lastOpenMs NOTIFY shown)
+
+public:
+    // not default constructible, so QML takes the instance main() made through create()
+    explicit Picker(const QString &viewStoreFile, QObject *parent = nullptr);
+    ~Picker() override;
+    static void setInstance(Picker *p);
+    static Picker *create(QQmlEngine *, QJSEngine *);
+
+    void setWindow(QQuickWindow *window);
+    bool windowFocused() const { return m_window && m_window->isActive(); }
+    void setUiAvailable(bool ok) { m_uiOk = ok; }
+    bool available() const override { return m_uiOk && m_window; }
+    bool busy() const override { return m_id != 0; }
+    void begin(quint64 id, const PickRequest &request) override;
+    void cancel(quint64 id) override;
+
+    bool active() const { return m_id != 0; }
+    QString mode() const;
+    QString title() const;
+    QString acceptLabel() const;
+    bool multiple() const { return m_req.multiple; }
+    bool directory() const { return m_req.directory; }
+    QStringList filters() const;
+    int currentFilter() const { return m_filter; }
+    void setCurrentFilter(int i);
+    QVariantList choices() const;
+    QString currentName() const { return m_name; }
+    void setCurrentName(const QString &n);
+    QString folder() const { return m_files.folder(); }
+    bool canBack() const { return m_pos > 0; }
+    bool canForward() const { return m_pos + 1 < m_history.size(); }
+    QString view() const { return m_view.view; }
+    void setView(const QString &v);
+    FolderModel *files() { return &m_files; }
+    QAbstractItemModel *tree() const;
+    QVariantList places() const { return m_places; }
+    QVariantList devices() const { return m_devices; }
+    bool showHidden() const { return m_files.showHidden(); }
+    void setShowHidden(bool on);
+    bool systemDark() const;
+    QString homePath() const;
+    double lastOpenMs() const { return m_lastOpenMs; }
+
+    Q_INVOKABLE void navigate(const QString &path);
+    Q_INVOKABLE void back();
+    Q_INVOKABLE void forward();
+    Q_INVOKABLE void up();
+    Q_INVOKABLE void sortBy(const QString &key, bool ascending);
+    Q_INVOKABLE void setChoice(const QString &id, const QString &value);
+    Q_INVOKABLE QStringList complete(const QString &typed) const;
+    Q_INVOKABLE QModelIndex treeIndex(const QString &path) const;
+    Q_INVOKABLE QString treePath(const QModelIndex &index) const;
+    Q_INVOKABLE bool exists(const QString &path) const;
+    Q_INVOKABLE QString folderIcon(const QString &name, bool expanded) const;
+    Q_INVOKABLE QString savePath(const QString &name) const; // absolute target of the typed name
+    // accept the selected paths (open), the typed name (save) or the folder (directory, save files)
+    Q_INVOKABLE QString accept(const QStringList &selected);
+    Q_INVOKABLE void reject();
+
+signals:
+    void activeChanged();
+    void requestChanged();
+    void currentFilterChanged();
+    void choicesChanged();
+    void currentNameChanged();
+    void folderChanged();
+    void viewChanged();
+    void treeChanged();
+    void placesChanged();
+    void devicesChanged();
+    void showHiddenChanged();
+    void shown(double ms);
+    void reveal(const QString &path); // select this entry once the folder lists
+
+private:
+    void end(Response response, const PickResult &result);
+    void go(const QString &path, bool record);
+    void loadPlaces();
+    void loadDevices();
+    void release();
+
+    QPointer<QQuickWindow> m_window;
+    bool m_uiOk = false;
+    quint64 m_id = 0;
+    PickRequest m_req;
+    int m_filter = -1;
+    QString m_name;
+    QList<Choice> m_choices;
+    FolderModel m_files;
+    QFileSystemModel *m_tree = nullptr;
+    QStringList m_history;
+    qsizetype m_pos = -1;
+    FolderView m_view;
+    ViewStore m_store;
+    QSharedPointer<const IconTheme> m_theme;
+    QVariantList m_places;
+    QVariantList m_devices;
+    QFileSystemWatcher m_configWatch;
+    QSocketNotifier *m_mounts = nullptr;
+    int m_mountsFd = -1;
+    QElapsedTimer m_openClock;
+    double m_lastOpenMs = -1;
+};
+
+} // namespace erabu

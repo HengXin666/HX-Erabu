@@ -1,0 +1,47 @@
+# hx-erabu: portal backend, picker UI (QML module HxErabu on HX-UI-Qt), hx-pick and bench
+qt_add_executable(hx-erabu
+    main.cpp
+    Bench.cpp Bench.h
+    DBusPlain.cpp DBusPlain.h
+    ImageProviders.cpp ImageProviders.h
+    PickCli.cpp PickCli.h
+    PortalService.cpp PortalService.h
+    Session.h
+    Shooter.cpp Shooter.h
+    Stats.cpp Stats.h
+    Watchdog.cpp Watchdog.h
+)
+
+file(GLOB ERABU_QML CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/qml/*.qml)
+list(SORT ERABU_QML)
+foreach(f ${ERABU_QML})
+    get_filename_component(n ${f} NAME)
+    set_source_files_properties(${f} PROPERTIES QT_RESOURCE_ALIAS ${n})
+endforeach()
+
+qt_add_qml_module(hx-erabu
+    URI HxErabu
+    VERSION 1.0
+    QML_FILES ${ERABU_QML}
+    SOURCES Picker.cpp PickerFlow.cpp Picker.h
+)
+
+target_include_directories(hx-erabu PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(hx-erabu PRIVATE ERABU_VERSION="${PROJECT_VERSION}")
+target_compile_options(hx-erabu PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra>)
+target_link_libraries(hx-erabu PRIVATE Erabu::Core Qt6::DBus Qt6::Quick Qt6::QuickControls2)
+hxui_link(hx-erabu)
+
+include(GNUInstallDirs)
+install(TARGETS hx-erabu RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES ${PROJECT_SOURCE_DIR}/packaging/hx-erabu.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(FILES ${PROJECT_SOURCE_DIR}/packaging/hx-erabu.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+
+if(ERABU_BUILD_TESTS)
+    # PickCli filter parsing and the portal result marshalling, without the UI
+    add_executable(tst_app tests/tst_app.cpp PickCli.cpp PickCli.h DBusPlain.cpp DBusPlain.h PortalService.cpp PortalService.h Session.h)
+    target_include_directories(tst_app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(tst_app PRIVATE Erabu::Core Qt6::DBus Qt6::Test)
+    set_target_properties(tst_app PROPERTIES AUTOMOC ON)
+    add_test(NAME tst_app COMMAND tst_app)
+endif()

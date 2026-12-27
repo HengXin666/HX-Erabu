@@ -1,0 +1,300 @@
+// Picker's request flow: begin, navigation and history, completion, accept and release
+#include "Picker.h"
+
+#include "DesktopFiles.h"
+#include "IconTheme.h"
+
+#include <QDir>
+#include <QFileInfo>
+#include <QFileSystemModel>
+#include <QGuiApplication>
+#include <QQuickWindow>
+#include <QUrl>
+
+#include <malloc.h>
+
+namespace erabu {
+
+namespace {
+
+void trimHeap()
+{
+#ifdef __GLIBC__
+    malloc_trim(0);
+#endif
+}
+
+} // namespace
+
+QAbstractItemModel *Picker::tree() const
+{
+    return m_tree;
+}
+
+void Picker::begin(quint64 id, const PickRequest &request)
+{
+    m_openClock.start();
+    m_id = id;
+    m_req = request;
+    m_choices = request.choices;
+    m_name = request.currentName;
+    m_filter = -2;
+    setCurrentFilter(request.currentFilter);
+    m_files.setDirectoriesOnly(request.directory);
+    m_files.setShowHidden(kdeShowHidden());
+    m_files.setShowNoise(false);
+
+    m_tree = new QFileSystemModel(this);
+    m_tree->setOptions(QFileSystemModel::DontUseCustomDirectoryIcons | QFileSystemModel::DontWatchForChanges);
+    m_tree->setFilter(QDir::AllDirs | QDir::NoDotAndDotDot | (m_files.showHidden() ? QDir::Hidden : QDir::Filters{}));
+    m_tree->setRootPath(QStringLiteral("/"));
+    emit treeChanged();
+
+    QString start = request.currentFolder;
+    if (start.isEmpty() || !QFileInfo(start).isDir())
+        start = m_store.lastFolder(request.appId);
+    if (start.isEmpty() || !QFileInfo(start).isDir())
+        start = QDir::homePath();
+    m_history.clear();
+    m_pos = -1;
+    go(start, true);
+    emit requestChanged();
+    emit currentNameChanged();
+    emit choicesChanged();
+    emit activeChanged();
+    if (!request.currentFile.isEmpty() && request.mode == PickMode::Open)
+        emit reveal(QFileInfo(request.currentFile).fileName());
+
+    if (m_window) {
+        const QString parent = request.parentWindow;
+        if (parent.startsWith(QLatin1String("x11:"))) {
+            bool ok = false;
+            const WId wid = parent.mid(4).toULongLong(&ok, 16);
+            if (ok && QGuiApplication::platformName() == QLatin1String("xcb"))
+                m_window->setTransientParent(QWindow::fromWinId(wid));
+        }
+        m_window->setModality(request.modal ? Qt::ApplicationModal : Qt::NonModal);
+        m_window->show();
+        m_window->raise();
+        m_window->requestActivate();
+    }
+}
+
+void Picker::cancel(quint64 id)
+{
+    if (id == m_id)
+        release();
+}
+
+void Picker::reject()
+{
+    end(Response::Cancelled, {});
+}
+
+void Picker::end(Response response, const PickResult &result)
+{
+    const quint64 id = m_id;
+    if (!id)
+        return;
+    release();
+    emit finished(id, response, result);
+}
+
+void Picker::release()
+{
+    m_id = 0;
+    if (m_window) {
+        if (QWindow *tp = m_window->transientParent()) {
+            m_window->setTransientParent(nullptr);
+            if (tp->parent() == nullptr && tp != m_window.data())
+                tp->deleteLater();
+        }
+        m_window->hide();
+    }
+    m_files.setFolder({});
+    m_files.setFilterText({});
+    delete m_tree;
+    m_tree = nullptr;
+    emit treeChanged();
+    emit activeChanged();
+    m_store.save();
+    if (m_window)
+        m_window->releaseResources();
+    if (auto *engine = qmlEngine(this))
+        engine->trimComponentCache();
+    trimHeap();
+}
+
+void Picker::go(const QString &path, bool record)
+{
+    const QString clean = path.startsWith(QLatin1String("recent:")) ? QStringLiteral("recent:///") : QDir::cleanPath(path);
+    if (record) {
+        m_history = m_history.mid(0, m_pos + 1);
+        if (m_history.isEmpty() || m_history.constLast() != clean)
+            m_history.append(clean);
+        m_pos = m_history.size() - 1;
+    }
+    m_view = clean.startsWith(QLatin1String("recent:")) ? FolderView{QStringLiteral("modified"), false, QStringLiteral("list")}
+                                                        : m_store.folderView(clean);
+    m_files.sortBy(m_view.sort, m_view.ascending);
+    m_files.setFolder(clean);
+    emit viewChanged();
+    emit folderChanged();
+}
+
+void Picker::navigate(const QString &path)
+{
+    if (path.isEmpty() || path == folder())
+        return;
+    if (path.startsWith(QLatin1String("recent:"))) {
+        go(path, true);
+        return;
+    }
+    QString p = path;
+    if (p.startsWith(QLatin1String("~")))
+        p = QDir::homePath() + p.mid(1);
+    if (p.startsWith(QLatin1String("file://")))
+        p = QUrl(p).toLocalFile();
+    const QFileInfo fi(p);
+    if (fi.isDir()) {
+        go(fi.absoluteFilePath(), true);
+        return;
+    }
+    if (fi.exists()) {
+        // a typed file: open its folder with the file selected
+        go(fi.absolutePath(), true);
+        emit reveal(fi.fileName());
+    }
+}
+
+void Picker::back()
+{
+    if (canBack())
+        go(m_history.at(--m_pos), false);
+}
+
+void Picker::forward()
+{
+    if (canForward())
+        go(m_history.at(++m_pos), false);
+}
+
+void Picker::up()
+{
+    if (folder().startsWith(QLatin1String("recent:")) || folder() == QLatin1String("/"))
+        return;
+    const QString child = QFileInfo(folder()).fileName();
+    go(QFileInfo(folder()).absolutePath(), true);
+    emit reveal(child);
+}
+
+QStringList Picker::complete(const QString &typed) const
+{
+    QString t = typed;
+    if (t.startsWith(QLatin1String("~")))
+        t = QDir::homePath() + t.mid(1);
+    if (!t.startsWith(QLatin1Char('/')))
+        return {};
+    const qsizetype slash = t.lastIndexOf(QLatin1Char('/'));
+    const QString dir = slash <= 0 ? QStringLiteral("/") : t.left(slash);
+    const QString prefix = t.mid(slash + 1);
+    QDir::Filters f = QDir::Dirs | QDir::NoDotAndDotDot;
+    if (prefix.startsWith(QLatin1Char('.')) || m_files.showHidden())
+        f |= QDir::Hidden;
+    QStringList out;
+    const QStringList names = QDir(dir).entryList(f, QDir::Name | QDir::IgnoreCase);
+    for (const QString &n : names) {
+        if (n.startsWith(prefix, Qt::CaseInsensitive))
+            out.append((dir == QLatin1String("/") ? QString() : dir) + QLatin1Char('/') + n);
+        if (out.size() >= 12)
+            break;
+    }
+    return out;
+}
+
+QModelIndex Picker::treeIndex(const QString &path) const
+{
+    return m_tree && !path.startsWith(QLatin1String("recent:")) ? m_tree->index(path) : QModelIndex();
+}
+
+QString Picker::treePath(const QModelIndex &index) const
+{
+    return m_tree ? m_tree->filePath(index) : QString();
+}
+
+QString Picker::folderIcon(const QString &name, bool expanded) const
+{
+    const QString svg = m_theme->folderIcon(name, expanded);
+    return svg.isEmpty() ? QString() : QUrl::fromLocalFile(svg).toString();
+}
+
+bool Picker::exists(const QString &path) const
+{
+    return QFileInfo::exists(path);
+}
+
+QString Picker::savePath(const QString &name) const
+{
+    QString n = name.trimmed();
+    if (n.isEmpty())
+        return {};
+    if (m_filter >= 0)
+        n = withFilterExtension(n, m_req.filters.at(m_filter));
+    if (n.startsWith(QLatin1String("~/")))
+        n = QDir::homePath() + n.mid(1);
+    return QDir::cleanPath(QFileInfo(n).isAbsolute() ? n : folder() + QLatin1Char('/') + n);
+}
+
+QString Picker::accept(const QStringList &selected)
+{
+    if (!active())
+        return QStringLiteral("inactive");
+    PickResult r;
+    r.filter = m_filter;
+    for (const Choice &c : std::as_const(m_choices))
+        r.choices.append({c.id, c.selected});
+    const bool inRecent = folder().startsWith(QLatin1String("recent:"));
+    if (m_req.mode == PickMode::Save) {
+        const QString target = savePath(m_name);
+        if (target.isEmpty())
+            return QStringLiteral("empty");
+        if (QFileInfo(target).isDir()) {
+            navigate(target);
+            setCurrentName(QString());
+            return QStringLiteral("navigated");
+        }
+        r.uris.append(QUrl::fromLocalFile(target).toString());
+    } else if (m_req.mode == PickMode::SaveFiles) {
+        const QString dir = selected.size() == 1 && QFileInfo(selected.constFirst()).isDir() ? selected.constFirst() : folder();
+        if (inRecent && dir == folder())
+            return QStringLiteral("empty");
+        for (const QString &f : std::as_const(m_req.files))
+            r.uris.append(QUrl::fromLocalFile(dir + QLatin1Char('/') + QFileInfo(f).fileName()).toString());
+    } else if (m_req.directory) {
+        const QString dir = selected.size() == 1 ? selected.constFirst() : (inRecent ? QString() : folder());
+        if (dir.isEmpty())
+            return QStringLiteral("empty");
+        r.uris.append(QUrl::fromLocalFile(dir).toString());
+    } else {
+        if (selected.size() == 1 && QFileInfo(selected.constFirst()).isDir()) {
+            navigate(selected.constFirst());
+            return QStringLiteral("navigated");
+        }
+        for (const QString &p : selected) {
+            if (!QFileInfo(p).isDir())
+                r.uris.append(QUrl::fromLocalFile(p).toString());
+            if (!m_req.multiple)
+                break;
+        }
+        if (r.uris.isEmpty())
+            return QStringLiteral("empty");
+    }
+    if (!inRecent)
+        m_store.setLastFolder(m_req.appId, folder());
+    else if (!r.uris.isEmpty())
+        m_store.setLastFolder(m_req.appId, QFileInfo(QUrl(r.uris.constFirst()).toLocalFile()).absolutePath());
+    end(Response::Success, r);
+    return QStringLiteral("accepted");
+}
+
+} // namespace erabu
