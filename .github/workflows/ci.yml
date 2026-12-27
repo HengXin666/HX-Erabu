@@ -1,0 +1,57 @@
+# Build with Qt 6.8, run the Qt Test suite, render the picker shots (open list / grid / preview, save, folder)
+# in dark and light under Xvfb, and check the D-Bus backend on a private session bus.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build xvfb xauth dbus libgl1-mesa-dri libegl1 \
+            libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
+            libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 fonts-noto-cjk fonts-noto-core \
+            breeze-icon-theme libglib2.0-bin
+
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.8.3"
+          cache: true
+
+      - name: Configure
+        run: >
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          -DHXUI_GIT=https://github.com/${{ github.repository_owner }}/HX-UI-Qt.git
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+        env:
+          QT_QPA_PLATFORM: offscreen
+
+      - name: Shots
+        run: |
+          for t in dark light; do
+            xvfb-run -a -s "-screen 0 1600x1000x24" build/src/app/hx-erabu --shot shots --theme "$t"
+          done
+          ls shots
+
+      - name: Portal round trip on a private bus
+        run: scripts/dbus-e2e.sh build/src/app/hx-erabu
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: shots/
+          if-no-files-found: warn

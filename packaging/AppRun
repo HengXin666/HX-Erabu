@@ -1,0 +1,5 @@
+#!/bin/sh
+# AppImage entry for hx-erabu. Qt finds its plugins and QML through usr/bin/qt.conf and every library through the
+# rpath linuxdeploy set, so nothing is exported. The first argument picks the mode (--portal, pick, bench)
+HERE="$(dirname "$(readlink -f "$0")")"
+exec "$HERE/usr/bin/hx-erabu" "$@"

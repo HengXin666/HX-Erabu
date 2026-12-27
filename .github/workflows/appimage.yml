@@ -1,0 +1,95 @@
+# x86_64 AppImage for ~/Apps (packaging/build-appimage.sh), as HX-Erabu's appimage.yml: Qt from install-qt-action
+# (6.8, as ci.yml), linuxdeploy + plugin-qt, appimagetool. ci.yml keeps building and testing the native way; this
+# job packages and smoke-tests the AppImage. A v<version> tag also publishes a Release.
+name: appimage
+
+on:
+  pull_request:
+    paths: ["src/**", "qml/**", "cmake/**", "packaging/**", "scripts/**", "CMakeLists.txt", ".github/workflows/appimage.yml"]
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: appimage-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  appimage:
+    runs-on: ubuntu-24.04
+    env:
+      # HX-UI-Qt sits under the same owner as this repo (cmake/HxUiQt.cmake pins its tag)
+      HXUI_GIT: https://github.com/${{ github.repository_owner }}/HX-UI-Qt.git
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Version
+        run: |
+          VERSION="$(sed -nE 's/^project\(hx-erabu VERSION ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' CMakeLists.txt)"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME#v}" != "${VERSION}" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match CMakeLists.txt ${VERSION}"; exit 1
+          fi
+          echo "VERSION=${VERSION}" >> "${GITHUB_ENV}"
+
+      - name: System packages (build tools, xcb/wayland runtime libs)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build pkg-config file patchelf librsvg2-bin \
+            desktop-file-utils dbus libglib2.0-bin \
+            libgl-dev libegl-dev libxkbcommon-dev libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
+            libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 \
+            libwayland-client0 libwayland-cursor0 libwayland-egl1
+
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.8.*"
+          host: linux
+          target: desktop
+          arch: linux_gcc_64
+          cache: true
+
+      - name: Build AppImage
+        env:
+          ERABU_EXPECT_VERSION: ${{ env.VERSION }}
+          ERABU_APPIMAGE_TOOLS: ${{ runner.temp }}/appimage-tools
+        run: packaging/build-appimage.sh
+
+      - name: Smoke test (version, desktop entry, QML, portal round trip from the AppImage)
+        run: |
+          app="dist/HX-Erabu-${VERSION}-x86_64.AppImage"
+          # install-qt-action exports QT_PLUGIN_PATH / QML2_IMPORT_PATH (and maybe LD_LIBRARY_PATH) for its Qt: drop
+          # them so only what the AppImage bundles is used
+          unset QT_PLUGIN_PATH QML2_IMPORT_PATH QML_IMPORT_PATH LD_LIBRARY_PATH
+          export APPIMAGE_EXTRACT_AND_RUN=1 QT_QPA_PLATFORM=offscreen
+          out="$("${app}" --version)"
+          echo "${out}"
+          case "${out}" in *"${VERSION}"*) ;; *) echo "::error::--version did not print ${VERSION}"; exit 1 ;; esac
+          desktop-file-validate packaging/hx-erabu.desktop
+          "${app}" --self-test
+          scripts/dbus-e2e.sh "${app}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HX-Erabu-${{ env.VERSION }}-x86_64.AppImage
+          path: |
+            dist/HX-Erabu-*.AppImage
+            dist/SHA256SUMS
+
+      - name: Publish release v${{ env.VERSION }}
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION }}
+          target_commitish: ${{ github.sha }}
+          name: HX-Erabu ${{ env.VERSION }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/HX-Erabu-${{ env.VERSION }}-x86_64.AppImage
+            dist/SHA256SUMS
