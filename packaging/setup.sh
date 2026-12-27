@@ -107,7 +107,7 @@ BusName=${BUS_NAME}
 ExecStart=${APPIMAGE} --portal
 Restart=no
 Slice=session.slice
-# the event loop pings every few seconds (Watchdog.cpp); a hang is killed outright, which fails the unit
+# the event loop pings every 5 s (Watchdog.cpp); a hang is killed outright, which fails the unit
 # and runs OnFailure, so a browser waits at most WatchdogSec before its portal call errors out
 WatchdogSec=10
 WatchdogSignal=SIGKILL

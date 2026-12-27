@@ -3,6 +3,7 @@
 #include "Picker.h"
 
 #include <QDBusConnection>
+#include <QGuiApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QThread>
@@ -48,6 +49,7 @@ QString Stats::TestState() const
 {
     const QJsonObject o{{QStringLiteral("active"), m_picker->active()},
                         {QStringLiteral("focused"), m_picker->windowFocused()},
+                        {QStringLiteral("platform"), QGuiApplication::platformName()},
                         {QStringLiteral("mode"), m_picker->mode()},
                         {QStringLiteral("folder"), m_picker->folder()},
                         {QStringLiteral("count"), m_picker->files()->rowCount()},

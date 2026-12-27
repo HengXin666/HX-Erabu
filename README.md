@@ -43,6 +43,8 @@ Prints the chosen paths (`--getopenurl` / `--getsaveurl` print URLs) and exits 1
 ```sh
 cmake -S . -B build -G Ninja && cmake --build build && ctest --test-dir build
 scripts/dbus-e2e.sh build/src/app/hx-erabu           # portal round trip on a private session bus
+scripts/hang-test.sh HX-Erabu.AppImage               # a hung backend is killed, the call answers, routing -> kde
+scripts/focus-test.sh HX-Erabu.AppImage              # nested headless KWin: the picker gets keyboard focus
 build/src/app/hx-erabu --shot shots --theme light    # picker screenshots
 hx-erabu bench --soak 200 --idle 60                  # against the installed service: latency, RSS / Pss, idle CPU
 ```

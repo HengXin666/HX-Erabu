@@ -45,6 +45,7 @@ private slots:
         QCOMPARE(r.filters.size(), 2);
         QCOMPARE(r.currentFilter, 1);
         QCOMPARE(r.currentFolder, QStringLiteral("/tmp/x"));
+        QCOMPARE(pathFromBytes(QByteArray("\0\0\0\0/tmp/ab\0", 12)), QStringLiteral("/tmp/ab"));
         QCOMPARE(r.choices.size(), 2);
         QCOMPARE(r.choices[0].selected, QStringLiteral("u8")); // unknown initial falls back to the first option
         QVERIFY(r.choices[1].isCheckbox());

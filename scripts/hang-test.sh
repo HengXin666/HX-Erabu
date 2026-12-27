@@ -11,6 +11,7 @@ WD="${2:-5}"
 SETUP="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../packaging" && pwd)/setup.sh"
 NAME=org.freedesktop.impl.portal.desktop.hxerabu
 UNIT=hx-erabu-hangtest
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 RUNTIME_UNITS="${XDG_RUNTIME_DIR}/systemd/user"
 WORK="$(mktemp -d)"
 cleanup() {
@@ -18,7 +19,7 @@ cleanup() {
     systemctl --user reset-failed "${UNIT}.service" "${UNIT}-fallback.service" 2>/dev/null || true
     rm -f "${RUNTIME_UNITS}/${UNIT}-fallback.service"
     systemctl --user daemon-reload
-    kill "${MON:-0}" "${XDP:-0}" 2>/dev/null || true
+    kill "${XDP:-0}" 2>/dev/null || true
     kill "${BUS_PID:-0}" 2>/dev/null || true
     rm -rf "${WORK}"
 }
@@ -37,6 +38,8 @@ export DBUS_SESSION_BUS_ADDRESS="unix:path=${WORK}/bus"
 mkdir -p "${WORK}/portals" "${WORK}/cfg" "${RUNTIME_UNITS}"
 printf '[portal]\nDBusName=%s\nInterfaces=org.freedesktop.impl.portal.FileChooser;\n' "${NAME}" > "${WORK}/portals/hxerabu.portal"
 XDG_CONFIG_HOME="${WORK}/cfg" XDG_DATA_HOME="${WORK}/data" NO_RESTART=1 bash "${SETUP}" route hxerabu >/dev/null
+# with XDG_DESKTOP_PORTAL_DIR set, xdg-desktop-portal reads its config from that directory too
+cp "${WORK}/cfg/xdg-desktop-portal/kde-portals.conf" "${WORK}/portals/"
 cat > "${RUNTIME_UNITS}/${UNIT}-fallback.service" <<EOT
 [Service]
 Type=oneshot
@@ -52,25 +55,19 @@ systemd-run --user --quiet --unit "${UNIT}" -p Type=simple -p WatchdogSec="${WD}
 for _ in $(seq 100); do gdbus introspect --session --dest "${NAME}" --object-path /org/hx/Erabu >/dev/null 2>&1 && break; sleep 0.1; done
 
 XDG_DESKTOP_PORTAL_DIR="${WORK}/portals" XDG_CONFIG_HOME="${WORK}/cfg" XDG_CURRENT_DESKTOP=KDE \
-    /usr/lib/xdg-desktop-portal -r > "${WORK}/xdp.log" 2>&1 &
+    /usr/lib/xdg-desktop-portal -r -v > "${WORK}/xdp.log" 2>&1 &
 XDP=$!
-for _ in $(seq 100); do gdbus introspect --session --dest org.freedesktop.portal.Desktop --object-path /org/freedesktop/portal/desktop 2>/dev/null | grep -q FileChooser && break; sleep 0.1; done
+for _ in $(seq 100); do gdbus introspect --session --dest org.freedesktop.portal.Desktop --object-path /org/freedesktop/portal/desktop 2>/dev/null | grep -q portal.FileChooser && break; sleep 0.1; done
+gdbus introspect --session --dest org.freedesktop.portal.Desktop --object-path /org/freedesktop/portal/desktop 2>/dev/null \
+    | grep -q portal.FileChooser || { grep -i -E "filechooser|hxerabu|portal" "${WORK}/xdp.log" | head -n 20; fail "xdg-desktop-portal has no FileChooser"; }
 
-gdbus monitor --session --dest org.freedesktop.portal.Desktop > "${WORK}/mon" 2>&1 &
-MON=$!
-sleep 0.3
 echo "== backend alive, watchdog ${WD} s"
 systemctl --user show -p ActiveState -p WatchdogUSec "${UNIT}.service" | tr '\n' ' '; echo
 gdbus call --session --dest "${NAME}" --object-path /org/hx/Erabu --method org.hx.Erabu1.TestHang >/dev/null
-t0=$(date +%s.%N)
-echo "== OpenFile through xdg-desktop-portal while the backend hangs"
-gdbus call --session --timeout 60 --dest org.freedesktop.portal.Desktop --object-path /org/freedesktop/portal/desktop \
-    --method org.freedesktop.portal.FileChooser.OpenFile '' 'hang test' "{'handle_token': <'hang1'>}" || true
-for _ in $(seq 600); do grep -q "Response" "${WORK}/mon" && break; sleep 0.05; done
-t1=$(date +%s.%N)
-grep -A2 "Response" "${WORK}/mon" | head -n 3 || true
-grep -q "Response" "${WORK}/mon" || fail "no Response within 30 s"
-printf 'answered after %.1f s\n' "$(echo "${t1} - ${t0}" | bc)"
+echo "== OpenFile through xdg-desktop-portal while the backend hangs (the caller stays connected, as a browser)"
+python3 "$(dirname -- "${BASH_SOURCE[0]}")/portal-call.py" --timeout 30 | tee "${WORK}/call" || true
+grep -q '^response=' "${WORK}/call" || {
+    systemctl --user show -p Result -p ActiveState "${UNIT}.service" | tr '\n' ' '; tail -n 5 "${WORK}/xdp.log"; fail "no Response within 30 s"; }
 for _ in $(seq 50); do grep -q 'FileChooser=kde$' "${WORK}/cfg/xdg-desktop-portal/kde-portals.conf" && break; sleep 0.1; done
 systemctl --user show -p Result -p ActiveState "${UNIT}.service" | tr '\n' ' '; echo
 grep -q '^org.freedesktop.impl.portal.FileChooser=kde$' "${WORK}/cfg/xdg-desktop-portal/kde-portals.conf" \

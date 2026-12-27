@@ -12,6 +12,7 @@ BIN="$(readlink -f "$1")"
 NAME=org.freedesktop.impl.portal.desktop.hxerabu
 WORK="$(mktemp -d)"
 SOCK="hx-focus-$$"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 trap 'kill "${SVC:-0}" "${APP:-0}" 2>/dev/null || true; sleep 0.3; kill "${KWIN:-0}" 2>/dev/null || true; rm -rf "${WORK}"' EXIT
 export XDG_CONFIG_HOME="${WORK}/cfg" XDG_DATA_HOME="${WORK}/data" XDG_CACHE_HOME="${WORK}/cache" XDG_STATE_HOME="${WORK}/state"
 mkdir -p "${XDG_CONFIG_HOME}"
@@ -41,5 +42,6 @@ sleep 1
 S="$(state)"
 gdbus call --session --dest "${NAME}" --object-path /org/hx/focus/r1 --method org.freedesktop.impl.portal.Request.Close >/dev/null
 wait "${CALL}" || true
-echo "${S}" | grep -o '\\\?"active\\\?":[a-z]*\|\\\?"focused\\\?":[a-z]*' | tr -d '\\' | tr '\n' ' '; echo
+echo "${S}" | grep -o '\\\?"\(active\|focused\|platform\)\\\?":\\\?"\?[a-z]*' | tr -d '\\"' | tr '\n' ' '
+kill -0 "${APP}" 2>/dev/null && echo "(kwrite still running)" || echo "(kwrite exited)"
 echo "${S}" | grep -q 'focused\\\?":true' && echo "focus ok" || { echo "picker NOT focused"; exit 3; }

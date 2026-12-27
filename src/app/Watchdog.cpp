@@ -39,7 +39,7 @@ int startWatchdog(QObject *parent)
     const qlonglong usec = qEnvironmentVariable("WATCHDOG_USEC").toLongLong(&ok);
     if (socketPath.isEmpty() || !ok || usec <= 0)
         return 0;
-    const int interval = static_cast<int>(qMax<qlonglong>(usec / 3000, 100));
+    const int interval = static_cast<int>(qMax<qlonglong>(usec / 2000, 100));
     auto *timer = new QTimer(parent);
     timer->setTimerType(Qt::CoarseTimer);
     QObject::connect(timer, &QTimer::timeout, timer, [socketPath] { notify(socketPath, "WATCHDOG=1"); });

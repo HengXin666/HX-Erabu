@@ -10,7 +10,11 @@ Read the workspace and `apps/AGENTS.md` rules first. Here:
 - Layers: `src/core` (erabucore, Qt Core only, unit tested in `tests/`), `src/app` (D-Bus boundary, picker
   state, image providers, hx-pick, bench, shooter), `qml/` (composition only). Components the UI lacks go into
   HX-UI-Qt first, then `cmake/HxUiQt.cmake` pins the new tag.
-- Idle must stay at 0 CPU: no timers or animations while hidden; inotify and D-Bus events only. Each closed
+- Idle must stay at 0 CPU: no timers or animations while hidden; inotify and D-Bus events only. The one
+  exception is the systemd watchdog ping (`Watchdog.cpp`, every 5 s under `WatchdogSec=10`): it is what turns a
+  hung event loop into a kill and a KDE fallback (`scripts/hang-test.sh`), so do not make it conditional. Each closed
   dialog releases its folder, tree and image caches (`Picker::release`); `hx-erabu bench --soak 200` must stay flat.
 - The owner's machine never compiles: CI builds the AppImage, `setup.sh install` installs it.
 - Verify: `ctest`, `scripts/dbus-e2e.sh <binary>`, `hx-erabu --shot DIR --theme dark|light` and look at the shots.
+  On a Plasma machine, headless: `scripts/hang-test.sh <AppImage>` (watchdog kill, Response, OnFailure routing)
+  and `scripts/focus-test.sh <AppImage> [kwinrc]` (nested `kwin_wayland --virtual`: the picker gets focus).
