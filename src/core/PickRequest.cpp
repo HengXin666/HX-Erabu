@@ -6,16 +6,12 @@
 
 namespace erabu {
 
-// a path holds no NUL, so NULs at either end are padding: the trailing one portals send, and the leading zero
-// bytes glib 2.90's gdbus sent before a lone b'...' value (seen on the owner's machine)
 QString pathFromBytes(const QByteArray &bytes)
 {
-    qsizetype from = 0, to = bytes.size();
-    while (from < to && bytes.at(from) == '\0')
-        ++from;
-    while (to > from && bytes.at(to - 1) == '\0')
-        --to;
-    return QFile::decodeName(bytes.sliced(from, to - from));
+    QByteArray b = bytes;
+    while (b.endsWith('\0'))
+        b.chop(1);
+    return QFile::decodeName(b);
 }
 
 QString withFilterExtension(const QString &name, const FileFilter &filter)

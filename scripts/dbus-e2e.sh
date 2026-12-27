@@ -18,6 +18,8 @@ echo a > "${WORK}/dir/a.txt"
 echo b > "${WORK}/dir/b.png"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
+# a path as a GVariant byte array; not b'...', which gdbus of glib 2.90 sends as garbage bytes
+ay() { printf '%s' "$1" | od -An -v -tx1 | tr -s ' \n' '\n' | sed '/^$/d; s/^/0x/' | paste -sd, | sed 's/^/[byte /; s/$/, 0x00]/'; }
 state() { gdbus call --session --dest "${NAME}" --object-path /org/hx/Erabu --method org.hx.Erabu1.TestState; }
 wait_active() {
     for _ in $(seq 100); do state 2>/dev/null | grep -q '\\"active\\":true\|"active":true' && return 0; sleep 0.1; done
@@ -33,7 +35,7 @@ gdbus introspect --session --dest "${NAME}" --object-path "${OBJ}" | grep -q Sav
 echo "== OpenFile with filters, accepted"
 gdbus call --session --timeout 60 --dest "${NAME}" --object-path "${OBJ}" --method "${IFACE}.OpenFile" \
     /org/hx/e2e/r1 e2e '' 'Open' \
-    "{'multiple': <true>, 'current_folder': <b'${WORK}/dir'>, 'filters': <[('Text', [(uint32 0, '*.txt')]), ('All', [(uint32 0, '*')])]>}" \
+    "{'multiple': <true>, 'current_folder': <$(ay "${WORK}/dir")>, 'filters': <[('Text', [(uint32 0, '*.txt')]), ('All', [(uint32 0, '*')])]>}" \
     > "${WORK}/r1" &
 CALL=$!
 wait_active
@@ -48,7 +50,7 @@ grep -q "'current_filter': <('Text'" "${WORK}/r1" || fail "current_filter missin
 echo "== SaveFile with a choice and the filter's extension"
 gdbus call --session --timeout 60 --dest "${NAME}" --object-path "${OBJ}" --method "${IFACE}.SaveFile" \
     /org/hx/e2e/r2 e2e '' 'Save' \
-    "{'current_folder': <b'${WORK}/dir'>, 'current_name': <'report'>, 'filters': <[('PNG', [(uint32 0, '*.png')])]>, 'choices': <[('meta', 'Keep metadata', @a(ss) [], 'true')]>}" \
+    "{'current_folder': <$(ay "${WORK}/dir")>, 'current_name': <'report'>, 'filters': <[('PNG', [(uint32 0, '*.png')])]>, 'choices': <[('meta', 'Keep metadata', @a(ss) [], 'true')]>}" \
     > "${WORK}/r2" &
 CALL=$!
 wait_active
