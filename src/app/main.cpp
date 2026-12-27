@@ -1,0 +1,152 @@
+// hx-erabu: the HX file picker.
+//   hx-erabu --portal              resident org.freedesktop.impl.portal.FileChooser backend (systemd starts it)
+//   hx-erabu pick ... / hx-pick    kdialog-style command line, answered by the running service
+//   hx-erabu bench --soak N        open/close latency and memory of the running service (--idle S, --via-portal)
+//   hx-erabu --shot DIR            render the picker for a set of requests to PNGs and quit (--theme, --folder)
+//   hx-erabu --self-test           load the UI without a window and quit (CI smoke test)
+// --portal options: --test-hooks (TestAccept over D-Bus), --bus-name NAME (a second instance for tests)
+#include "Bench.h"
+#include "DBusPlain.h"
+#include "DesktopFiles.h"
+#include "ImageProviders.h"
+#include "PickCli.h"
+#include "Picker.h"
+#include "PortalService.h"
+#include "Shooter.h"
+#include "Stats.h"
+
+#include <HxUi/HxUi.h>
+
+#include <QCommandLineParser>
+#include <QDBusConnection>
+#include <QDBusConnectionInterface>
+#include <QDir>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QIcon>
+#include <QImageReader>
+#include <QLoggingCategory>
+#include <QQmlApplicationEngine>
+#include <QQuickWindow>
+
+namespace {
+
+void isolateState(const QString &tag)
+{
+    const QString base = QDir::temp().filePath(QStringLiteral("hx-erabu-") + tag);
+    QDir().mkpath(base);
+    qputenv("XDG_STATE_HOME", QFile::encodeName(base + QStringLiteral("/state")));
+}
+
+QQuickWindow *loadUi(QQmlApplicationEngine &engine)
+{
+    engine.addImageProvider(QStringLiteral("erabu-thumb"), new erabu::ThumbProvider);
+    engine.addImageProvider(QStringLiteral("erabu-icon"), new erabu::ThemeIconProvider);
+    engine.loadFromModule("HxErabu", "Main");
+    if (engine.rootObjects().isEmpty())
+        return nullptr;
+    return qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+}
+
+} // namespace
+
+int main(int argc, char *argv[])
+{
+    const QString self = QFileInfo(QString::fromLocal8Bit(argv[0])).fileName();
+    const QString first = argc > 1 ? QString::fromLocal8Bit(argv[1]) : QString();
+    if (self == QLatin1String("hx-pick") || first == QLatin1String("pick") || first == QLatin1String("bench")) {
+        QCoreApplication app(argc, argv);
+        QStringList args = app.arguments().mid(1);
+        if (self != QLatin1String("hx-pick"))
+            args.removeFirst();
+        return first == QLatin1String("bench") ? erabu::runBench(args) : erabu::runPickCli(args);
+    }
+
+    QQuickWindow::setDefaultAlphaBuffer(true);
+    QGuiApplication app(argc, argv);
+    QGuiApplication::setApplicationName(QStringLiteral("hx-erabu"));
+    QGuiApplication::setApplicationDisplayName(QStringLiteral("HX-Erabu"));
+    QGuiApplication::setApplicationVersion(QStringLiteral(ERABU_VERSION));
+    QGuiApplication::setDesktopFileName(QStringLiteral("hx-erabu"));
+    QGuiApplication::setQuitOnLastWindowClosed(false);
+
+    QCommandLineParser p;
+    p.setApplicationDescription(QStringLiteral("HX-Erabu: file chooser portal backend"));
+    p.addHelpOption();
+    p.addVersionOption();
+    const QCommandLineOption portal(QStringLiteral("portal"), QStringLiteral("serve the FileChooser portal"));
+    const QCommandLineOption hooks(QStringLiteral("test-hooks"), QStringLiteral("allow TestAccept over D-Bus"));
+    const QCommandLineOption busName(QStringLiteral("bus-name"), QStringLiteral("bus name to own"), QStringLiteral("name"),
+                                     QString::fromLatin1(erabu::kBusName));
+    const QCommandLineOption shot(QStringLiteral("shot"), QStringLiteral("render shots to dir and quit"), QStringLiteral("dir"));
+    const QCommandLineOption folder(QStringLiteral("folder"), QStringLiteral("folder the shots show"), QStringLiteral("dir"));
+    const QCommandLineOption theme(QStringLiteral("theme"), QStringLiteral("dark or light (shots)"), QStringLiteral("theme"));
+    const QCommandLineOption selfTest(QStringLiteral("self-test"), QStringLiteral("load the UI and quit"));
+    p.addOptions({portal, hooks, busName, shot, folder, theme, selfTest});
+    p.process(app);
+
+    const bool shooting = p.isSet(shot);
+    if (shooting) {
+        isolateState(QStringLiteral("shot"));
+        qputenv("HXUI_REDUCED_MOTION", "1");
+    } else if (p.isSet(selfTest)) {
+        isolateState(QStringLiteral("self-test"));
+    }
+
+    if (QIcon::themeName().isEmpty() || QIcon::themeName() == QLatin1String("hicolor"))
+        QIcon::setThemeName(erabu::kdeIconTheme());
+    hxui::init(app);
+    {
+        QStringList mimes;
+        for (const QByteArray &m : QImageReader::supportedMimeTypes())
+            mimes.append(QString::fromLatin1(m));
+        erabu::FolderModel::setDecodableMimes(mimes);
+    }
+    erabu::registerDBusTypes();
+
+    erabu::Picker picker(erabu::ViewStore::defaultFile());
+    erabu::Picker::setInstance(&picker);
+    QQmlApplicationEngine engine;
+    QQuickWindow *window = loadUi(engine);
+    picker.setWindow(window);
+    picker.setUiAvailable(window != nullptr);
+
+    if (p.isSet(selfTest)) {
+        QTextStream(stdout) << "hx-erabu " << ERABU_VERSION << " ui " << (window ? "ok" : "FAILED") << " places "
+                            << picker.places().size() << "\n";
+        return window ? 0 : 1;
+    }
+    if (shooting) {
+        if (!window)
+            return 1;
+        if (p.isSet(theme))
+            window->setProperty("forcedTheme", p.value(theme));
+        const QString dir = p.isSet(folder) ? p.value(folder) : erabu::Shooter::makeFixture();
+        auto *shooter = new erabu::Shooter(&picker, window, p.value(shot), dir,
+                                           p.isSet(theme) ? p.value(theme) : (picker.systemDark() ? QStringLiteral("dark") : QStringLiteral("light")), &app);
+        QObject::connect(shooter, &erabu::Shooter::finished, &app, [](int fails) { QCoreApplication::exit(fails ? 2 : 0); });
+        shooter->start();
+        return app.exec();
+    }
+    if (!p.isSet(portal)) {
+        p.showHelp(0);
+    }
+
+    // a UI that failed to load still serves: every call is forwarded to KDE (PortalService checks available())
+    if (!window)
+        qWarning("hx-erabu: picker UI failed to load; forwarding every request to KDE");
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    erabu::PortalService service(bus, &picker);
+    erabu::Stats stats(&picker, p.isSet(hooks));
+    if (!bus.registerObject(QLatin1String(erabu::kObjectPath), &service, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties)
+        || !bus.registerObject(QStringLiteral("/org/hx/Erabu"), &stats, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllSignals)) {
+        qWarning("hx-erabu: could not export objects");
+        return 1;
+    }
+    if (!bus.registerService(p.value(busName))) {
+        // another instance owns the name: nothing is wrong, so exit cleanly (no OnFailure fallback)
+        qWarning("hx-erabu: %s is already owned", qPrintable(p.value(busName)));
+        return 0;
+    }
+    return app.exec();
+}
