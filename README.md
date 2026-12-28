@@ -8,6 +8,7 @@
   <img alt="KDE Plasma" src="https://img.shields.io/badge/KDE%20Plasma-xdg--desktop--portal-1d99f3?style=flat-square&logo=kde&logoColor=white">
   <img alt="C++ / Qt 6" src="https://img.shields.io/badge/C%2B%2B%20%C2%B7%20Qt%206-Quick%20%2B%20HX--UI--Qt-41cd52?style=flat-square&logo=qt&logoColor=white">
   <img alt="fallback: KDE" src="https://img.shields.io/badge/fallback-KDE%20(hxerabu%3Bkde)-ff88ff?style=flat-square">
+  <a href="LICENSE"><img alt="license MIT" src="https://img.shields.io/badge/license-MIT-3daee9?style=flat-square"></a>
 </p>
 
 <p align="center">
@@ -137,6 +138,6 @@ hx-erabu bench --soak 200 --idle 60                  # against the installed ser
 
 ## License
 
-The repository has no license file (LICENSE) yet.
+[MIT](LICENSE)
 
 <p align="center"><img src="docs/assets/art/sticker.png" alt="The mascot dozing on a pillow" width="96"><br><sub>Resident and idle at 0 CPU, she dozes between requests; the hero and the sticker are the same mascot as the HXLoLi blog</sub></p>
