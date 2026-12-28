@@ -1,0 +1,153 @@
+{
+  "repo": "HengXin666/HX-Erabu",
+  "identity": {
+    "verb": "从一墙文件里一指挑出要的那一个, 交回给开对话框的应用",
+    "pose_key": "point-pick-one-file-from-wall",
+    "motif": "grid",
+    "layout": "art-right",
+    "why": "文件选择器: 扫描网格像在一格格找文件, Breeze 蓝表示它替换的是 KDE 的对话框; 看板娘在文件墙前点中一张, 贴纸抱着枕头打盹, 对应常驻且空闲不占 CPU"
+  },
+  "palette": {
+    "bg": "#0a0f16",
+    "card": "#111824",
+    "line": "#223040",
+    "fg": "#eaf2fa",
+    "mute": "#9aabbd",
+    "a1": "#3daee9",
+    "a2": "#ffa06b",
+    "a3": "#ff88ff"
+  },
+  "sticker": "docs/assets/art/sticker.png",
+  "hero": {
+    "layout": "art-right",
+    "motif": "grid",
+    "art": "docs/assets/art/hero-art.jpg",
+    "motif_opacity": 0.3,
+    "kicker": "選ぶ · ERABU",
+    "title": "HX-Erabu",
+    "tagline": "浏览器与 portal 应用的文件选择器",
+    "slogan": "换下 KDE 的对话框 · 坏了自动退回 KDE",
+    "chips": [
+      "hx-erabu 0.1.0",
+      "Qt 6 · HX-UI-Qt",
+      "AppImage"
+    ]
+  },
+  "terminal": {
+    "label": "hx-pick 与 dbus-e2e.sh 的真实输出: 容器里私有会话总线上跑常驻 hx-erabu --portal --test-hooks, 对话框由 TestAccept 代点",
+    "title": "hx-pick · 私有会话总线, offscreen",
+    "prompt": "$",
+    "columns": 1,
+    "blocks": [
+      {
+        "cmd": "hx-pick --getopenfilename ~/Pictures \"*.png *.jpg|Images\" --multiple --separate-output",
+        "out": [
+          "/home/sandbox/Pictures/海边.png",
+          "/home/sandbox/Pictures/IMG_0412.jpg"
+        ]
+      },
+      {
+        "cmd": "hx-pick --getsaveurl ~/report.pdf",
+        "out": [
+          "file:///home/sandbox/report.pdf"
+        ]
+      },
+      {
+        "cmd": "scripts/dbus-e2e.sh build/src/app/hx-erabu | grep -v '^('",
+        "out": [
+          "== OpenFile with filters, accepted",
+          "== SaveFile with a choice and the filter's extension",
+          "== Request.Close",
+          "== hx-pick --getexistingdirectory",
+          "e2e ok"
+        ]
+      }
+    ]
+  },
+  "flow": {
+    "label": "一次选文件: 应用经 xdg-desktop-portal 找到常驻的 hx-erabu, 坏了就交给 KDE",
+    "style": "pipeline",
+    "nodes": [
+      {
+        "title": "应用",
+        "sub": "Firefox · Chrome · hx-pick"
+      },
+      {
+        "title": "xdg-desktop-portal",
+        "sub": "FileChooser=hxerabu;kde"
+      },
+      {
+        "title": "hx-erabu",
+        "sub": "常驻 · 窗口预热 · 隐藏待命"
+      },
+      {
+        "title": "选择器",
+        "sub": "位置 · 树 · 列表 / 网格 · 预览"
+      },
+      {
+        "title": "回答",
+        "sub": "file:// · 关窗即释放缓存"
+      }
+    ]
+  },
+  "features": {
+    "label": "HX-Erabu 特性",
+    "cols": 3,
+    "items": [
+      {
+        "icon": "folder",
+        "title": "和 KDE 同一份位置",
+        "sub": "user-places.xbel · UDisks2",
+        "points": [
+          "位置, 最近, 挂载的盘, 文件夹树",
+          "隐藏文件跟 KDE 设置 (Ctrl+H)"
+        ]
+      },
+      {
+        "icon": "filter",
+        "title": "边输边筛",
+        "sub": "Ctrl+L 路径栏可直接输入",
+        "points": [
+          "列表或带缩略图的网格",
+          "node_modules 一类构建缓存默认折起"
+        ]
+      },
+      {
+        "icon": "eye",
+        "title": "预览与拖放",
+        "sub": "F3 · ~/.cache/thumbnails",
+        "points": [
+          "缩略图和 Dolphin 共用缓存",
+          "拖进拖出, 全程键盘可用"
+        ]
+      },
+      {
+        "icon": "code",
+        "title": "VS Code 文件图标",
+        "sub": "workbench.iconTheme",
+        "points": [
+          "用你在 VS Code 选的图标主题",
+          "没有就用 KDE 图标主题"
+        ]
+      },
+      {
+        "icon": "moon",
+        "title": "常驻且安静",
+        "sub": "空闲 0 CPU · 关窗即释放",
+        "points": [
+          "窗口只建一次, 请求之间隐藏",
+          "记住每个目录的排序与视图"
+        ]
+      },
+      {
+        "icon": "shield",
+        "title": "坏了退回 KDE",
+        "sub": "OnFailure · WatchdogSec=10",
+        "points": [
+          "卡死被 watchdog 杀掉, 路由改回 KDE",
+          "界面加载失败, 进程内转给 KDE"
+        ]
+      }
+    ]
+  }
+}
