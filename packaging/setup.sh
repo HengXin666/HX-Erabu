@@ -3,14 +3,20 @@
 # renamed over it; the portal routing always keeps KDE as the next choice.
 #   setup.sh install [HX-Erabu-<ver>-x86_64.AppImage]   AppImage, D-Bus service, systemd units, portal file,
 #                                                       hx-pick, this script as ~/.local/bin/hx-erabu-setup;
-#                                                       then routes FileChooser to hx-erabu (see route)
+#                                                       then routes FileChooser to hx-erabu (see route) once the
+#                                                       session bus lists the backend as activatable
 #   setup.sh route hxerabu|kde   FileChooser=hxerabu;kde or back to kde in ~/.config/xdg-desktop-portal/
-#                                kde-portals.conf, then restarts xdg-desktop-portal (unless NO_RESTART=1)
+#                                kde-portals.conf, then restarts xdg-desktop-portal (unless NO_RESTART=1);
+#                                hxerabu is refused while the bus cannot activate the backend
 #   setup.sh status              routing, unit state, what xdg-desktop-portal loaded
 #   setup.sh uninstall           routes back to KDE and removes everything install wrote
 # hx-erabu.service runs hx-erabu-fallback.service (route kde) when it fails, so a crash, or a hang the systemd
 # watchdog kills after 10 s, puts KDE back.
-# Environment: APPS_DIR (default ~/Apps), NO_RESTART=1 (do not restart xdg-desktop-portal)
+# The bus is never reloaded: dbus-broker re-reads its service dirs on ReloadConfig, and a failed re-read (no free
+# inotify instance) takes the broker and the whole Plasma session down. A new service file becomes activatable at
+# the next login instead.
+# Environment: APPS_DIR (default ~/Apps), NO_RESTART=1 (no systemctl --user daemon-reload, no
+#              xdg-desktop-portal restart: files only)
 set -euo pipefail
 
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -45,12 +51,25 @@ restart_portal() {
     systemctl --user try-restart xdg-desktop-portal.service || true
 }
 
+# activatable: the session bus lists the backend's name (read-only ListActivatableNames, no reload)
+activatable() {
+    local names
+    names="$(gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
+        --method org.freedesktop.DBus.ListActivatableNames 2>/dev/null)" || return 1
+    [[ "${names}" == *"'${BUS_NAME}'"* ]]
+}
+
+relogin_note() {
+    log "the session bus cannot activate ${BUS_NAME} yet; FileChooser stays on KDE"
+    echo "log out and back in, then run: hx-erabu-setup route hxerabu"
+}
+
 # route <hxerabu|kde>: set FileChooser in the user's kde-portals.conf; the file starts as a copy of the
 # system one, so every other interface keeps its KDE choice
 route() {
     local to="$1" value
     case "${to}" in
-        hxerabu) value="hxerabu;kde" ;;
+        hxerabu) activatable || { relogin_note; return 0; }; value="hxerabu;kde" ;;
         kde) value="kde" ;;
         *) die "route hxerabu|kde" ;;
     esac
@@ -131,7 +150,7 @@ EOT
 exec "${APPIMAGE}" pick "\$@"
 EOT
     put "${BIN_DIR}/hx-erabu-setup" 0755 < "${BASH_SOURCE[0]}"
-    systemctl --user daemon-reload
+    [[ "${NO_RESTART:-0}" == 1 ]] || systemctl --user daemon-reload
     route hxerabu
     echo "installed; undo with: hx-erabu-setup uninstall"
 }
@@ -155,6 +174,7 @@ status() {
     echo "routing: $(grep -s "^${KEY}=" "${PORTALS_CONF}" || echo 'none (system default: kde)')"
     echo "service: $(systemctl --user is-active hx-erabu.service 2>/dev/null || true) / fallback: $(systemctl --user is-active hx-erabu-fallback.service 2>/dev/null || true)"
     echo "portal file: $([[ -f "${PORTAL_FILE}" ]] && echo present || echo missing)"
+    echo "bus: $(activatable && echo activatable || echo 'not activatable (log in again)')"
 }
 
 case "${1:-}" in
@@ -162,5 +182,5 @@ case "${1:-}" in
     route) route "${2:-}" ;;
     status) status ;;
     uninstall) uninstall_all ;;
-    *) sed -n '2,13p' "${BASH_SOURCE[0]}"; exit 2 ;;
+    *) sed -n '2,19p' "${BASH_SOURCE[0]}"; exit 2 ;;
 esac
