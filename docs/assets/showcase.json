@@ -5,7 +5,7 @@
     "pose_key": "point-pick-one-file-from-wall",
     "motif": "grid",
     "layout": "art-right",
-    "why": "文件选择器: 扫描网格像在一格格找文件, Breeze 蓝表示它替换的是 KDE 的对话框; 看板娘在文件墙前点中一张, 贴纸抱着枕头打盹, 对应常驻且空闲不占 CPU"
+    "why": "File chooser: a scanning grid like looking through cells of files, Breeze blue because it replaces KDE's dialog; she points one file out of a wall of them, and the sticker dozes on a pillow because it is resident and idles at 0 CPU"
   },
   "palette": {
     "bg": "#0a0f16",
@@ -25,8 +25,8 @@
     "motif_opacity": 0.3,
     "kicker": "選ぶ · ERABU",
     "title": "HX-Erabu",
-    "tagline": "浏览器与 portal 应用的文件选择器",
-    "slogan": "换下 KDE 的对话框 · 坏了自动退回 KDE",
+    "tagline": "The file chooser for Firefox, Chrome and every portal app",
+    "slogan": "Replaces KDE's dialog · falls back to KDE",
     "chips": [
       "hx-erabu 0.1.0",
       "Qt 6 · HX-UI-Qt",
@@ -34,8 +34,8 @@
     ]
   },
   "terminal": {
-    "label": "hx-pick 与 dbus-e2e.sh 的真实输出: 容器里私有会话总线上跑常驻 hx-erabu --portal --test-hooks, 对话框由 TestAccept 代点",
-    "title": "hx-pick · 私有会话总线, offscreen",
+    "label": "Real output of hx-pick and dbus-e2e.sh: a resident hx-erabu --portal --test-hooks on a private session bus in a container, dialogs answered with TestAccept",
+    "title": "hx-pick · private session bus, offscreen",
     "prompt": "$",
     "columns": 1,
     "blocks": [
@@ -65,11 +65,11 @@
     ]
   },
   "flow": {
-    "label": "一次选文件: 应用经 xdg-desktop-portal 找到常驻的 hx-erabu, 坏了就交给 KDE",
+    "label": "One pick: the app asks xdg-desktop-portal, which routes to the resident hx-erabu, and to KDE if it fails",
     "style": "pipeline",
     "nodes": [
       {
-        "title": "应用",
+        "title": "App",
         "sub": "Firefox · Chrome · hx-pick"
       },
       {
@@ -78,74 +78,74 @@
       },
       {
         "title": "hx-erabu",
-        "sub": "常驻 · 窗口预热 · 隐藏待命"
+        "sub": "resident · window built once"
       },
       {
-        "title": "选择器",
-        "sub": "位置 · 树 · 列表 / 网格 · 预览"
+        "title": "Picker",
+        "sub": "places · tree · list / grid"
       },
       {
-        "title": "回答",
-        "sub": "file:// · 关窗即释放缓存"
+        "title": "Answer",
+        "sub": "file:// · caches released"
       }
     ]
   },
   "features": {
-    "label": "HX-Erabu 特性",
+    "label": "HX-Erabu features",
     "cols": 3,
     "items": [
       {
         "icon": "folder",
-        "title": "和 KDE 同一份位置",
+        "title": "KDE's places",
         "sub": "user-places.xbel · UDisks2",
         "points": [
-          "位置, 最近, 挂载的盘, 文件夹树",
-          "隐藏文件跟 KDE 设置 (Ctrl+H)"
+          "Places, recent, drives, folder tree",
+          "Hidden files follow KDE (Ctrl+H)"
         ]
       },
       {
         "icon": "filter",
-        "title": "边输边筛",
-        "sub": "Ctrl+L 路径栏可直接输入",
+        "title": "Filter as you type",
+        "sub": "Ctrl+L types a path",
         "points": [
-          "列表或带缩略图的网格",
-          "node_modules 一类构建缓存默认折起"
+          "List, or grid with thumbnails",
+          "node_modules and co. folded away"
         ]
       },
       {
         "icon": "eye",
-        "title": "预览与拖放",
+        "title": "Preview, drag, keys",
         "sub": "F3 · ~/.cache/thumbnails",
         "points": [
-          "缩略图和 Dolphin 共用缓存",
-          "拖进拖出, 全程键盘可用"
+          "Thumbnails shared with Dolphin",
+          "Drag in and out, all on the keyboard"
         ]
       },
       {
         "icon": "code",
-        "title": "VS Code 文件图标",
+        "title": "VS Code file icons",
         "sub": "workbench.iconTheme",
         "points": [
-          "用你在 VS Code 选的图标主题",
-          "没有就用 KDE 图标主题"
+          "The icon theme you picked in VS Code",
+          "Else the KDE icon theme"
         ]
       },
       {
         "icon": "moon",
-        "title": "常驻且安静",
-        "sub": "空闲 0 CPU · 关窗即释放",
+        "title": "Resident and quiet",
+        "sub": "idle 0 CPU · caches freed",
         "points": [
-          "窗口只建一次, 请求之间隐藏",
-          "记住每个目录的排序与视图"
+          "Window built once, hidden between calls",
+          "Each folder keeps its sort and view"
         ]
       },
       {
         "icon": "shield",
-        "title": "坏了退回 KDE",
+        "title": "Falls back to KDE",
         "sub": "OnFailure · WatchdogSec=10",
         "points": [
-          "卡死被 watchdog 杀掉, 路由改回 KDE",
-          "界面加载失败, 进程内转给 KDE"
+          "Hung: watchdog kills it, routing to KDE",
+          "UI fails to load: calls forwarded to KDE"
         ]
       }
     ]
