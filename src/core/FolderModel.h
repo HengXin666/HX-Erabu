@@ -1,37 +1,24 @@
-// The files of one folder for the list and the grid: listed off the GUI thread, kept live by inotify,
-// filtered (type filter, hidden files, noise rules, typed text) and naturally sorted
+// The files of one folder for the list and the grid. The GUI-thread face of FolderWorker: it forwards the folder and
+// the view parameters to the worker thread and replays the worker's steps (FolderListing.h) as model signals.
+// Listing, statting, filtering (type filter, hidden files, noise rules, typed text), natural sorting and inotify
+// diffs all run on the worker; the GUI thread holds one immutable View and does O(changed rows) per update.
+// Setters return at once; the rows follow when the worker answers (settled() says the newest request is in)
 #pragma once
 
 #include "FileFilter.h"
-#include "HideRules.h"
+#include "FolderListing.h"
 
 #include <QAbstractListModel>
-#include <QDateTime>
-#include <QFileSystemWatcher>
+#include <QHash>
 #include <QSet>
 #include <QSharedPointer>
-#include <QTimer>
+#include <QThread>
 
 namespace erabu {
 
+class FolderWorker;
+class HideRules;
 class IconTheme;
-
-// the folder value that lists recently used files instead of a directory
-inline constexpr char kRecentFolder[] = "recent:///";
-
-struct Entry
-{
-    QString name;
-    QString path;
-    QString mime;
-    QString icon; // url: a VS Code theme svg or image://erabu-icon/<freedesktop name>
-    qint64 size = 0;
-    QDateTime modified;
-    bool isDir = false;
-    bool hidden = false;
-    bool noise = false;
-    bool thumbable = false;
-};
 
 class FolderModel : public QAbstractListModel
 {
@@ -62,31 +49,34 @@ public:
 
     QString folder() const { return m_folder; }
     void setFolder(const QString &folder);
-    bool showHidden() const { return m_showHidden; }
+    bool showHidden() const { return m_params.showHidden; }
     void setShowHidden(bool on);
-    bool showNoise() const { return m_showNoise; }
+    bool showNoise() const { return m_params.showNoise; }
     void setShowNoise(bool on);
-    bool directoriesOnly() const { return m_dirsOnly; }
+    bool directoriesOnly() const { return m_params.dirsOnly; }
     void setDirectoriesOnly(bool on);
-    QString filterText() const { return m_text; }
+    QString filterText() const { return m_params.text; }
     void setFilterText(const QString &text);
-    QString sortKey() const { return m_sortKey; }
-    bool ascending() const { return m_ascending; }
-    int hiddenCount() const { return m_hiddenCount; }
+    QString sortKey() const { return m_params.sortKey; }
+    bool ascending() const { return m_params.ascending; }
+    int hiddenCount() const { return m_view ? m_view->hidden : 0; }
     bool loading() const { return m_loading; }
     QString error() const { return m_error; }
+    // true when the rows answer the newest folder, filter and sort request and the folder is fully read
+    bool isSettled() const { return m_settled; }
 
     void setTypeFilter(const FileFilter &filter);
-    void setIconTheme(QSharedPointer<const IconTheme> theme) { m_theme = std::move(theme); }
+    void setIconTheme(QSharedPointer<const IconTheme> theme) { m_theme = std::move(theme); m_lazy.clear(); }
     Q_INVOKABLE void sortBy(const QString &key, bool ascending);
     Q_INVOKABLE QVariantMap get(int row) const;
     Q_INVOKABLE int indexOfName(const QString &name) const;
     Q_INVOKABLE void reload();
     const Entry *entry(int row) const;
+    QString pathOf(int row) const;
 
     // image types the GUI can decode for thumbnails (QImageReader::supportedMimeTypes); set once at startup
     static void setDecodableMimes(const QStringList &mimes);
-    // lists a folder synchronously (the worker body; public for tests)
+    // lists a folder synchronously, in directory order, stat'ed (tests and the bench)
     static QList<Entry> list(const QString &folder, const IconTheme *theme, const HideRules &rules, QString *error);
 
 signals:
@@ -99,33 +89,35 @@ signals:
     void countChanged();
     void loadingChanged();
     void listed();
+    void settled();
 
 private:
-    static QSet<QString> &decodableMimes();
-    void startListing();
-    void finishListing(quint64 generation, const QList<Entry> &entries, const QString &error);
-    void apply(bool forceReset);
-    bool accepts(const Entry &e) const;
-    QList<Entry> sorted(QList<Entry> rows) const;
+    // what a visible row needs and a sort does not: worked out on first use, kept per path
+    struct Lazy
+    {
+        QString mime;
+        QString icon;
+        bool thumbable = false;
+    };
 
+    static QSet<QString> &decodableMimes();
+    void pushParams();
+    void applyUpdate(Update u);
+    void release(std::vector<ViewPtr> views);
+    const Lazy &lazy(int row) const;
+
+    QThread m_thread;
+    FolderWorker *m_worker = nullptr;
     QString m_folder;
-    bool m_showHidden = false;
-    bool m_showNoise = false;
-    bool m_dirsOnly = false;
-    QString m_text;
-    QString m_sortKey = QStringLiteral("name");
-    bool m_ascending = true;
-    FilterMatcher m_type;
-    HideRules m_rules;
-    QSharedPointer<const IconTheme> m_theme;
-    QList<Entry> m_all;
-    QList<Entry> m_rows;
-    int m_hiddenCount = 0;
+    ViewParams m_params;
+    quint64 m_session = 0;
+    quint64 m_paramsSeq = 0;
+    ViewPtr m_view;
     bool m_loading = false;
+    bool m_settled = true;
     QString m_error;
-    quint64 m_generation = 0;
-    QFileSystemWatcher m_watcher;
-    QTimer m_relist;
+    QSharedPointer<const IconTheme> m_theme;
+    mutable QHash<QString, Lazy> m_lazy;
 };
 
 } // namespace erabu
