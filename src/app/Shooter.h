@@ -1,5 +1,5 @@
 // hx-erabu --shot DIR: opens the picker for a set of requests (open list and grid, save with filters and
-// choices, folder) on a folder, grabs each first settled frame to DIR/<theme>-<NN>-<name>.png and quits
+// choices, folder) and the browse window on a folder, grabs each first settled frame to DIR/<theme>-<NN>-<name>.png and quits
 #pragma once
 
 #include <QObject>

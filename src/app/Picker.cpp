@@ -4,6 +4,7 @@
 #include "IconTheme.h"
 #include "Mounts.h"
 
+#include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
 #include <QFileSystemModel>
@@ -50,7 +51,8 @@ QVariantMap placeItem(const QString &label, const QString &path, const QString &
 
 } // namespace
 
-Picker::Picker(const QString &viewStoreFile, QObject *parent) : PickerHost(parent), m_store(viewStoreFile)
+Picker::Picker(const QString &viewStoreFile, QObject *parent)
+    : PickerHost(parent), m_open(&QDesktopServices::openUrl), m_store(viewStoreFile)
 {
     m_theme = QSharedPointer<const IconTheme>::create(IconTheme::loadInstalled());
     m_files.setIconTheme(m_theme);

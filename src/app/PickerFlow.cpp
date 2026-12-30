@@ -1,4 +1,4 @@
-// Picker's request flow: begin, navigation and history, completion, accept and release
+// Picker's request flow: begin / browse, navigation and history, completion, accept and release
 #include "Picker.h"
 
 #include "DesktopFiles.h"
@@ -33,8 +33,31 @@ QAbstractItemModel *Picker::tree() const
 
 void Picker::begin(quint64 id, const PickRequest &request)
 {
-    m_openClock.start();
     m_id = id;
+    start(Role::Pick, request);
+}
+
+void Picker::browse(const QString &path)
+{
+    PickRequest r;
+    r.multiple = true;
+    r.modal = false;
+    const QFileInfo fi(path);
+    if (fi.isDir()) {
+        r.currentFolder = fi.absoluteFilePath();
+    } else if (fi.exists()) {
+        r.currentFolder = fi.absolutePath();
+        r.currentFile = fi.absoluteFilePath();
+    } else {
+        r.currentFolder = QDir::homePath();
+    }
+    start(Role::Browse, r);
+}
+
+void Picker::start(Role role, const PickRequest &request)
+{
+    m_openClock.start();
+    m_role = role;
     m_req = request;
     m_choices = request.choices;
     m_name = request.currentName;
@@ -88,7 +111,10 @@ void Picker::cancel(quint64 id)
 
 void Picker::reject()
 {
-    end(Response::Cancelled, {});
+    if (browsing())
+        release();
+    else
+        end(Response::Cancelled, {});
 }
 
 void Picker::end(Response response, const PickResult &result)
@@ -103,6 +129,7 @@ void Picker::end(Response response, const PickResult &result)
 void Picker::release()
 {
     m_id = 0;
+    m_role = Role::Pick;
     if (m_window) {
         if (QWindow *tp = m_window->transientParent()) {
             m_window->setTransientParent(nullptr);
@@ -249,6 +276,8 @@ QString Picker::accept(const QStringList &selected)
 {
     if (!active())
         return QStringLiteral("inactive");
+    if (browsing())
+        return openFiles(selected);
     PickResult r;
     r.filter = m_filter;
     for (const Choice &c : std::as_const(m_choices))
@@ -295,6 +324,23 @@ QString Picker::accept(const QStringList &selected)
         m_store.setLastFolder(m_req.appId, QFileInfo(QUrl(r.uris.constFirst()).toLocalFile()).absolutePath());
     end(Response::Success, r);
     return QStringLiteral("accepted");
+}
+
+QString Picker::openFiles(const QStringList &selected)
+{
+    if (selected.size() == 1 && QFileInfo(selected.constFirst()).isDir()) {
+        navigate(selected.constFirst());
+        return QStringLiteral("navigated");
+    }
+    QStringList done;
+    for (const QString &p : selected) {
+        if (!QFileInfo(p).isDir() && m_open && m_open(QUrl::fromLocalFile(p)))
+            done.append(p);
+    }
+    if (done.isEmpty())
+        return QStringLiteral("empty");
+    emit opened(done);
+    return QStringLiteral("opened");
 }
 
 } // namespace erabu

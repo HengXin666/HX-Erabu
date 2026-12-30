@@ -1,5 +1,7 @@
 // The picker window's state for QML (singleton Picker): the request being answered, the folder and its
-// history, places and devices, view settings; also the PickerHost the portal hands requests to
+// history, places and devices, view settings; also the PickerHost the portal hands requests to.
+// One window, two roles: Pick answers a portal request (accept returns paths to the caller), Browse is the
+// standalone window `hx-erabu [PATH]` opens (accept opens files with their default app, nothing is returned)
 #pragma once
 
 #include "FolderModel.h"
@@ -13,6 +15,8 @@
 #include <QQuickWindow>
 #include <QSocketNotifier>
 
+#include <functional>
+
 class QFileSystemModel;
 
 namespace erabu {
@@ -25,6 +29,7 @@ class Picker : public PickerHost
     QML_ELEMENT
     QML_SINGLETON
     Q_PROPERTY(bool active READ active NOTIFY activeChanged)
+    Q_PROPERTY(bool browsing READ browsing NOTIFY requestChanged)
     Q_PROPERTY(QString mode READ mode NOTIFY requestChanged)
     Q_PROPERTY(QString title READ title NOTIFY requestChanged)
     Q_PROPERTY(QString acceptLabel READ acceptLabel NOTIFY requestChanged)
@@ -48,6 +53,9 @@ class Picker : public PickerHost
     Q_PROPERTY(double lastOpenMs READ lastOpenMs NOTIFY shown)
 
 public:
+    enum class Role { Pick, Browse };
+    using Opener = std::function<bool(const QUrl &)>;
+
     // not default constructible, so QML takes the instance main() made through create()
     explicit Picker(const QString &viewStoreFile, QObject *parent = nullptr);
     ~Picker() override;
@@ -61,8 +69,14 @@ public:
     bool busy() const override { return m_id != 0; }
     void begin(quint64 id, const PickRequest &request) override;
     void cancel(quint64 id) override;
+    // show the window as a file manager on path (a folder, or a file to select in its folder; else home)
+    void browse(const QString &path);
+    // how Browse opens files (default QDesktopServices::openUrl; tests swap it)
+    void setOpener(Opener open) { m_open = std::move(open); }
 
-    bool active() const { return m_id != 0; }
+    Role role() const { return m_role; }
+    bool active() const { return m_id != 0 || m_role == Role::Browse; }
+    bool browsing() const { return m_role == Role::Browse; }
     QString mode() const;
     QString title() const;
     QString acceptLabel() const;
@@ -101,7 +115,8 @@ public:
     Q_INVOKABLE bool exists(const QString &path) const;
     Q_INVOKABLE QString folderIcon(const QString &name, bool expanded) const;
     Q_INVOKABLE QString savePath(const QString &name) const; // absolute target of the typed name
-    // accept the selected paths (open), the typed name (save) or the folder (directory, save files)
+    // accept the selected paths (open), the typed name (save) or the folder (directory, save files);
+    // browsing: a folder navigates, files open with their default app ("opened")
     Q_INVOKABLE QString accept(const QStringList &selected);
     Q_INVOKABLE void reject();
 
@@ -119,8 +134,11 @@ signals:
     void showHiddenChanged();
     void shown(double ms);
     void reveal(const QString &path); // select this entry once the folder lists
+    void opened(const QStringList &paths); // browsing: files handed to their default app
 
 private:
+    void start(Role role, const PickRequest &request);
+    QString openFiles(const QStringList &selected);
     void end(Response response, const PickResult &result);
     void go(const QString &path, bool record);
     void loadPlaces();
@@ -130,6 +148,8 @@ private:
     QPointer<QQuickWindow> m_window;
     bool m_uiOk = false;
     quint64 m_id = 0;
+    Role m_role = Role::Pick;
+    Opener m_open;
     PickRequest m_req;
     int m_filter = -1;
     QString m_name;
