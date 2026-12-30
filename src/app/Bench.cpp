@@ -1,6 +1,7 @@
 #include "Bench.h"
 
 #include "FolderModel.h"
+#include "HideRules.h"
 #include "IconTheme.h"
 #include "NaturalSort.h"
 #include "PortalService.h"
