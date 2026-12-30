@@ -12,6 +12,7 @@ qt_standard_project_setup(REQUIRES 6.8)
 
 option(ERABU_BUILD_TESTS "Build the Qt Test suite" ${PROJECT_IS_TOP_LEVEL})
 option(ERABU_BUILD_APP "Build the hx-erabu app" ON)
+option(ERABU_BUILD_BENCH "Build erabu-viewbench (bench/)" OFF)
 
 if(ERABU_BUILD_TESTS)
     find_package(Qt6 6.8 REQUIRED COMPONENTS Test)
@@ -23,6 +24,9 @@ add_subdirectory(src/core)
 if(ERABU_BUILD_APP)
     include(cmake/HxUiQt.cmake)
     add_subdirectory(src/app)
+    if(ERABU_BUILD_BENCH)
+        add_subdirectory(bench)
+    endif()
 endif()
 
 if(ERABU_BUILD_TESTS)
