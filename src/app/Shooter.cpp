@@ -21,6 +21,7 @@ struct Shot
     const char *view;
     bool directory;
     bool preview;
+    bool browse = false; // the standalone window (Picker::browse) instead of a portal request
 };
 
 const Shot kShots[] = {
@@ -29,6 +30,7 @@ const Shot kShots[] = {
     {"open-preview", PickMode::Open, "list", false, true},
     {"save", PickMode::Save, "list", false, false},
     {"folder", PickMode::Open, "list", true, false},
+    {"browse", PickMode::Open, "list", false, false, true},
 };
 
 QVariant plainFilter(const QString &name, const QStringList &globs)
@@ -111,7 +113,10 @@ void Shooter::shoot(int i)
     }
     const PickRequest req = PickRequest::fromOptions(s.mode, QStringLiteral("shooter"), QString(),
                                                      s.directory ? QStringLiteral("选择上传目录") : QString(), o);
-    m_picker->begin(quint64(i + 1), req);
+    if (s.browse)
+        m_picker->browse(m_folder);
+    else
+        m_picker->begin(quint64(i + 1), req);
     m_picker->setView(QString::fromLatin1(s.view));
     m_window->setProperty("previewOn", s.preview);
     auto *conn = new QMetaObject::Connection;
@@ -130,7 +135,10 @@ void Shooter::shoot(int i)
                 const QString file = QStringLiteral("%1/%2-%3-%4.png").arg(m_out, m_theme).arg(i + 1, 2, 10, QLatin1Char('0')).arg(QLatin1String(s.name));
                 if (img.isNull() || !img.save(file))
                     ++m_failures;
-                m_picker->cancel(quint64(i + 1));
+                if (s.browse)
+                    m_picker->reject();
+                else
+                    m_picker->cancel(quint64(i + 1));
                 QTimer::singleShot(50, this, [this, i] { shoot(i + 1); });
             });
         });

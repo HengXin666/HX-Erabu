@@ -1,5 +1,7 @@
 // The picker window: places and folder tree on the left, the folder as a list or grid, an optional preview,
-// and the name / filter / choices row with the accept button. Created once and kept hidden between requests
+// and the name / filter / choices row with the accept button. Created once and kept hidden between requests.
+// Browsing (hx-erabu without --portal) is the same window as a file manager: activating a file opens it with
+// its default app (Picker.accept), the bottom row is a status line, Esc does not close
 import QtQuick
 import QtQuick.Layouts
 import HxUi
@@ -49,8 +51,10 @@ AppWindow {
     minimumWidth: 640
     minimumHeight: 420
     visible: false
-    title: Picker.title
-    titleText: Picker.title
+    readonly property string browseTitle: Picker.folder.startsWith("recent:") ? qsTr("最近")
+        : Picker.folder === "/" ? "/" : Picker.folder.slice(Picker.folder.lastIndexOf("/") + 1)
+    title: Picker.browsing ? browseTitle + " — HX-Erabu" : Picker.title
+    titleText: Picker.browsing ? browseTitle : Picker.title
     shadow: true
     color: "transparent"
     Component.onCompleted: Theme.mode = Picker.systemDark ? "dark" : "light"
@@ -58,7 +62,7 @@ AppWindow {
 
     onClosing: close => { if (Picker.active) Picker.reject(); }
 
-    Shortcut { sequences: [StandardKey.Cancel]; enabled: Picker.active && !path.editing; onActivated: Picker.reject() }
+    Shortcut { sequences: [StandardKey.Cancel]; enabled: Picker.active && !Picker.browsing && !path.editing; onActivated: Picker.reject() }
     Shortcut { sequence: "Ctrl+L"; onActivated: path.edit() }
     Shortcut { sequence: "Ctrl+H"; onActivated: Picker.showHidden = !Picker.showHidden }
     Shortcut { sequence: "Ctrl+F"; onActivated: search.focusField() }

@@ -1,4 +1,5 @@
-// Bottom row: the name field (save, given as a child), type filter, choices, cancel and the accept button
+// Bottom row: the name field (save, given as a child), type filter, choices, cancel and the accept button;
+// browsing it is a status line (item count or selection) with no buttons
 import QtQuick
 import QtQuick.Layouts
 import HxUi
@@ -34,7 +35,9 @@ Rectangle {
         Text {
             visible: Picker.mode !== "save"
             Layout.fillWidth: true
-            text: Picker.mode === "saveFiles" ? qsTr("保存到当前文件夹")
+            text: Picker.browsing ? (bar.selectionCount > 1 ? qsTr("已选 %1 项").arg(bar.selectionCount)
+                                                            : qsTr("%1 项").arg(Picker.files.count))
+                : Picker.mode === "saveFiles" ? qsTr("保存到当前文件夹")
                 : Picker.directory ? qsTr("选一个文件夹, 不选则用当前文件夹")
                 : bar.selectionCount > 1 ? qsTr("已选 %1 项").arg(bar.selectionCount) : ""
             color: Theme.mutedForeground
@@ -105,8 +108,9 @@ Rectangle {
                 }
             }
         }
-        Button { size: "sm"; text: qsTr("取消"); onClicked: Picker.reject() }
+        Button { visible: !Picker.browsing; size: "sm"; text: qsTr("取消"); onClicked: Picker.reject() }
         Button {
+            visible: !Picker.browsing
             size: "sm"
             kind: "primary"
             text: Picker.acceptLabel

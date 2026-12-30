@@ -1,4 +1,6 @@
 // hx-erabu: the HX file picker.
+//   hx-erabu [PATH|URL]            browse: a file manager window on PATH (default home); files open with their app,
+//                                  closing the window quits (what the .desktop entry and a double-clicked AppImage run)
 //   hx-erabu --portal              resident org.freedesktop.impl.portal.FileChooser backend (systemd starts it)
 //   hx-erabu pick ... / hx-pick    kdialog-style command line, answered by the running service
 //   hx-erabu bench --soak N        open/close latency and memory of the running service (--idle S, --via-portal)
@@ -30,6 +32,7 @@
 #include <QLoggingCategory>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
+#include <QUrl>
 
 namespace {
 
@@ -85,7 +88,10 @@ int main(int argc, char *argv[])
     const QCommandLineOption theme(QStringLiteral("theme"), QStringLiteral("dark or light (shots)"), QStringLiteral("theme"));
     const QCommandLineOption selfTest(QStringLiteral("self-test"), QStringLiteral("load the UI and quit"));
     p.addOptions({portal, hooks, busName, shot, folder, theme, selfTest});
+    p.addPositionalArgument(QStringLiteral("path"), QStringLiteral("folder or file to browse (default: home)"), QStringLiteral("[path]"));
     p.process(app);
+    // every mode is an option; without one hx-erabu is a file manager window
+    const bool browsing = !p.isSet(portal) && !p.isSet(shot) && !p.isSet(selfTest);
 
     const bool shooting = p.isSet(shot);
     if (shooting) {
@@ -130,8 +136,14 @@ int main(int argc, char *argv[])
         shooter->start();
         return app.exec();
     }
-    if (!p.isSet(portal)) {
-        p.showHelp(0);
+    if (browsing) {
+        if (!window)
+            return 1;
+        QGuiApplication::setQuitOnLastWindowClosed(true);
+        // the desktop entry passes %U: a local path or a file:// URL
+        const QString arg = p.positionalArguments().value(0);
+        picker.browse(arg.startsWith(QLatin1String("file:")) ? QUrl(arg).toLocalFile() : arg);
+        return app.exec();
     }
 
     // a UI that failed to load still serves: every call is forwarded to KDE (PortalService checks available())

@@ -57,6 +57,8 @@ manager (phase 2) and HX-CF-Drive locations (phase 3) grow on the same core.
 
 If hx-erabu ever fails, or hangs long enough for the systemd watchdog (10 s) to kill it, the fallback unit routes the file chooser back to KDE; a picker UI that cannot load forwards each request to KDE.
 
+Started without `--portal` (`hx-erabu [PATH]`, the desktop entry, or double-clicking the AppImage) it is a file manager window on PATH or home: the same view, files open with their default app, closing the window quits.
+
 ## Features
 
 <p align="center"><img src="docs/assets/features.svg" alt="Six features: KDE's places, filter as you type, preview drag and keys, VS Code file icons, resident and quiet, falls back to KDE" width="100%"></p>
@@ -108,7 +110,8 @@ cmake -S . -B build -G Ninja && cmake --build build && ctest --test-dir build
 scripts/dbus-e2e.sh build/src/app/hx-erabu           # portal round trip on a private session bus
 scripts/hang-test.sh HX-Erabu.AppImage               # a hung backend is killed, the call answers, routing -> kde
 scripts/focus-test.sh HX-Erabu.AppImage              # nested headless KWin: the picker gets keyboard focus
-build/src/app/hx-erabu --shot shots --theme light    # picker screenshots
+build/src/app/hx-erabu --shot shots --theme light    # picker and browse-window screenshots
+build/src/app/hx-erabu ~/Downloads                   # the file manager window
 hx-erabu bench --soak 200 --idle 60                  # against the installed service: latency, RSS / Pss, idle CPU
 ```
 
