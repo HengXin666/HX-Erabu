@@ -639,7 +639,8 @@ QList<Box> boxes(const QByteArray &b, qint64 from, qint64 to)
         } else if (size == 0) {
             size = quint64(to - pos);
         }
-        if (size < quint64(hdr) || qint64(size) > to - pos)
+        // compared unsigned: a 64-bit largesize of 2^63 or more is negative as qint64 and would pass
+        if (size < quint64(hdr) || size > quint64(to - pos))
             break;
         out.append({b.mid(int(pos) + 4, 4), pos, pos + hdr, pos + qint64(size)});
         pos += qint64(size);
@@ -661,6 +662,11 @@ const Box *child(const QList<Box> &list, const char *type)
 struct MediaSpan {
     qint64 first = -1, end = -1;
 };
+// Offsets, sample counts and sizes read from the tables are hostile: each is kept at or below kSpanCap (far past any
+// real file) so the sums below cannot overflow; an offset past it is no offset in this file.
+constexpr qint64 kSpanCap = qint64(1) << 60;
+qint64 capped(quint64 v) { return qint64(std::min<quint64>(v, quint64(kSpanCap))); }
+qint64 cappedAdd(qint64 a, quint64 b) { return b >= quint64(kSpanCap) ? kSpanCap : capped(quint64(a) + b); } // a in [0, cap]
 MediaSpan mediaSpan(const QByteArray &moov)
 {
     MediaSpan span;
@@ -690,7 +696,8 @@ MediaSpan mediaSpan(const QByteArray &moov)
         } else if (const Box *c64 = child(st, "co64"); c64 && c64->body + 8 <= c64->end) {
             const quint32 n = be32(m + c64->body + 4);
             for (quint32 i = 0; i < n && c64->body + 8 + 8 * qint64(i) + 8 <= c64->end; ++i)
-                chunks.append(qint64(be64(m + c64->body + 8 + 8 * qint64(i))));
+                if (const quint64 off = be64(m + c64->body + 8 + 8 * qint64(i)); off < quint64(kSpanCap))
+                    chunks.append(qint64(off));
         }
         if (chunks.isEmpty())
             continue;
@@ -710,16 +717,17 @@ MediaSpan mediaSpan(const QByteArray &moov)
                 const qint64 nextFirst = i + 1 < runs && stsc->body + 8 + 12 * qint64(i + 1) + 12 <= stsc->end
                                              ? be32(m + stsc->body + 8 + 12 * (i + 1)) - 1 : qint64(chunks.size());
                 if (last >= firstChunk && last < nextFirst) {
-                    sample += (last - firstChunk) * spc;
+                    sample = cappedAdd(sample, quint64(last - firstChunk) * quint64(spc));
                     spcLast = spc;
                     break;
                 }
-                sample += std::max<qint64>(0, nextFirst - firstChunk) * spc;
+                // both factors are at most 2^32, so the product fits in quint64; sample stays at or below kSpanCap
+                sample = cappedAdd(sample, quint64(std::max<qint64>(0, nextFirst - firstChunk)) * quint64(spc));
             }
             const quint32 uniform = be32(m + stsz->body + 4), count = be32(m + stsz->body + 8);
             if (spcLast > 0 && sample + spcLast <= count) {
                 if (uniform) {
-                    size = spcLast * uniform;
+                    size = capped(quint64(spcLast) * uniform);
                 } else if (stsz->body + 12 + 4 * (sample + spcLast) <= stsz->end) {
                     size = 0;
                     for (qint64 s = sample; s < sample + spcLast; ++s)
