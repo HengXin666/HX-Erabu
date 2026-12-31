@@ -510,7 +510,7 @@ private Q_SLOTS:
         const QByteArray inner = zipOf(leaves, true);
         QList<QPair<QByteArray, QByteArray>> inners;
         for (int i = 0; i < 16; ++i)
-            inners.append({QByteArray("i") + QByteArray::number(i) + ".zip", inner});
+            inners.append({QByteArray(1, char('a' + i)) + ".zip", inner}); // a.zip .. p.zip: numbered names read as a volume set
         const QByteArray outer = zipOf(inners, true);
         const qint64 innerRatio = 8 * 256 * 1024 / inner.size();
         QVERIFY2(innerRatio < 2000, qPrintable(QString::number(innerRatio)));
@@ -548,7 +548,7 @@ private Q_SLOTS:
         const QByteArray inner = zipOf(leaves, true);
         QList<QPair<QByteArray, QByteArray>> inners;
         for (int i = 0; i < 16; ++i)
-            inners.append({QByteArray("i") + QByteArray::number(i) + ".zip", inner});
+            inners.append({QByteArray(1, char('a' + i)) + ".zip", inner}); // a.zip .. p.zip: numbered names read as a volume set
         const QString dir = stage(QStringLiteral("job-limit"), QStringLiteral("42.zip"), zipOf(inners, true));
         ExtractOptions opt; // defaults: the safe limits
         opt.destination = dir + QStringLiteral("/out");
