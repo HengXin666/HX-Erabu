@@ -23,7 +23,7 @@ qt_add_qml_module(hx-erabu
     URI HxErabu
     VERSION 1.0
     QML_FILES ${ERABU_QML}
-    SOURCES Picker.cpp PickerFlow.cpp Picker.h
+    SOURCES Picker.cpp PickerFlow.cpp Picker.h ArchiveTasks.cpp ArchiveTasks.h
 )
 
 target_include_directories(hx-erabu PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -60,4 +60,11 @@ if(ERABU_BUILD_TESTS)
     set_target_properties(tst_icons PROPERTIES AUTOMOC ON)
     add_test(NAME tst_icons COMMAND tst_icons)
     set_tests_properties(tst_icons PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+
+    # ArchiveTasks (extract progress, password and conflict questions) against a scripted engine job
+    add_executable(tst_extract tests/tst_extract.cpp ArchiveTasks.cpp ArchiveTasks.h)
+    target_include_directories(tst_extract PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(tst_extract PRIVATE Erabu::Core Qt6::Qml Qt6::Test)
+    set_target_properties(tst_extract PROPERTIES AUTOMOC ON)
+    add_test(NAME tst_extract COMMAND tst_extract)
 endif()
