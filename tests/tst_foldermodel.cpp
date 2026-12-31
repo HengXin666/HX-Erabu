@@ -48,39 +48,55 @@ bool settle(FolderModel &m, int ms = 5000)
     return s.wait(ms);
 }
 
-// the natural order as the pre-worker code computed it, character by character (the reference for the keys)
-int referenceCompare(const QString &a, const QString &b)
+// Arke's natural_cmp (crates/core/src/sort.rs:1023-1076) over case-folded names, character by character: ASCII digit
+// runs by value then fewer leading zeros first, ASCII spaces and symbols before digits before letters and the rest;
+// then the raw names. The reference for the keys
+int referenceCompare(const QString &a0, const QString &b0)
 {
+    const QString a = a0.toCaseFolded(), b = b0.toCaseFolded();
+    const auto digit = [](QChar c) { return c.unicode() >= u'0' && c.unicode() <= u'9'; };
+    const auto rank = [&](QChar c) {
+        if (digit(c))
+            return 1;
+        return c.unicode() < 0x80 && !c.isLetter() ? 0 : 2;
+    };
     qsizetype i = 0, j = 0;
     while (i < a.size() && j < b.size()) {
-        if (a[i].isDigit() && b[j].isDigit()) {
+        if (digit(a[i]) && digit(b[j])) {
+            const qsizetype ri = i, rj = j;
             qsizetype si = i, sj = j;
             while (si < a.size() && a[si] == QLatin1Char('0'))
                 ++si;
             while (sj < b.size() && b[sj] == QLatin1Char('0'))
                 ++sj;
             qsizetype ei = si, ej = sj;
-            while (ei < a.size() && a[ei].isDigit())
+            while (ei < a.size() && digit(a[ei]))
                 ++ei;
-            while (ej < b.size() && b[ej].isDigit())
+            while (ej < b.size() && digit(b[ej]))
                 ++ej;
             if (ei - si != ej - sj)
                 return ei - si < ej - sj ? -1 : 1;
             if (const int c = QStringView(a).mid(si, ei - si).compare(QStringView(b).mid(sj, ej - sj)); c != 0)
                 return c < 0 ? -1 : 1;
+            if (ei - ri != ej - rj)
+                return ei - ri < ej - rj ? -1 : 1;
             i = ei;
             j = ej;
             continue;
         }
-        const QChar ca = a[i].toCaseFolded(), cb = b[j].toCaseFolded();
-        if (ca != cb)
+        const QChar ca = a[i], cb = b[j];
+        if (ca != cb) {
+            const int ra = rank(ca), rb = rank(cb);
+            if (ra != rb)
+                return ra < rb ? -1 : 1;
             return ca < cb ? -1 : 1;
+        }
         ++i;
         ++j;
     }
     if (i < a.size() || j < b.size())
         return i < a.size() ? 1 : -1;
-    const int c = a.compare(b);
+    const int c = a0.compare(b0);
     return c < 0 ? -1 : c > 0 ? 1 : 0;
 }
 
@@ -165,12 +181,14 @@ private slots:
                                       QStringLiteral("a1"), QStringLiteral("a001b"), QStringLiteral("a"), QStringLiteral("A"),
                                       QStringLiteral("第2集"), QStringLiteral("第10集"), QStringLiteral("第02集"), QStringLiteral("会议纪要"),
                                       QStringLiteral("会议"), QStringLiteral("x 9.txt"), QStringLiteral("x 10.txt"), QStringLiteral("x_9"),
-                                      QStringLiteral("0"), QStringLiteral("00"), QStringLiteral(""), QStringLiteral("Ärger"), QStringLiteral("ärger2")};
+                                      QStringLiteral("0"), QStringLiteral("00"), QStringLiteral(""), QStringLiteral("Ärger"), QStringLiteral("ärger2"),
+                                      QStringLiteral("_notes"), QStringLiteral("01 notes"), QStringLiteral("~x"), QStringLiteral("{a}"),
+                                      QStringLiteral("a1b"), QStringLiteral("a01a"), QStringLiteral("x[1]"), QStringLiteral("x@1")};
         for (const QString &a : fixed)
             for (const QString &b : fixed)
                 QCOMPARE(naturalCompare(a, b), referenceCompare(a, b));
         // random names over letters, ASCII digits, zeros, CJK, punctuation
-        const QString alphabet = QStringLiteral("aAbZz0019 ._-中文年会议ßÄ");
+        const QString alphabet = QStringLiteral("aAbZz0019 ._-~{[@中文年会议ßÄ");
         QRandomGenerator rng(42);
         QStringList pool;
         for (int i = 0; i < 3000; ++i) {
@@ -188,6 +206,31 @@ private slots:
             if (keys != 0)
                 QCOMPARE(keys < 0 ? -1 : 1, referenceCompare(a, b));
         }
+    }
+
+    // Arke's order (crates/core/src/sort.rs): symbols before digits (#311), equal numbers with fewer leading zeros
+    // first, folders lead an ascending sort and trail a descending one, by type they lead either way
+    void sortsAsArke()
+    {
+        QCOMPARE(naturalCompare(QStringLiteral("_notes"), QStringLiteral("01 notes")), -1);
+        QCOMPARE(naturalCompare(QStringLiteral("a1b"), QStringLiteral("a01a")), -1);
+        QCOMPARE(naturalCompare(QStringLiteral("1"), QStringLiteral("01")), -1);
+        QCOMPARE(naturalCompare(QStringLiteral("x 9"), QStringLiteral("x9")), -1);
+        auto s = std::make_shared<Store>();
+        s->folder = QStringLiteral("/x");
+        const HideRules rules;
+        s->items.push_back(makeEntry(QStringLiteral("b.txt"), false, rules));
+        s->items.push_back(makeEntry(QStringLiteral("dir"), true, rules));
+        s->items.push_back(makeEntry(QStringLiteral("a.txt"), false, rules));
+        std::vector<QString> mimes;
+        ViewParams p;
+        p.sortKey = QStringLiteral("name");
+        p.ascending = true;
+        QCOMPARE(viewNames(*buildView(s, p, mimes)), (QStringList{QStringLiteral("dir"), QStringLiteral("a.txt"), QStringLiteral("b.txt")}));
+        p.ascending = false;
+        QCOMPARE(viewNames(*buildView(s, p, mimes)), (QStringList{QStringLiteral("b.txt"), QStringLiteral("a.txt"), QStringLiteral("dir")}));
+        p.sortKey = QStringLiteral("type");
+        QCOMPARE(viewNames(*buildView(s, p, mimes)).first(), QStringLiteral("dir"));
     }
 
     void sortsChineseAndNumbers()
@@ -260,19 +303,20 @@ private slots:
         QCOMPARE(names(m), (QStringList{QStringLiteral("ep10.png")}));
         m.setFilterText({});
 
-        m.sortBy(QStringLiteral("name"), false);
+        m.sortBy(QStringLiteral("name"), false); // descending: the folder block trails, as Arke's folders_lead
         QVERIFY(settle(m));
-        QCOMPARE(names(m), (QStringList{QStringLiteral("zdir"), QStringLiteral("ep10.png"), QStringLiteral("ep2.png")}));
+        QCOMPARE(names(m), (QStringList{QStringLiteral("ep10.png"), QStringLiteral("ep2.png"), QStringLiteral("zdir")}));
 
         m.setTypeFilter({});
         m.sortBy(QStringLiteral("size"), false);
         QVERIFY(settle(m));
-        QCOMPARE(names(m).mid(0, 2), (QStringList{QStringLiteral("zdir"), QStringLiteral("big.txt")}));
-        QCOMPARE(m.indexOfName(QStringLiteral("big.txt")), 1);
-        QCOMPARE(m.data(m.index(1), FolderModel::SizeRole).toLongLong(), 5000);
-        QCOMPARE(m.data(m.index(1), FolderModel::MimeRole).toString(), QStringLiteral("text/plain"));
-        QCOMPARE(m.data(m.index(1), FolderModel::PathRole).toString(), dir.filePath(QStringLiteral("big.txt")));
-        QVERIFY(m.data(m.index(1), FolderModel::ModifiedRole).toDateTime().isValid());
+        QCOMPARE(names(m).first(), QStringLiteral("big.txt"));
+        QCOMPARE(names(m).last(), QStringLiteral("zdir"));
+        QCOMPARE(m.indexOfName(QStringLiteral("big.txt")), 0);
+        QCOMPARE(m.data(m.index(0), FolderModel::SizeRole).toLongLong(), 5000);
+        QCOMPARE(m.data(m.index(0), FolderModel::MimeRole).toString(), QStringLiteral("text/plain"));
+        QCOMPARE(m.data(m.index(0), FolderModel::PathRole).toString(), dir.filePath(QStringLiteral("big.txt")));
+        QVERIFY(m.data(m.index(0), FolderModel::ModifiedRole).toDateTime().isValid());
 
         m.sortBy(QStringLiteral("type"), true);
         QVERIFY(settle(m));

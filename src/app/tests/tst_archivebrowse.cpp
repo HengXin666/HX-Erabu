@@ -10,6 +10,7 @@
 #include <QDataStream>
 #include <QFileInfo>
 #include <QMimeDatabase>
+#include <QQuickWindow>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -133,6 +134,39 @@ private slots:
         QVERIFY(picker.archive()->active());
         picker.reject();
         QVERIFY(!picker.archive()->active());
+    }
+
+    // the side buttons walk the same history through an archive's folders and out of it
+    void sideButtonsWalkThroughArchives()
+    {
+        Picker picker(m_dir.filePath(QStringLiteral("views.json")));
+        QQuickWindow window;
+        window.resize(200, 200);
+        picker.setWindow(&window);
+        picker.browse(m_dir.path());
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        picker.navigate(m_zip);
+        picker.navigate(m_zip + QStringLiteral("/CG"));
+        QTRY_COMPARE(names(picker.files()), QStringList{QStringLiteral("a.txt")});
+        const QPoint at(100, 100);
+
+        QTest::mouseClick(&window, Qt::BackButton, {}, at);
+        QCOMPARE(picker.folder(), m_zip);
+        QVERIFY(picker.archive()->active());
+        QTRY_COMPARE(picker.files()->rowCount(), 3);
+        QTest::mouseClick(&window, Qt::BackButton, {}, at);
+        QCOMPARE(picker.folder(), m_dir.path());
+        QVERIFY(!picker.archive()->active());
+        QVERIFY(!picker.canBack());
+
+        QTest::mouseClick(&window, Qt::ForwardButton, {}, at);
+        QCOMPARE(picker.folder(), m_zip);
+        QVERIFY(picker.archive()->active());
+        QTest::mouseClick(&window, Qt::ForwardButton, {}, at);
+        QCOMPARE(picker.folder(), m_zip + QStringLiteral("/CG"));
+        QTRY_COMPARE(names(picker.files()), QStringList{QStringLiteral("a.txt")});
+        QVERIFY(!picker.canForward());
+        picker.reject();
     }
 
     void opensAndPreviewsFromTheCache()

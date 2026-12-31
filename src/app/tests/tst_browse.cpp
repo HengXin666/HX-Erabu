@@ -3,6 +3,8 @@
 
 #include <QDBusConnection>
 #include <QDBusMessage>
+#include <QQuickItem>
+#include <QQuickView>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -15,6 +17,16 @@ class TstBrowse : public QObject
     QTemporaryDir m_dir;
     QString m_file;
     QString m_sub;
+    QString m_scene;
+
+    // a window shaped like Main.qml's: a list whose rows take every mouse button, and blank space below it that
+    // takes them too, so a side button reaches the history only if the window handles it before its children
+    void showScene(Picker &picker, QQuickView &view)
+    {
+        view.setSource(QUrl::fromLocalFile(m_scene));
+        QCOMPARE(view.status(), QQuickView::Ready);
+        picker.setWindow(&view);
+    }
 
 private slots:
     void initTestCase()
@@ -25,6 +37,89 @@ private slots:
         QFile f(m_file);
         QVERIFY(f.open(QIODevice::WriteOnly));
         QVERIFY(QDir().mkpath(m_sub));
+        QVERIFY(QDir().mkpath(m_sub + QStringLiteral("/deeper")));
+        m_scene = m_dir.filePath(QStringLiteral("scene.qml"));
+        QFile qml(m_scene);
+        QVERIFY(qml.open(QIODevice::WriteOnly));
+        qml.write(R"(import QtQuick
+Item {
+    id: root
+    width: 400; height: 300
+    property int clicks: 0
+    ListView {
+        width: 400; height: 200; model: 20
+        delegate: Rectangle {
+            width: 400; height: 20
+            MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onClicked: root.clicks++ }
+        }
+    }
+    MouseArea { y: 200; width: 400; height: 100; acceptedButtons: Qt.AllButtons; onClicked: root.clicks++ }
+}
+)");
+    }
+
+    // side buttons (BTN_SIDE / BTN_EXTRA) and the Browser Back / Forward keys walk the history wherever they land, as
+    // in Arke (workspace/render.rs, explorer/view.rs mouse_navigation, commands.rs go_back / go_forward)
+    void sideButtonsWalkHistory()
+    {
+        Picker picker(m_dir.filePath(QStringLiteral("views.json")));
+        QQuickView view;
+        showScene(picker, view);
+        picker.browse(m_dir.path());
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        picker.navigate(m_sub);
+        picker.navigate(m_sub + QStringLiteral("/deeper"));
+        const QPoint onList(200, 50), blank(200, 250);
+
+        QTest::mouseClick(&view, Qt::BackButton, {}, onList);
+        QCOMPARE(picker.folder(), m_sub);
+        QTest::mouseClick(&view, Qt::BackButton, {}, blank);
+        QCOMPARE(picker.folder(), m_dir.path());
+        QTest::mouseClick(&view, Qt::ForwardButton, {}, blank);
+        QCOMPARE(picker.folder(), m_sub);
+        QTest::mouseClick(&view, Qt::ForwardButton, {}, onList);
+        QCOMPARE(picker.folder(), m_sub + QStringLiteral("/deeper"));
+        QCOMPARE(view.rootObject()->property("clicks").toInt(), 0); // the rows and the blank space never saw them
+
+        // like Arke (#497): a press alone does nothing, the release steps once; a release whose press went to
+        // another window does not step
+        QTest::mousePress(&view, Qt::BackButton, {}, onList);
+        QCOMPARE(picker.folder(), m_sub + QStringLiteral("/deeper"));
+        QTest::mouseRelease(&view, Qt::BackButton, {}, onList);
+        QCOMPARE(picker.folder(), m_sub);
+        QTest::mouseRelease(&view, Qt::ForwardButton, {}, blank);
+        QCOMPARE(picker.folder(), m_sub);
+        QTest::mouseClick(&view, Qt::ForwardButton, {}, blank);
+        QCOMPARE(picker.folder(), m_sub + QStringLiteral("/deeper"));
+
+        QTest::keyClick(&view, Qt::Key_Back);
+        QCOMPARE(picker.folder(), m_sub);
+        QTest::keyClick(&view, Qt::Key_Forward);
+        QCOMPARE(picker.folder(), m_sub + QStringLiteral("/deeper"));
+
+        QTest::mouseClick(&view, Qt::LeftButton, {}, onList); // other buttons still reach the view
+        QCOMPARE(view.rootObject()->property("clicks").toInt(), 1);
+        QCOMPARE(picker.folder(), m_sub + QStringLiteral("/deeper"));
+        picker.reject();
+    }
+
+    // the file chooser (a portal request) walks its history the same way
+    void sideButtonsWhilePicking()
+    {
+        Picker picker(m_dir.filePath(QStringLiteral("views.json")));
+        QQuickView view;
+        showScene(picker, view);
+        PickRequest req;
+        req.currentFolder = m_dir.path();
+        picker.begin(9, req);
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        picker.navigate(m_sub);
+
+        QTest::mouseClick(&view, Qt::BackButton, {}, QPoint(200, 250));
+        QCOMPARE(picker.folder(), m_dir.path());
+        QTest::mouseClick(&view, Qt::ForwardButton, {}, QPoint(200, 50));
+        QCOMPARE(picker.folder(), m_sub);
+        picker.reject();
     }
 
     void browseOpensFilesAndStays()

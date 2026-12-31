@@ -80,7 +80,71 @@ private slots:
         QCOMPARE(m.defaultFor(QStringLiteral("application/pdf"))->id, QStringLiteral("kde-okular.desktop"));
         QCOMPARE(m.defaultFor(QStringLiteral("text/x-csrc"))->id, QStringLiteral("org.kde.kate.desktop"));
         QVERIFY(!m.defaultFor(QStringLiteral("application/x-nothing-opens-this")));
-        QCOMPARE(ids(m.appsForAll({QStringLiteral("text/plain"), QStringLiteral("image/png")})), QStringList{QStringLiteral("org.kde.kate.desktop")});
+    }
+
+    // Arke apps::all_for (crates/platform/src/linux/apps.rs:64-88, 158-184, 273-285, 362; mime.rs:522-545): the type
+    // and what it is a kind of (text/* always plain text), never application/octet-stream; [Default Applications] of
+    // every list, then [Added Associations], then mimeinfo.cache; NoDisplay and other desktops' entries left out
+    // unless a list names them the default
+    void arkeOrderAndFilters()
+    {
+        QTemporaryDir d;
+        const QString cfg = d.filePath(QStringLiteral("config")), usr = d.filePath(QStringLiteral("usr"));
+        const QString apps = usr + QStringLiteral("/applications");
+        write(apps + QStringLiteral("/firefox.desktop"), desktop("Firefox", "firefox %u", "text/html;image/svg+xml;application/pdf;"));
+        write(apps + QStringLiteral("/chrome.desktop"), desktop("Chrome", "chrome %U", "text/html;application/pdf;"));
+        write(apps + QStringLiteral("/com.chrome.desktop"), desktop("Chrome", "chrome %U", "text/html;application/pdf;", "NoDisplay=true\n"));
+        write(apps + QStringLiteral("/kde-only.desktop"), desktop("KdeOnly", "kdeonly %f", "text/html;", "OnlyShowIn=KDE;\n"));
+        write(apps + QStringLiteral("/gnome-only.desktop"), desktop("GnomeOnly", "gnomeonly %f", "text/html;", "OnlyShowIn=GNOME;\n"));
+        write(apps + QStringLiteral("/not-kde.desktop"), desktop("NotKde", "notkde %f", "text/html;", "NotShowIn=KDE;\n"));
+        write(apps + QStringLiteral("/hexed.desktop"), desktop("Hexed", "hexed %f", "application/octet-stream;"));
+        write(apps + QStringLiteral("/kate.desktop"), desktop("Kate", "kate %U", "text/plain;"));
+        write(apps + QStringLiteral("/pdfview.desktop"), desktop("PdfView", "pdfview %f", "application/pdf;", "NoDisplay=true\n"));
+        write(apps + QStringLiteral("/mimeinfo.cache"),
+              "[MIME Cache]\ntext/html=chrome.desktop;com.chrome.desktop;firefox.desktop;kde-only.desktop;gnome-only.desktop;not-kde.desktop;\n"
+              "image/svg+xml=firefox.desktop;\napplication/pdf=chrome.desktop;com.chrome.desktop;firefox.desktop;pdfview.desktop;\n"
+              "application/octet-stream=hexed.desktop;\ntext/plain=kate.desktop;\n");
+        // the system list's default comes before the user's added association (Arke: every list's defaults first)
+        write(apps + QStringLiteral("/mimeapps.list"), "[Default Applications]\ntext/html=firefox.desktop;\n");
+        write(cfg + QStringLiteral("/mimeapps.list"),
+              "[Added Associations]\ntext/html=kate.desktop;\n[Default Applications]\napplication/pdf=pdfview.desktop;\n");
+        MimeApps m({cfg}, {usr}, {QStringLiteral("kde")});
+
+        QCOMPARE(ids(m.appsFor(QStringLiteral("text/html"))),
+                 (QStringList{QStringLiteral("firefox.desktop"), QStringLiteral("kate.desktop"), QStringLiteral("chrome.desktop"),
+                              QStringLiteral("kde-only.desktop")}));
+        // a text type: its own apps, then plain text's; never the apps for any file
+        const QStringList svg = ids(m.appsFor(QStringLiteral("image/svg+xml")));
+        QCOMPARE(svg.value(0), QStringLiteral("firefox.desktop"));
+        QVERIFY(!svg.contains(QStringLiteral("hexed.desktop")));
+        QCOMPARE(ids(m.appsFor(QStringLiteral("text/x-csrc"))), QStringList{QStringLiteral("kate.desktop")});
+        QVERIFY(m.appsFor(QStringLiteral("application/x-nothing-opens-this")).isEmpty());
+        QVERIFY(!m.defaultFor(QStringLiteral("application/x-nothing-opens-this")));
+        // a NoDisplay app the user made the default stays, first; the NoDisplay copy of Chrome does not
+        QCOMPARE(ids(m.appsFor(QStringLiteral("application/pdf"))),
+                 (QStringList{QStringLiteral("pdfview.desktop"), QStringLiteral("chrome.desktop"), QStringLiteral("firefox.desktop")}));
+        QCOMPARE(m.defaultFor(QStringLiteral("application/pdf"))->id, QStringLiteral("pdfview.desktop"));
+        // without a named desktop every entry shows (GLib, Arke shown_in)
+        MimeApps none({cfg}, {usr}, {});
+        QVERIFY(ids(none.appsFor(QStringLiteral("text/html"))).contains(QStringLiteral("gnome-only.desktop")));
+    }
+
+    // Arke icons::named / find / base_dirs (crates/platform/src/linux/icons.rs:303-367): Icon= without its extension
+    // in the theme, then a loose file of that name in ~/.icons, each data dir's icons, /usr/share/pixmaps
+    void iconLookup()
+    {
+        QTemporaryDir d;
+        const QString usr = d.filePath(QStringLiteral("usr"));
+        write(usr + QStringLiteral("/icons/loose-app.png"), "png");
+        write(usr + QStringLiteral("/icons/vec-app.svg"), "<svg/>");
+        MimeApps m({d.filePath(QStringLiteral("cfg"))}, {usr}, {});
+        QCOMPARE(MimeApps::themeIconName(QStringLiteral("htop.png")), QStringLiteral("htop"));
+        QCOMPARE(MimeApps::themeIconName(QStringLiteral("org.app.Name")), QStringLiteral("org.app.Name"));
+        QCOMPARE(m.looseIconFile(QStringLiteral("loose-app")), usr + QStringLiteral("/icons/loose-app.png"));
+        QCOMPARE(m.looseIconFile(QStringLiteral("loose-app.png")), usr + QStringLiteral("/icons/loose-app.png"));
+        QCOMPARE(m.looseIconFile(QStringLiteral("vec-app")), usr + QStringLiteral("/icons/vec-app.svg"));
+        QCOMPARE(m.looseIconFile(QStringLiteral("no-such-icon")), QString());
+        QCOMPARE(m.looseIconFile(QStringLiteral("../usr/icons/loose-app")), QString());
     }
 
     void setDefaultWritesUserList()

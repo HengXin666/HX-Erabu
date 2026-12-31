@@ -106,8 +106,10 @@ struct Less
     {
         const Entry &x = items[a];
         const Entry &y = items[b];
+        // Arke's folders_lead (crates/core/src/sort.rs:429-437): the folder block leads an ascending sort and trails
+        // a descending one; by type it leads either way
         if (x.isDir != y.isDir)
-            return x.isDir; // folders first in both directions
+            return (asc || key == SortKey::Type) ? x.isDir : y.isDir;
         int c = 0;
         switch (key) {
         case SortKey::Size: c = x.size < y.size ? -1 : x.size > y.size ? 1 : 0; break;

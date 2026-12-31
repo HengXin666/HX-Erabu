@@ -27,8 +27,10 @@ Create, Tools, Select, View, Properties`.
 An entry's `icon` is a Lucide name (HX-UI `Icons.names`, drawn in the text colour), or an image: an absolute path,
 `file:`, `qrc:` or `image://` url, drawn in its own colours. `themeIcon` is a freedesktop icon theme name (what a
 `.desktop` file's `Icon=` holds); HX-UI-Qt's `ThemeIcons` renders it, and `icon` is the fallback when the theme
-lacks it. 打开方式 uses this for each program (`Icon=` as a path, else as `themeIcon` over `app-window`); 剪切 is
-`scissors`.
+lacks it. 打开方式 uses this for each program, found as Arke's `icons::named` does: `Icon=` as an existing file, else
+as `themeIcon` (without a `.png` / `.svg` / `.xpm` extension) over a loose `<name>.png|svg` in `~/.icons`, each data
+dir's `icons` or `/usr/share/pixmaps`; with none of them, the 打开方式 glyph (`layout-grid`, `kOpenWithGlyph`), never
+another outline icon. 剪切 is `scissors`.
 
 ## Adding actions (archives)
 
@@ -154,7 +156,16 @@ void addArchiveActions(erabu::FileActions &actions, ArchiveService &archives)
 
 - `src/core/FileClipboard.*`: writes `text/uri-list`, `application/x-kde-cutselection` (`1` cut / `0` copy),
   `x-special/gnome-copied-files` and plain paths; reads Dolphin's and Nautilus's. A pasted cut clears the clipboard.
-- `src/core/MimeApps.*`: the mime-apps spec (desktop-specific `mimeapps.list` first, config then data dirs,
-  defaults / added / removed, `mimeinfo.cache`, parent types). `commandLines()` expands `%f %F %u %U %i %c %k`.
-  "其他程序…" asks the OpenURI portal with `ask=true` (KDE's own chooser).
+- 打开方式 is a single file's submenu (Arke `explorer/menu/build.rs`, `open_with.rs`): every program for its type,
+  then a separator and 选择其他应用. Folders and several items have none.
+- `src/core/MimeApps.*`: Arke's `apps::all_for` (`crates/platform/src/linux/apps.rs`): for the type and what it is a
+  kind of (text types include `text/plain`; `application/octet-stream` never counts), every `mimeapps.list`'s
+  `[Default Applications]`, then their `[Added Associations]`, then `mimeinfo.cache` (desktop-specific lists first,
+  config then data dirs), never a removed one; entries with `NoDisplay=true` or hidden from `$XDG_CURRENT_DESKTOP` by
+  `OnlyShowIn` / `NotShowIn` are left out unless a `mimeapps.list` names them the default. Not in Arke (which reads only `mimeinfo.cache`, apps.rs:133-137,
+  and drops entries without `Name=`, apps.rs:352): a data dir without a `mimeinfo.cache` counts its own desktop
+  files' `MimeType=`, so programs in a never-indexed `~/.local/share/applications` still show (#42); an entry without
+  `Name=` shows its id. `commandLines()` expands `%f %F %u %U %i %c %k`.
+  选择其他应用 asks the OpenURI portal with `ask=true` (KDE's own chooser, as Arke's `open_with_chooser.rs`).
+- Parity with Arke, line by line: the table in issue #42.
 - Terminal: kdeglobals `[General] TerminalService` / `TerminalApplication`, else konsole and common terminals.

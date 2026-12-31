@@ -205,7 +205,7 @@ QString MimeApps::desktopFilePath(const QString &id) const
     return m_idPaths.value(id);
 }
 
-std::optional<DesktopApp> MimeApps::parseDesktopFile(const QString &path, const QString &id)
+std::optional<DesktopApp> MimeApps::parseDesktopFile(const QString &path, const QString &id, const QStringList &desktops)
 {
     const auto ini = readIni(path);
     const auto g = ini.value(QStringLiteral("Desktop Entry"));
@@ -224,6 +224,13 @@ std::optional<DesktopApp> MimeApps::parseDesktopFile(const QString &path, const 
     a.workingDir = g.value(QStringLiteral("Path"));
     a.terminal = g.value(QStringLiteral("Terminal")) == QLatin1String("true");
     a.mimeTypes = idList(g.value(QStringLiteral("MimeType")));
+    // GLib's rule (Arke apps.rs shown_in): OnlyShowIn names one of the desktops and NotShowIn none of them
+    const auto named = [&desktops](const QStringList &list) {
+        return std::any_of(desktops.begin(), desktops.end(), [&list](const QString &d) { return list.contains(d, Qt::CaseInsensitive); });
+    };
+    const QStringList only = idList(g.value(QStringLiteral("OnlyShowIn"))), notIn = idList(g.value(QStringLiteral("NotShowIn")));
+    a.shown = g.value(QStringLiteral("NoDisplay")) != QLatin1String("true")
+              && (desktops.isEmpty() || ((only.isEmpty() || named(only)) && !named(notIn)));
     return a;
 }
 
@@ -233,55 +240,75 @@ std::optional<DesktopApp> MimeApps::app(const QString &id) const
     if (it != m_apps.constEnd())
         return *it;
     const QString path = desktopFilePath(id);
-    std::optional<DesktopApp> a = path.isEmpty() ? std::nullopt : parseDesktopFile(path, id);
+    std::optional<DesktopApp> a = path.isEmpty() ? std::nullopt : parseDesktopFile(path, id, m_desktops);
     m_apps.insert(id, a);
     return a;
 }
 
-QStringList MimeApps::typeChain(const QString &mime) const
+// Arke mime.rs lineage: the type (by its canonical name), then what it is a kind of, nearest first; every text type
+// is plain text; application/octet-stream left out (Arke apps.rs: "nothing includes the apps for any file at all")
+QStringList MimeApps::lineage(const QString &mime) const
 {
     static const QMimeDatabase db;
-    QStringList out{mime};
+    static const QString plain = QStringLiteral("text/plain"), stream = QStringLiteral("application/octet-stream");
     const QMimeType t = db.mimeTypeForName(mime);
-    if (t.isValid()) {
-        if (t.name() != mime)
-            out.append(t.name()); // mime was an alias
-        for (const QString &p : t.allAncestors()) {
-            if (!out.contains(p))
-                out.append(p);
+    QStringList out{t.isValid() ? t.name() : mime};
+    for (qsizetype i = 0; i < out.size(); ++i) {
+        const QString current = out.at(i);
+        QStringList next = db.mimeTypeForName(current).parentMimeTypes();
+        if (current.startsWith(QLatin1String("text/")) && current != plain)
+            next.append(plain);
+        for (const QString &p : std::as_const(next)) {
+            const QMimeType pt = db.mimeTypeForName(p);
+            const QString name = pt.isValid() ? pt.name() : p;
+            if (!out.contains(name))
+                out.append(name);
+        }
+    }
+    out.removeAll(stream);
+    return out;
+}
+
+// Arke apps.rs Lists::candidates: every list's [Default Applications], then every list's [Added Associations], then
+// mimeinfo.cache; never one a list removed
+QStringList MimeApps::candidates(const QString &mime) const
+{
+    QStringList removed, out;
+    for (const ListFile &lf : m_lists)
+        removed += lf.removed.value(mime);
+    const auto take = [&](const QStringList &ids) {
+        for (const QString &id : ids) {
+            if (!removed.contains(id) && !out.contains(id))
+                out.append(id);
+        }
+    };
+    for (const ListFile &lf : m_lists)
+        take(lf.defaults.value(mime));
+    for (const ListFile &lf : m_lists)
+        take(lf.added.value(mime));
+    take(m_cache.value(mime));
+    return out;
+}
+
+// Arke apps.rs Lists::chosen: the ids [Default Applications] names, without the removed ones
+QStringList MimeApps::chosen(const QString &mime) const
+{
+    QStringList removed, out;
+    for (const ListFile &lf : m_lists)
+        removed += lf.removed.value(mime);
+    for (const ListFile &lf : m_lists) {
+        for (const QString &id : lf.defaults.value(mime)) {
+            if (!removed.contains(id) && !out.contains(id))
+                out.append(id);
         }
     }
     return out;
 }
 
-QStringList MimeApps::associated(const QString &mime) const
-{
-    QStringList ids, removed;
-    for (const ListFile &lf : m_lists) {
-        for (const QString &id : lf.added.value(mime)) {
-            if (!removed.contains(id) && !ids.contains(id))
-                ids.append(id);
-        }
-        removed += lf.removed.value(mime);
-    }
-    for (const QString &id : m_cache.value(mime)) {
-        if (!removed.contains(id) && !ids.contains(id))
-            ids.append(id);
-    }
-    return ids;
-}
-
 std::optional<DesktopApp> MimeApps::defaultFor(const QString &mime) const
 {
-    const QStringList chain = typeChain(mime);
-    for (const QString &m : chain) {
-        for (const ListFile &lf : m_lists) {
-            for (const QString &id : lf.defaults.value(m)) {
-                if (auto a = app(id))
-                    return a;
-            }
-        }
-        for (const QString &id : associated(m)) {
+    for (const QString &m : lineage(mime)) {
+        for (const QString &id : candidates(m)) {
             if (auto a = app(id))
                 return a;
         }
@@ -291,36 +318,58 @@ std::optional<DesktopApp> MimeApps::defaultFor(const QString &mime) const
 
 QList<DesktopApp> MimeApps::appsFor(const QString &mime) const
 {
+    const QStringList types = lineage(mime);
+    QString named; // the default a mimeapps.list names: listed even when the desktop hides it
+    for (const QString &m : types) {
+        for (const QString &id : chosen(m)) {
+            if (app(id)) {
+                named = id;
+                break;
+            }
+        }
+        if (!named.isEmpty())
+            break;
+    }
     QList<DesktopApp> out;
     QStringList seen;
-    auto take = [&](const std::optional<DesktopApp> &a) {
-        if (a && !seen.contains(a->id)) {
-            seen.append(a->id);
-            out.append(*a);
+    for (const QString &m : types) {
+        for (const QString &id : candidates(m)) {
+            if (seen.contains(id))
+                continue;
+            seen.append(id);
+            if (auto a = app(id); a && (a->shown || id == named))
+                out.append(*a);
         }
-    };
-    take(defaultFor(mime));
-    for (const QString &m : typeChain(mime)) {
-        for (const QString &id : associated(m))
-            take(app(id));
     }
     return out;
 }
 
-QList<DesktopApp> MimeApps::appsForAll(const QStringList &mimes) const
+QString MimeApps::themeIconName(const QString &icon)
 {
-    if (mimes.isEmpty())
-        return {};
-    QList<DesktopApp> out = appsFor(mimes.constFirst());
-    for (qsizetype i = 1; i < mimes.size(); ++i) {
-        if (mimes.at(i) == mimes.constFirst())
-            continue;
-        const QList<DesktopApp> other = appsFor(mimes.at(i));
-        out.removeIf([&](const DesktopApp &a) {
-            return std::none_of(other.begin(), other.end(), [&](const DesktopApp &b) { return b.id == a.id; });
-        });
+    for (const char *ext : {".png", ".svg", ".xpm"}) {
+        if (icon.endsWith(QLatin1String(ext)))
+            return icon.chopped(4);
     }
-    return out;
+    return icon;
+}
+
+QString MimeApps::looseIconFile(const QString &icon) const
+{
+    const QString name = themeIconName(icon);
+    if (name.isEmpty() || name.startsWith(QLatin1Char('.')) || name.contains(QLatin1Char('/')) || name.contains(QLatin1Char('\\')))
+        return {};
+    QStringList bases{QDir::homePath() + QStringLiteral("/.icons")};
+    for (const QString &d : m_dataDirs)
+        bases.append(d + QStringLiteral("/icons"));
+    bases.append(QStringLiteral("/usr/share/pixmaps"));
+    for (const QString &b : std::as_const(bases)) {
+        for (const char *ext : {".png", ".svg"}) {
+            const QString f = b + QLatin1Char('/') + name + QLatin1String(ext);
+            if (QFileInfo(f).isFile())
+                return f;
+        }
+    }
+    return {};
 }
 
 bool MimeApps::setDefault(const QString &mime, const QString &id) const
