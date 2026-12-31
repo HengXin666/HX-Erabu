@@ -101,6 +101,7 @@ int main(int argc, char *argv[])
         isolateState(QStringLiteral("self-test"));
     }
 
+    erabu::ensureIconSearchPaths();
     if (QIcon::themeName().isEmpty() || QIcon::themeName() == QLatin1String("hicolor"))
         QIcon::setThemeName(erabu::kdeIconTheme());
     hxui::init(app);
