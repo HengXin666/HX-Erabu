@@ -75,9 +75,9 @@ Item {
             const rows = Picker.files.rowsOfNames(names);
             if (rows.length < names.length && Picker.files.loading)
                 return;
-            ui.view.clearSelection();
-            rows.forEach((r, k) => ui.view.select(r, k === 0 ? Qt.NoModifier : Qt.ControlModifier));
+            ui.view.setSelection(rows); // one pass: a select() per row was quadratic in what a job made
             if (rows.length > 0) {
+                ui.view.currentIndex = rows[rows.length - 1];
                 ui.view.positionViewAtIndex(rows[0], ListView.Contain);
                 if (rename)
                     ui.view.renameIndex = rows[0];

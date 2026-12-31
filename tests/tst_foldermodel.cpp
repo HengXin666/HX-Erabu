@@ -7,6 +7,7 @@
 #include "NaturalSort.h"
 
 #include <QAbstractItemModelTester>
+#include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -14,6 +15,8 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+
+#include <algorithm>
 
 #include <unistd.h>
 
@@ -433,8 +436,12 @@ private slots:
         touch(dir.filePath(QStringLiteral("f7.txt")), QByteArray(1234, 'y'));
         QTRY_COMPARE_WITH_TIMEOUT(m.data(m.index(row), FolderModel::SizeRole).toLongLong(), 1234, 3000);
         QVERIFY(changed.count() >= 1);
-        for (const auto &c : changed)
+        for (const auto &c : changed) {
             QCOMPARE(c.at(0).value<QModelIndex>().row(), row); // only that row
+            const auto roles = c.at(2).value<QList<int>>(); // and only the roles a size or date shows in
+            QVERIFY(roles.contains(FolderModel::SizeRole) && !roles.contains(FolderModel::NameRole)
+                    && !roles.contains(FolderModel::SourceRole));
+        }
 
         QVERIFY(QFile::remove(dir.filePath(QStringLiteral("f3.txt"))));
         QTRY_COMPARE_WITH_TIMEOUT(m.rowCount(), 500, 3000);
@@ -453,6 +460,41 @@ private slots:
             touch(dir.filePath(QStringLiteral("burst%1").arg(i)));
         QTRY_COMPARE_WITH_TIMEOUT(m.rowCount(), 550, 3000);
         QVERIFY(listed.count() <= 3);
+    }
+
+    // polling, a folder above kPollStatAll: a file rewritten in place (the folder's own date does not move) is seen
+    // within a turn of the looks, and one written again shortly after on the next look
+    void pollingSeesRewritesInABigFolder()
+    {
+        FolderWorker::setInotifyAvailable(false);
+        QTemporaryDir d;
+        QDir dir(d.path());
+        const int n = FolderWorker::kPollStatAll + 1000;
+        const QDateTime old = QDateTime::currentDateTime().addYears(-3);
+        for (int i = 0; i < n; ++i) {
+            const QString path = dir.filePath(QStringLiteral("f%1").arg(i));
+            touch(path);
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::ReadWrite));
+            QVERIFY(f.setFileTime(old, QFileDevice::FileModificationTime));
+        }
+        FolderModel m;
+        m.setFolder(d.path());
+        QVERIFY(settle(m));
+        QCOMPARE(m.rowCount(), n);
+        QSignalSpy listed(&m, &FolderModel::listed);
+        const int looks = (n + FolderWorker::kPollStatAll - 1) / FolderWorker::kPollStatAll;
+        const int turn = looks * FolderWorker::kPollMs + 1500;
+        for (const QString &name : {QStringLiteral("f5"), QStringLiteral("f2900")}) {
+            const int row = m.indexOfName(name);
+            touch(dir.filePath(name), QByteArray(777, 'y'));
+            QTRY_COMPARE_WITH_TIMEOUT(m.data(m.index(row), FolderModel::SizeRole).toLongLong(), 777, turn);
+            touch(dir.filePath(name), QByteArray(4321, 'z'));
+            QTRY_COMPARE_WITH_TIMEOUT(m.data(m.index(row), FolderModel::SizeRole).toLongLong(), 4321,
+                                      FolderWorker::kPollMs + 1500);
+        }
+        QCOMPARE(m.rowCount(), n);
+        QVERIFY(listed.count() >= 4);
     }
 
     void emptiedAndDeletedFolder_data() { disk(); }
@@ -534,6 +576,18 @@ private slots:
         QCOMPARE(n, 2);
         QCOMPARE(planSteps(v0, v1, {}).back().kind, Step::Insert);
 
+        // a listing batch: many rows in few runs land at the tail and one layout change, not as run after run
+        QStringList batch = base;
+        for (int i = 0; i < 1000; ++i)
+            batch << QStringLiteral("c%1").arg(i, 4, 10, QLatin1Char('0'));
+        const ViewPtr vMany = buildView(storeOf(batch), p, mimes);
+        const auto stMany = planSteps(v0, vMany, {});
+        QCOMPARE(stMany.back().kind, Step::Layout);
+        QVERIFY(std::none_of(stMany.cbegin(), stMany.cend(), [&](const Step &s) {
+            return s.kind == Step::Insert && s.first < v0->size(); // nothing inserted among the rows a view shows
+        }));
+        checkReplay(v0, vMany, {});
+
         // removals with a remap
         const auto s2 = storeOf({QStringLiteral("a"), QStringLiteral("c"), QStringLiteral("e")});
         const ViewPtr v2 = buildView(s2, p, mimes);
@@ -584,5 +638,5 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(TstFolderModel)
+QTEST_MAIN(TstFolderModel)
 #include "tst_foldermodel.moc"

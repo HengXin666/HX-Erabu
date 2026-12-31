@@ -29,6 +29,8 @@ Entry makeEntry(const QString &name, bool isDir, const HideRules &rules)
     Entry e;
     e.name = name;
     e.key = naturalSortKey(name);
+    if (e.key == name)
+        e.key = name; // a lower-case name without digits is its own key: share it
     e.isDir = isDir;
     e.hidden = name.startsWith(QLatin1Char('.'));
     e.noise = rules.hides(name);
@@ -206,6 +208,18 @@ ViewPtr extendView(const ViewPtr &prev, const std::shared_ptr<const Store> &stor
 namespace {
 
 constexpr int kMaxPreciseRuns = 32;
+// and rows: a listing batch inserts thousands in a few runs. Each run makes a view create and move its visible
+// delegates again, where one layout change rebinds them once (100k in a grid: 26 runs took 16.8 ms of one frame, a
+// layout change 4.6 ms). A diff from the disk (a few files) stays precise
+constexpr int kMaxPreciseRows = 256;
+
+int rowsIn(const std::vector<std::pair<int, int>> &runs)
+{
+    int n = 0;
+    for (const auto &[a, b] : runs)
+        n += b - a + 1;
+    return n;
+}
 
 ViewPtr makeView(const std::shared_ptr<const Store> &store, std::vector<quint32> rows, int hidden)
 {
@@ -276,7 +290,7 @@ std::vector<Step> planSteps(const ViewPtr &old, const ViewPtr &next, const std::
     if (monotonic) {
         const auto removed = runs(n0, [&](int r) { return target[size_t(r)] < 0; });
         const auto inserted = runs(n1, [&](int r) { return !hit[size_t(r)]; });
-        if (int(removed.size() + inserted.size()) <= kMaxPreciseRuns) {
+        if (int(removed.size() + inserted.size()) <= kMaxPreciseRuns && rowsIn(removed) + rowsIn(inserted) <= kMaxPreciseRows) {
             // removals, last run first, on the old store
             std::vector<quint32> cur = old->rows;
             for (auto it = removed.crbegin(); it != removed.crend(); ++it) {
@@ -286,6 +300,7 @@ std::vector<Step> planSteps(const ViewPtr &old, const ViewPtr &next, const std::
             // the survivors, now on the new store, and which of them changed on disk
             std::vector<quint32> surv;
             std::vector<char> changed;
+            bool statOnly = true; // no changed entry turned from a file into a folder or back
             surv.reserve(size_t(n1));
             for (int r = 0; r < n0; ++r) {
                 const int t = target[size_t(r)];
@@ -293,7 +308,9 @@ std::vector<Step> planSteps(const ViewPtr &old, const ViewPtr &next, const std::
                     continue;
                 const quint32 ni = next->rows[size_t(t)];
                 surv.push_back(ni);
-                changed.push_back(old->store != next->store && !oldItems[old->rows[size_t(r)]].sameData(newItems[ni]));
+                const Entry &was = oldItems[old->rows[size_t(r)]];
+                changed.push_back(old->store != next->store && !was.sameData(newItems[ni]));
+                statOnly = statOnly && (!changed.back() || was.isDir == newItems[ni].isDir);
             }
             const int ns = int(surv.size());
             const auto changedRuns = runs(ns, [&](int i) { return changed[size_t(i)] != 0; });
@@ -302,10 +319,10 @@ std::vector<Step> planSteps(const ViewPtr &old, const ViewPtr &next, const std::
                 if (changedRuns.empty()) {
                     out.push_back({Step::Swap, 0, -1, sv});
                 } else if (int(changedRuns.size()) > kMaxPreciseRuns) {
-                    out.push_back({Step::Changed, 0, ns - 1, sv});
+                    out.push_back({Step::Changed, 0, ns - 1, sv, statOnly});
                 } else {
                     for (const auto &[a, b] : changedRuns)
-                        out.push_back({Step::Changed, a, b, sv});
+                        out.push_back({Step::Changed, a, b, sv, statOnly});
                 }
             }
             // insertions, first run first; rows of later runs are not in yet

@@ -101,6 +101,7 @@ struct Step
     int first = 0;
     int last = -1;
     ViewPtr after;
+    bool statOnly = false; // Changed: only sizes and dates moved, so views rebind just those roles
 };
 
 // worker -> GUI

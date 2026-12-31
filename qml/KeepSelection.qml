@@ -7,7 +7,7 @@ import QtQuick
 
 QtObject {
     id: root
-    property var view: null  // DetailList or ThumbnailGrid: selection, selectionCount, count, currentIndex, select()
+    property var view: null  // DetailList or ThumbnailGrid: selection, selectionCount, count, currentIndex, setSelection()
     property var model: null // FolderModel
     property bool moving: false
 
@@ -39,9 +39,7 @@ QtObject {
                 if (root.all) {
                     v.selectAll();
                 } else {
-                    const rows = root.model.rowsOfNames(root.names);
-                    v.clearSelection();
-                    rows.forEach((r, k) => v.select(r, k === 0 ? Qt.NoModifier : Qt.ControlModifier));
+                    v.setSelection(root.model.rowsOfNames(root.names)); // one pass: select() per row was quadratic
                 }
                 v.currentIndex = root.current === "" ? -1 : root.model.indexOfName(root.current);
             }

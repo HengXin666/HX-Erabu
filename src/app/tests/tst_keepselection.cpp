@@ -5,6 +5,7 @@
 #include <HxUi/HxUi.h>
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QQmlComponent>
 #include <QQmlContext>
@@ -135,6 +136,54 @@ private slots:
         m_model.sortBy(QStringLiteral("name"), false);
         QVERIFY(settle(m_model));
         QCOMPARE(m_list->property("selectionCount").toInt(), 40);
+    }
+
+    // thousands of files selected, then a sort switch: the names go back in one pass (a select() per row re-sorted
+    // the whole selection each time: quadratic)
+    void manySelectedFollowASortSwitch()
+    {
+        QTemporaryDir dir;
+        const int n = 10000;
+        for (int i = 0; i < n; ++i)
+            touch(QDir(dir.path()).filePath(QStringLiteral("g%1").arg(i, 5, 10, QLatin1Char('0'))), (i * 7919) % 1009);
+        FolderModel model;
+        model.setFolder(dir.path());
+        QVERIFY(settle(model));
+        QCOMPARE(model.rowCount(), n);
+        m_engine.rootContext()->setContextProperty(QStringLiteral("many"), &model);
+        QQmlComponent c(&m_engine);
+        c.setData(R"(
+            import QtQuick
+            import HxUi
+            import ")" + QUrl::fromLocalFile(QStringLiteral(ERABU_QML_DIR)).toString().toUtf8() + R"("
+            Window {
+                width: 500; height: 400; visible: true
+                DetailList { id: list; objectName: "list"; anchors.fill: parent; model: many; titleRole: "name"; iconRole: "noIcon" }
+                KeepSelection { view: list; model: many }
+            })",
+                  QUrl());
+        QScopedPointer<QObject> win(c.create());
+        QVERIFY2(win, qPrintable(c.errorString()));
+        QQuickItem *list = win->findChild<QQuickItem *>(QStringLiteral("list"));
+        QVERIFY(list);
+        QVariantList half;
+        for (int i = 0; i < n; i += 2)
+            half << i;
+        QVERIFY(QMetaObject::invokeMethod(list, "setSelection", Q_ARG(QVariant, QVariant(half))));
+        QStringList chosen = model.namesOf(list->property("selection").toList());
+        QCOMPARE(chosen.size(), n / 2);
+        chosen.sort();
+
+        QElapsedTimer t;
+        t.start();
+        model.sortBy(QStringLiteral("size"), true);
+        QVERIFY(settle(model)); // the selection is put back in the same update, before settled()
+        const qint64 ms = t.elapsed();
+        QStringList now = model.namesOf(list->property("selection").toList());
+        now.sort();
+        QCOMPARE(now, chosen);
+        qInfo("sort switch with %d of %d rows selected: %lld ms", int(chosen.size()), n, ms);
+        QVERIFY2(ms < 3000, qPrintable(QStringLiteral("%1 ms").arg(ms)));
     }
 
     void cleanupTestCase()

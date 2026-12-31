@@ -36,7 +36,9 @@ public:
     static constexpr int kFsDelayMs = 50;       // inotify events are coalesced this long
     static constexpr int kFsRelistAbove = 2000; // more changed names than this: list again
     static constexpr int kPollMs = 1000;        // no inotify: look at the folder this often
-    static constexpr int kPollStatAll = 2048;   // ... and stat every entry (sizes, dates) up to this many
+    static constexpr int kPollStatAll = 2048;   // ... and stat this many entries (sizes, dates) per look, in turn
+    static constexpr int kPollHot = 256;        // ... plus up to this many written lately, on every look
+    static constexpr qint64 kPollHotMs = 600000; // "lately": a modification date this recent
 
     // tests: act as if inotify_init1 failed (EMFILE), as when the user's inotify instances are used up
     static void setInotifyAvailable(bool on);
@@ -64,9 +66,12 @@ private:
     void unwatch();
     bool watchKernel();
     void poll();
+    void pollEntries();
     void onInotify();
     void applyFsChanges();
     void ensureIndex();
+    const std::vector<Entry> &items() const;
+    std::vector<Entry> &ownItems();
 
     Sink m_sink;
     HideRules m_rules;
@@ -77,9 +82,11 @@ private:
     quint64 m_paramsSeq = 0;
     bool m_paramsDirty = false;
 
-    // the folder as read so far; only this thread touches it
+    // the folder as read so far; only this thread touches it. Once the folder is read they move into the published
+    // Store (m_shared) instead of staying here as a second copy, and come back on the next change (ownItems)
     std::vector<Entry> m_items;
     std::vector<QString> m_paths;   // recent:/// only
+    bool m_shared = false;
     std::vector<QString> m_mimes;   // lazily, for the type sort and MIME filters
     QHash<QString, quint32> m_index; // name -> item, built for the first inotify diff
     bool m_indexValid = false;
@@ -120,6 +127,9 @@ private:
     Stamp stampNow() const;
     QTimer *m_pollTimer = nullptr;
     Stamp m_stamp;
+    size_t m_pollNext = 0;          // the next entry of the turn
+    std::vector<quint32> m_hot;     // entries written lately, by index into items()
+    bool m_hotStale = true;         // the entries changed since m_hot was found
 };
 
 } // namespace erabu
