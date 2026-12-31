@@ -1,5 +1,7 @@
 # erabucore: request parsing, filters, KDE file readers, folder listing, file jobs, trash, menus, open-with, the archive engine and writer; Qt Core (+ libarchive), unit tested
 add_library(erabucore STATIC
+    BatchRename.cpp BatchRename.h
+    CustomCommands.cpp CustomCommands.h
     DesktopFiles.cpp DesktopFiles.h
     FileClipboard.cpp FileClipboard.h
     FileJob.cpp FileJob.h

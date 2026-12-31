@@ -4,6 +4,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QSet>
 #include <QThread>
 
 #include <algorithm>
@@ -89,6 +90,9 @@ public:
             break;
         case JobKind::Rename:
             rename();
+            break;
+        case JobKind::RenameMany:
+            renameMany();
             break;
         case JobKind::Mkdir:
         case JobKind::Touch:
@@ -482,6 +486,99 @@ private:
         m_p.itemsDone = 1;
     }
 
+    // each source to its target in one job. A source that is also another item's target (a swap, or a shift such
+    // as 1->2, 2->3) is first moved to a temporary name, so no item lands on one that has not moved yet
+    void renameMany()
+    {
+        const QStringList &src = m_spec.sources;
+        const QStringList &dst = m_spec.targets;
+        if (src.size() != dst.size()) {
+            fail(QString(), QStringLiteral("sources and targets differ in number"));
+            return;
+        }
+        m_p.itemsTotal = int(src.size());
+        QSet<QString> targets;
+        for (qsizetype i = 0; i < src.size(); ++i) {
+            if (QDir::cleanPath(src[i]) != QDir::cleanPath(dst[i]))
+                targets.insert(QDir::cleanPath(dst[i]));
+        }
+        QStringList at = src; // where each item is now
+        QList<bool> moved(src.size(), false);
+        for (qsizetype i = 0; i < src.size() && !cancelled(); ++i) {
+            const QString s = QDir::cleanPath(src[i]);
+            if (s == QDir::cleanPath(dst[i]) || !targets.contains(s))
+                continue;
+            const QString tmp = freeName(QFileInfo(s).absolutePath() + QStringLiteral("/.hx-erabu-rename-") + QFileInfo(s).fileName());
+            if (::rename(enc(s).constData(), enc(tmp).constData()) != 0) {
+                fail(s, errnoText(errno));
+                at[i].clear();
+                continue;
+            }
+            m_r.undo.append({UndoOp::MoveBack, tmp, s, {}});
+            at[i] = tmp;
+        }
+        for (qsizetype i = 0; i < src.size(); ++i) {
+            if (cancelled())
+                break;
+            m_p.current = src[i];
+            const QString from = at[i];
+            QString to = QDir::cleanPath(dst[i]);
+            if (from.isEmpty() || QDir::cleanPath(from) == to) {
+                ++m_p.itemsDone;
+                continue;
+            }
+            struct stat a{}, b{};
+            const bool sameInode = ::lstat(enc(from).constData(), &a) == 0 && ::lstat(enc(to).constData(), &b) == 0
+                                   && a.st_dev == b.st_dev && a.st_ino == b.st_ino; // a change of case only
+            bool skip = false;
+            if (exists(to) && !sameInode) {
+                switch (resolve(from, to)) {
+                case ConflictChoice::Cancel:
+                case ConflictChoice::Skip:
+                    skip = true;
+                    break;
+                case ConflictChoice::KeepBoth:
+                    to = freeName(to);
+                    break;
+                case ConflictChoice::Overwrite:
+                    skip = !clearTarget(to);
+                    break;
+                }
+            }
+            if (!skip && ::rename(enc(from).constData(), enc(to).constData()) != 0) {
+                fail(src[i], errnoText(errno));
+                skip = true;
+            }
+            if (!skip) { // a skipped item leaves its temporary name below
+                m_r.undo.append({UndoOp::MoveBack, to, from, {}});
+                m_r.created.append(to);
+                moved[i] = true;
+            }
+            ++m_p.itemsDone;
+            report(false);
+        }
+        // an item still on its temporary name (skipped, failed or the job cancelled) goes back to its own name, or
+        // beside it when another item of the batch has taken that name; its undo step then starts from there
+        for (qsizetype i = 0; i < src.size(); ++i) {
+            const QString from = at[i];
+            const QString own = QDir::cleanPath(src[i]);
+            if (moved[i] || from.isEmpty() || QDir::cleanPath(from) == own)
+                continue;
+            const QString back = exists(own) ? freeName(own) : own;
+            if (::rename(enc(from).constData(), enc(back).constData()) != 0) {
+                fail(from, errnoText(errno));
+                continue;
+            }
+            for (UndoOp &op : m_r.undo) {
+                if (op.kind == UndoOp::MoveBack && op.from == from)
+                    op.from = back;
+            }
+            m_r.undo.removeIf([](const UndoOp &op) { return op.kind == UndoOp::MoveBack && op.from == op.to; });
+            if (back != own)
+                m_r.created.append(back);
+        }
+    }
+
     void make(bool dir)
     {
         const QString path = exists(m_spec.target) ? freeName(m_spec.target) : m_spec.target;
@@ -537,9 +634,12 @@ private:
                 if (!exists(op.from))
                     break;
                 const QFileInfo fi(op.from);
-                const bool empty = isRealDir(op.from) ? children(op.from).isEmpty() : fi.size() == 0;
+                const bool dir = isRealDir(op.from);
+                const bool empty = dir ? children(op.from).isEmpty() : fi.size() == 0 && !fi.isSymLink();
                 if (empty) {
-                    if (!removeTree(op.from))
+                    if (removeTree(op.from))
+                        m_r.undo.append({UndoOp::Make, op.from, {}, {}, dir});
+                    else
                         fail(op.from, errnoText(errno));
                 } else if (auto t = Trash::move(op.from)) {
                     m_r.undo.append({UndoOp::Restore, {}, {}, *t});
@@ -563,9 +663,43 @@ private:
                 QString msg;
                 if (Trash::restore(item, &msg)) {
                     m_r.created.append(item.originalPath);
+                    m_r.undo.append({UndoOp::TrashAgain, item.originalPath, {}, {}});
                 } else {
                     fail(item.originalPath, msg);
                 }
+                break;
+            }
+            case UndoOp::TrashAgain: {
+                m_p.current = op.from;
+                if (!exists(op.from)) {
+                    fail(op.from, QStringLiteral("not found"));
+                    break;
+                }
+                if (auto t = Trash::move(op.from))
+                    m_r.undo.append({UndoOp::Restore, {}, {}, *t});
+                else
+                    fail(op.from, QStringLiteral("no trash on this drive; left in place"));
+                break;
+            }
+            case UndoOp::Make: {
+                m_p.current = op.from;
+                if (exists(op.from)) {
+                    fail(op.from, QStringLiteral("already exists"));
+                    break;
+                }
+                int rc = 0;
+                if (op.dir) {
+                    rc = ::mkdir(enc(op.from).constData(), 0777);
+                } else {
+                    const int fd = ::open(enc(op.from).constData(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+                    rc = fd < 0 ? -1 : ::close(fd);
+                }
+                if (rc != 0) {
+                    fail(op.from, errnoText(errno));
+                    break;
+                }
+                m_r.undo.append({UndoOp::Remove, op.from, {}, {}});
+                m_r.created.append(op.from);
                 break;
             }
             }
