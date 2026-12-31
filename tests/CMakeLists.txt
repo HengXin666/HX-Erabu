@@ -34,3 +34,16 @@ set_tests_properties(tst_archive_portable PROPERTIES
 add_executable(bench_sniff bench_sniff.cpp)
 target_link_libraries(bench_sniff PRIVATE erabucore)
 target_compile_definitions(bench_sniff PRIVATE ERABU_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+
+# ArchiveWriter: round trips through the engine (7z / AES zip need 7zz), a sparse file past 4 GiB (zip64; set
+# ERABU_SKIP_LARGE to leave it out), cancel / pause, conflicts, and `hx-erabu compress` through erabu-compress
+add_executable(erabu-compress compress_main.cpp ${PROJECT_SOURCE_DIR}/src/app/CompressCli.cpp)
+target_include_directories(erabu-compress PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
+target_link_libraries(erabu-compress PRIVATE erabucore)
+add_executable(tst_archivewrite tst_archivewrite.cpp)
+target_link_libraries(tst_archivewrite PRIVATE erabucore Qt6::Test)
+set_target_properties(tst_archivewrite PROPERTIES AUTOMOC ON)
+target_compile_definitions(tst_archivewrite PRIVATE ERABU_COMPRESS_CLI="$<TARGET_FILE:erabu-compress>")
+add_dependencies(tst_archivewrite erabu-compress)
+add_test(NAME tst_archivewrite COMMAND tst_archivewrite)
+set_tests_properties(tst_archivewrite PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;HX_ERABU_VAULT_FILE=1" TIMEOUT 900)
