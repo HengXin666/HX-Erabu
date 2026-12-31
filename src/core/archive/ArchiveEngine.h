@@ -11,9 +11,9 @@
 // and 7-Zip (7zz) as a child process (encrypted 7z incl. header encryption, RAR4/RAR5 incl. -hp, volumes, whatever
 // libarchive refuses). Passwords never reach argv, logs or the environment: 7zz reads them on stdin.
 //
-// Passwords: the engine tries, in order, the password that last opened this archive (by content hash), candidates
-// found in the archive's file name, its comment and "密码/password" text files beside it, then the user's password
-// book (PasswordBook.h); only then it asks through PasswordProvider. It never generates or brute-forces passwords.
+// Passwords: the engine sniffs PasswordVault::candidates() in parallel (this archive's record, the same folder,
+// similar names, hints from the name/comment/密码.txt, then the rest of the vault); only then it asks through
+// PasswordProvider. Only the user's own passwords and the archive's own hints: no generation, no brute force.
 #pragma once
 
 #include <QByteArray>
@@ -77,20 +77,51 @@ struct VolumeSet {
     bool complete() const { return missing.isEmpty(); }
 };
 
+// How the archive hides inside the file. The extension is never trusted: every kind below is found from the bytes.
+enum class Disguise {
+    None,          // a plain archive whose extension fits
+    Renamed,       // a plain archive under a wrong or missing extension (.mp4 .jpg .txt .删除这段 ...)
+    Appended,      // "图种": a playable/viewable carrier (mp4 mkv jpg png gif webm ...) with the archive after it
+    Apate,         // rippod/apate "一键伪装": a real mp4 (the mask) over the head, the original head reversed at the
+                   // tail followed by its length (int32 LE). Restored on the fly, the file is not changed
+    ContainerBox,  // inside a video container: an MP4 free/skip/uuid/udta/unknown box, a Matroska attachment or
+                   // unknown element; found by walking the container structure
+    Embedded,      // found by the deep signature scan somewhere in the middle (no structure explains it)
+    Sfx,           // an executable stub before the archive (self-extractor)
+};
+Q_ENUM_NS(Disguise)
+
+// The archive's bytes as a view of the file: [offset, offset + length), with the first head.size() bytes replaced
+// by `head` (Apate). Backends read through this view; nothing is copied unless 7zz has to read a disguised archive,
+// then the view is materialized once to a temp file next to the destination.
+struct Payload {
+    qint64 offset = 0;
+    qint64 length = -1;        // -1 = to the end of the file
+    QByteArray head;           // Apate: the restored original head; empty otherwise
+};
+
+enum class DetectDepth {
+    Quick,   // head magic, Apate tail, zip EOCD at the tail, container structure (mp4 boxes / mkv elements): ~KiB reads
+    Deep,    // + a chunked signature scan of the whole file (every candidate validated by its header CRC), then 7zz's
+             // signature parser (7zz l -t#) as the last resort. Reads the file once; call it from a worker
+};
+
 struct Detection {
     QString path;              // the file asked about (any volume of a set)
     Format format = Format::Unknown;
-    qint64 offset = 0;         // where the archive starts inside the file: > 0 for an image/video with an archive appended
-    bool disguised = false;    // the extension does not match the content (.mp4/.jpg/.txt/none, "图种")
-    bool sfx = false;          // an executable stub before the archive
+    Disguise disguise = Disguise::None;
+    Payload payload;           // where the archive is inside `path` (the first volume for a set)
+    QString carrierMime;       // what the file pretends to be (video/mp4, image/jpeg), empty for None/Renamed
+    QString description;       // for the UI: "已识别: 伪装成视频的 7z (Apate, 原文件头已还原)"
     VolumeSet volumes;         // always filled; Single with the file itself for a one-part archive
-    QString carrierMime;       // what the bytes before `offset` are (image/jpeg, video/mp4), empty when offset == 0
     bool isArchive() const { return format != Format::Unknown; }
+    bool plainFile() const { return payload.offset == 0 && payload.length < 0 && payload.head.isEmpty(); }
 };
 
-// Magic bytes, then an embedded signature scan (zip EOCD from the tail, 7z/rar signatures), then the volume set.
-// Never throws; Format::Unknown when nothing archive-like is found.
-Detection detect(const QString &path);
+// Never throws; Format::Unknown when nothing archive-like is found. Quick is cheap enough for the UI thread on a
+// local disk; Deep reads the whole file and belongs on a worker (the CLI and extract() use Deep when Quick finds
+// nothing). Several candidates are verified in turn (the first one a backend can list wins).
+Detection detect(const QString &path, DetectDepth depth = DetectDepth::Quick);
 
 // Detection for a name only (extension and volume pattern), for icons in a folder listing without opening the file
 Format guessFromName(const QString &fileName);
@@ -109,7 +140,7 @@ struct Entry {
     bool isSymlink = false;
     QString linkTarget;
     bool encrypted = false;
-    bool isArchive = false;    // looks like a nested archive by name or magic (for "一路解到底")
+    bool isArchive = false;    // a nested archive by name (for "一路解到底"; the extract checks the bytes)
 };
 
 // ---- options --------------------------------------------------------------------------------------------------
@@ -137,9 +168,11 @@ using PasswordProvider = std::function<std::optional<QString>(const PasswordProm
 struct OpenOptions {
     QByteArray encoding;           // encodings::*, empty = auto
     std::optional<QString> password;   // given up front (CLI --password): tried first, the book after it
-    bool usePasswordBook = true;   // try remembered + candidates + book before asking
+    bool sniff = true;             // try PasswordVault::candidates() (parallel sniff) before asking; off when the
+                                   // vault is disabled
     PasswordProvider askPassword;  // empty: never ask, fail with Status::NeedPassword
-    bool rememberPassword = true;  // a password that worked is remembered for this archive's hash
+    bool remember = true;          // a password that worked (or the user typed) goes into the vault when enabled
+    QString comment;               // filled by list() when known; extract() reuses it for hints
 };
 
 enum class ConflictPolicy {
@@ -195,7 +228,9 @@ Q_ENUM_NS(Status)
 struct Result {
     Status status = Status::Ok;
     QString message;           // human readable, never contains a password
-    QString passwordSource;    // which candidate worked ("上次成功", "文件名", "密码本", "用户输入"), empty if none needed
+    QString password;          // the one that worked (for openEntry / a later extract); never printed
+    QString passwordSource;    // Candidate::reason of it, empty if none was needed
+    QString comment;           // the archive comment, when the backend reports one
     QStringList skippedUnsafe; // entries refused for safety (the rest still extracted)
     QStringList written;       // top-level paths created in the destination
     bool ok() const { return status == Status::Ok; }
@@ -245,39 +280,100 @@ QString decodeName(const QByteArray &raw, const QByteArray &encoding);
 // Is the 7zz helper there (bundled next to the binary, $HX_ERABU_7ZZ, or on PATH)? Encrypted 7z/RAR need it.
 QString sevenZipPath();
 
-// ---- password book ---------------------------------------------------------------------------------------------
-// The user's own passwords (分享站固定密码, 作者名, 网址) with a note each, plus which password opened which archive
-// (keyed by a hash of the archive's first and last 64 KiB and its size, so a renamed or moved archive still matches).
-// File: $XDG_CONFIG_HOME/hx-erabu/passwords.txt, one "password<TAB>note" per line, '#' comments; the remembered
-// map lives in $XDG_STATE_HOME/hx-erabu/archive-passwords.json (0600). Thread safe.
+// ---- password vault ("解压密码嗅探加记忆") -------------------------------------------------------------------------
+// Every password the user typed or saved, with where it worked: archive keys (hash of size + first/last 64 KiB, so a
+// renamed or moved archive still matches), folders, success count, last use, and the user's note. Stored as one
+// secret in the Secret Service (KWallet / GNOME Keyring) when the app installs a SecretStore, else in
+// $XDG_DATA_HOME/hx-erabu/password-vault.json (0600). Never logged. Thread safe.
+//
+// The switch (enabled) defaults to ON: the passwords are only the user's own, kept in their keyring, and an archive
+// from a share site the user already opened once is the common case; off = nothing is recorded and nothing is tried.
 
-struct BookEntry {
+struct VaultRecord {
     QString password;
-    QString note;
+    QString note;                   // the user's own words ("某站固定密码")
+    QStringList folders;            // folders where it opened an archive
+    QList<QByteArray> archives;     // archive keys it opened
+    QStringList names;              // archive base names it opened (for "相近文件名")
+    int successes = 0;
+    QDateTime lastUsed;
+    QDateTime added;
 };
 
-class PasswordBook {
+// Where the vault's bytes live; the app installs a Secret Service one, the default is the 0600 file
+class SecretStore {
 public:
-    static PasswordBook &instance(); // the default files above
-    explicit PasswordBook(QString bookFile, QString rememberedFile);
+    virtual ~SecretStore() = default;
+    virtual std::optional<QByteArray> load() = 0;   // nullopt = store unavailable (fall back to the file)
+    virtual bool save(const QByteArray &blob) = 0;
+    virtual QString name() const = 0;               // "Secret Service", "file"
+};
 
-    QList<BookEntry> entries() const;
-    void setEntries(const QList<BookEntry> &entries); // saves
-    void add(const QString &password, const QString &note = {}); // no duplicate passwords; saves
-    QString bookFile() const;
+struct Candidate {
+    QString password;
+    QString reason; // 本包记录 / 同目录 / 相近文件名 / 包注释 / 提示文件 / 密码库 / 用户输入
+};
 
-    std::optional<QString> remembered(const QByteArray &archiveKey) const;
-    void remember(const QByteArray &archiveKey, const QString &password);
-    static QByteArray archiveKey(const VolumeSet &volumes); // hash of the first volume as described above
+class PasswordVault {
+public:
+    static PasswordVault &instance();
+    explicit PasswordVault(std::unique_ptr<SecretStore> store = {}); // empty = the 0600 file
+    ~PasswordVault();
+    void setStore(std::unique_ptr<SecretStore> store); // reloads; the app calls it at start
+
+    bool enabled() const;
+    void setEnabled(bool on); // persisted in the vault itself; off stops recording and sniffing
+
+    QList<VaultRecord> records() const;
+    void add(const QString &password, const QString &note = {});        // typed or saved by the user
+    void remove(const QString &password);
+    void recordSuccess(const QString &password, const Detection &d);    // also adds it
+    bool exportTo(const QString &file) const;  // JSON (0600), or text: one "password<TAB>note" per line by suffix .txt
+    int importFrom(const QString &file);       // both of the above; returns records added
+    QString storeName() const;
+
+    // The sniffing order: this archive's record → succeeded in the same folder → similar archive names / same
+    // source → the archive comment and 密码*.txt-style hint files beside it → the rest by successes then last use.
+    // `typed` (CLI --password, the dialog) comes first. Duplicates removed. Empty when disabled (typed only).
+    QList<Candidate> candidates(const Detection &d, const QString &comment = {}, const QStringList &typed = {}) const;
+
+    static QByteArray archiveKey(const Detection &d);
 
 private:
     struct Private;
-    std::shared_ptr<Private> d;
+    std::unique_ptr<Private> d;
 };
 
-// Candidates from the archive's own hints, in the order they are tried: names like "xxx[密码:abc].rar" /
-// "pass=abc" / "解压码 abc", the archive comment, and short lines of 密码*.txt / password*.txt / 解压*.txt beside it.
+// Password hints from the archive itself: its file name ("[密码:abc]", "pass=abc", "解压码 abc"), its comment, and
+// short lines of 密码*.txt / password*.txt / 解压*.txt / readme*.txt beside it
 QStringList hintCandidates(const Detection &d, const QString &comment = {});
+
+// ---- sniffing --------------------------------------------------------------------------------------------------
+// Tries candidates in parallel on a low-priority pool (≤ cores-1 threads, SCHED_IDLE + nice 19, 7zz children too);
+// the first password that passes full verification cancels the rest. Cheap filters first: zip ZipCrypto check byte,
+// zip AES 2-byte verifier, RAR5 password check value; then a full CRC check of the smallest encrypted entry.
+
+struct SniffResult {
+    Status status = Status::NeedPassword; // Ok (found), NeedPassword (none matched), Cancelled, Unsupported, ...
+    QString password;
+    QString reason;            // Candidate::reason of the winner
+    int tried = 0;
+    int total = 0;
+    int cheapRejected = 0;     // refused by the cheap check without a full verification
+    qint64 elapsedMs = 0;
+};
+
+// Blocking. `threads` 0 = cores-1 (min 1).
+SniffResult sniff(const Detection &d, const QList<Candidate> &candidates, Control *control = nullptr, int threads = 0);
+
+// Does this archive need a password to list (headers encrypted) or to read (any entry encrypted)? Cheap: zip
+// central directory / 7z / RAR headers, no decryption. nullopt when it cannot tell (7zz needed and absent).
+struct Encryption {
+    bool headers = false;
+    bool data = false;
+    bool any() const { return headers || data; }
+};
+std::optional<Encryption> probeEncryption(const Detection &d);
 
 // ---- QObject jobs for the UI: run on QThreadPool, signals arrive on the owner's thread --------------------------
 
@@ -324,8 +420,29 @@ private:
     std::unique_ptr<Private> d;
 };
 
+// Background sniffing for the UI: the listing (when headers are not encrypted) is shown right away by a ListJob; a
+// SniffJob tries the vault meanwhile and reports found() so the preview/extract can use the password without asking.
+class SniffJob : public QObject {
+    Q_OBJECT
+public:
+    SniffJob(Detection d, QString comment = {}, QObject *parent = nullptr); // candidates from PasswordVault::instance()
+    ~SniffJob() override; // cancels and waits
+    void start();
+    void cancel();
+
+Q_SIGNALS:
+    void progress(int tried, int total);
+    void found(const QString &password, const QString &reason); // the vault records the success
+    void finished(const erabu::archive::SniffResult &result);
+
+private:
+    struct Private;
+    std::unique_ptr<Private> d;
+};
+
 } // namespace erabu::archive
 
+Q_DECLARE_METATYPE(erabu::archive::SniffResult)
 Q_DECLARE_METATYPE(erabu::archive::Entry)
 Q_DECLARE_METATYPE(erabu::archive::PasswordPrompt)
 Q_DECLARE_METATYPE(erabu::archive::Result)
