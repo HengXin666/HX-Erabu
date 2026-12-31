@@ -18,7 +18,8 @@ struct ArchiveTasks::Task
     archive::Progress progress;
     archive::Result result;
     QString detail;
-    QElapsedTimer clock;
+    QElapsedTimer clock;  // since the task last started running (a pause or a question restarts it)
+    qint64 clockBytes = 0; // bytes done when the clock started: the rate counts running time only
 };
 
 namespace {
@@ -155,6 +156,8 @@ void ArchiveTasks::touch(Task *t)
 
 void ArchiveTasks::setState(Task *t, State s)
 {
+    if (s == State::Running && t->state != State::Running)
+        restartClock(t);
     t->state = s;
     if (s == State::Paused)
         t->detail = tr("已暂停");
@@ -185,8 +188,8 @@ int ArchiveTasks::extract(const QString &archive, const QString &destination)
         if (p.totalBytes > 0) {
             d = sizeText(p.doneBytes) + QStringLiteral(" / ") + sizeText(p.totalBytes);
             const double secs = t->clock.elapsed() / 1000.0;
-            if (secs > 0.5 && p.doneBytes > 0) {
-                const double rate = p.doneBytes / secs;
+            if (secs > 0.5 && p.doneBytes > t->clockBytes) {
+                const double rate = (p.doneBytes - t->clockBytes) / secs;
                 d += QStringLiteral(" · ") + sizeText(qint64(rate)) + QStringLiteral("/s");
                 const int left = int((p.totalBytes - p.doneBytes) / rate);
                 d += QStringLiteral(" · ") + tr("剩余 %1 秒").arg(left);
@@ -255,11 +258,18 @@ QVariantMap ArchiveTasks::prompt() const
     return m;
 }
 
+void ArchiveTasks::restartClock(Task *t)
+{
+    t->clock.restart();
+    t->clockBytes = t->progress.doneBytes;
+}
+
 void ArchiveTasks::answered()
 {
     Task *t = m_questions.front().task;
     m_questions.pop_front();
     if (t->state == State::Asking) {
+        restartClock(t);
         t->state = t->beforeAsking == State::Paused ? State::Paused : State::Running;
         t->detail = t->state == State::Paused ? tr("已暂停") : tr("继续…");
         touch(t);

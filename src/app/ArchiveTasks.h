@@ -114,6 +114,7 @@ private:
 
     int rowOf(const Task *t) const;
     void setState(Task *t, State s);
+    void restartClock(Task *t);
     void touch(Task *t);
     void ask(Question q);
     void answered();

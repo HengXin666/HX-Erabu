@@ -14,11 +14,12 @@ AppWindow {
     readonly property bool asking: prompt.kind !== undefined
 
     width: 540
-    height: 400
+    // as tall as the rows and the question need (the title bar and the frame's shadow margin on top)
+    height: Math.min(680, Math.max(240, body.implicitHeight + Theme.space2 + Theme.space4 + 48 + 2 * frameMargin))
     minimumWidth: 420
-    minimumHeight: 280
-    title: titleText + " — HX-Erabu"
-    titleText: ArchiveTasks.running > 0 ? ArchiveTasks.summary : (ArchiveTasks.failed > 0 ? qsTr("解压没有完成") : qsTr("解压完成"))
+    minimumHeight: 240
+    title: qsTr("解压") + " — HX-Erabu"
+    titleText: qsTr("解压")
     shadow: true
     color: "transparent"
     Component.onCompleted: Theme.mode = forcedTheme !== "" ? forcedTheme : Theme.mode
@@ -35,6 +36,7 @@ AppWindow {
     }
 
     ColumnLayout {
+        id: body
         anchors.fill: parent
         anchors.margins: Theme.space4
         anchors.topMargin: Theme.space2
@@ -45,7 +47,7 @@ AppWindow {
             model: ArchiveTasks
             summary: ArchiveTasks.summary
             overallProgress: ArchiveTasks.running > 0 ? ArchiveTasks.overallProgress : -1
-            maxListHeight: win.asking ? 140 : 300
+            maxListHeight: win.asking ? 200 : 320
             onPauseRequested: i => ArchiveTasks.pause(i)
             onResumeRequested: i => ArchiveTasks.resume(i)
             onCancelRequested: i => ArchiveTasks.cancel(i)
