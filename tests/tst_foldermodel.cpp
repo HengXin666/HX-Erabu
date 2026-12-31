@@ -16,6 +16,8 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <algorithm>
+
 #include <unistd.h>
 
 using namespace erabu;
@@ -434,8 +436,12 @@ private slots:
         touch(dir.filePath(QStringLiteral("f7.txt")), QByteArray(1234, 'y'));
         QTRY_COMPARE_WITH_TIMEOUT(m.data(m.index(row), FolderModel::SizeRole).toLongLong(), 1234, 3000);
         QVERIFY(changed.count() >= 1);
-        for (const auto &c : changed)
+        for (const auto &c : changed) {
             QCOMPARE(c.at(0).value<QModelIndex>().row(), row); // only that row
+            const auto roles = c.at(2).value<QList<int>>(); // and only the roles a size or date shows in
+            QVERIFY(roles.contains(FolderModel::SizeRole) && !roles.contains(FolderModel::NameRole)
+                    && !roles.contains(FolderModel::SourceRole));
+        }
 
         QVERIFY(QFile::remove(dir.filePath(QStringLiteral("f3.txt"))));
         QTRY_COMPARE_WITH_TIMEOUT(m.rowCount(), 500, 3000);
@@ -569,6 +575,18 @@ private slots:
         checkReplay(v0, v1, {}, &n);
         QCOMPARE(n, 2);
         QCOMPARE(planSteps(v0, v1, {}).back().kind, Step::Insert);
+
+        // a listing batch: many rows in few runs land at the tail and one layout change, not as run after run
+        QStringList batch = base;
+        for (int i = 0; i < 1000; ++i)
+            batch << QStringLiteral("c%1").arg(i, 4, 10, QLatin1Char('0'));
+        const ViewPtr vMany = buildView(storeOf(batch), p, mimes);
+        const auto stMany = planSteps(v0, vMany, {});
+        QCOMPARE(stMany.back().kind, Step::Layout);
+        QVERIFY(std::none_of(stMany.cbegin(), stMany.cend(), [&](const Step &s) {
+            return s.kind == Step::Insert && s.first < v0->size(); // nothing inserted among the rows a view shows
+        }));
+        checkReplay(v0, vMany, {});
 
         // removals with a remap
         const auto s2 = storeOf({QStringLiteral("a"), QStringLiteral("c"), QStringLiteral("e")});
