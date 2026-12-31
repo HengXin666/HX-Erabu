@@ -10,6 +10,8 @@
 
 #include <vector>
 
+struct archive; // libarchive
+
 namespace erabu::archive::detail {
 
 // ---- bytes ------------------------------------------------------------------------------------------------------
@@ -85,6 +87,10 @@ private:
 };
 
 // ---- names -----------------------------------------------------------------------------------------------------
+
+// An entry path as a relative path that stays inside a destination: '\\' read as '/', no root, no drive, no "..",
+// every name at most 255 bytes and the whole at most 4000 (what Linux can create); empty when it is unsafe
+QString safeRelative(const QString &path);
 
 // Picks the encoding for a set of raw names: UTF-8 when all valid, else the best of CP932 / GB18030 / BIG5
 QByteArray guessEncoding(const QList<QByteArray> &rawNames);
@@ -169,6 +175,8 @@ struct ListOutcome {
 
 // libarchive in process; reads through View, so every disguise works without a copy
 namespace la {
+// what every libarchive reader here enables: all formats but mtree (a text manifest naming local files), all filters
+void supportFormats(struct archive *a);
 bool canRead(const Detection &d);
 ListOutcome list(const Detection &d, const QString &password, const QByteArray &encoding,
                  const std::function<bool(Entry &&)> &onEntry, Control *control);
@@ -178,7 +186,9 @@ struct ExtractHooks {
     QByteArray *encoding = nullptr;                // the name encoding used (decided by the first non-ASCII name)
     QHash<QString, QString> *paths = nullptr;      // written relative path → the entry's path in the archive
 };
-// writes selected entries under staging (sanitized relative paths only); unsafe ones are reported in `unsafe`
+// writes selected entries under staging (sanitized relative paths only); unsafe ones are reported in `unsafe`.
+// Links are created after every file, so nothing is written through one; an entry that inflates past its declared
+// size stops the extract with Corrupt
 ListOutcome extract(const Detection &d, const QString &password, const QByteArray &encoding, const QSet<int> &selection,
                     const QString &staging, const ProgressSink &progress, Control *control, QStringList *unsafe,
                     const ExtractHooks &hooks = {});

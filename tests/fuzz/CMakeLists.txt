@@ -1,0 +1,15 @@
+# Fuzz targets for the archive engine (it parses files from the internet). Each target is built twice:
+#   <target>_replay  any compiler: replays seeds/ and regress/ as a ctest (the regression corpus never rots)
+#   <target>         ERABU_FUZZ=ON (clang): libFuzzer + ASan + UBSan, run by scripts/fuzz.sh
+set(ERABU_FUZZ_TARGETS fuzz_detect fuzz_codec fuzz_list fuzz_extract fuzz_7zcheck)
+foreach(t IN LISTS ERABU_FUZZ_TARGETS)
+    add_executable(${t}_replay ${t}.cpp replay_main.cpp)
+    target_link_libraries(${t}_replay PRIVATE erabucore)
+    add_test(NAME ${t}_replay COMMAND ${t}_replay ${CMAKE_CURRENT_SOURCE_DIR}/seeds ${CMAKE_CURRENT_SOURCE_DIR}/regress)
+    set_tests_properties(${t}_replay PROPERTIES TIMEOUT 300)
+    if(ERABU_FUZZ)
+        add_executable(${t} ${t}.cpp)
+        target_link_libraries(${t} PRIVATE erabucore)
+        target_link_options(${t} PRIVATE -fsanitize=fuzzer)
+    endif()
+endforeach()

@@ -75,6 +75,17 @@ if(ERABU_BUILD_TESTS)
     set_target_properties(tst_extract PROPERTIES AUTOMOC ON)
     add_test(NAME tst_extract COMMAND tst_extract)
 
+    # qml/ArchivePrompt.qml's limit card on ArchiveTasks: a job past the bomb ratio / total size asks, 继续 / 取消
+    # answer it (ERABU_SHOT_DIR=dir saves the card in light and dark)
+    add_executable(tst_extractui tests/tst_extractui.cpp ArchiveTasks.cpp ArchiveTasks.h)
+    target_include_directories(tst_extractui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_definitions(tst_extractui PRIVATE ERABU_QML_DIR="${PROJECT_SOURCE_DIR}/qml")
+    target_link_libraries(tst_extractui PRIVATE Erabu::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test)
+    hxui_link(tst_extractui)
+    set_target_properties(tst_extractui PROPERTIES AUTOMOC ON)
+    add_test(NAME tst_extractui COMMAND tst_extractui)
+    set_tests_properties(tst_extractui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;HXUI_REDUCED_MOTION=1" TIMEOUT 60)
+
     # browsing into archives and extracting from the menu, on the real engine (a zip the test writes)
     add_executable(tst_archivebrowse tests/tst_archivebrowse.cpp Picker.cpp PickerFlow.cpp Picker.h Session.h
         ArchiveBrowser.cpp ArchiveBrowser.h ArchiveMenu.cpp ArchiveMenu.h ArchiveTasks.cpp ArchiveTasks.h EngineTask.cpp EngineTask.h

@@ -9,10 +9,34 @@
 #include <archive.h>
 #include <archive_entry.h>
 
+#include <cerrno>
+#include <cstring>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 namespace erabu::archive::detail::la {
+
+void supportFormats(struct archive *a)
+{
+    // every format of archive_read_support_format_all but mtree: an mtree "archive" is a text manifest that names
+    // local files as its entries' data (contents=/etc/...), never something to extract, and plain text inside a .gz
+    // passes its bid and then fails ("Can't parse line 7", "Malformed attribute") instead of being the one file it is
+    archive_read_support_format_7zip(a);
+    archive_read_support_format_ar(a);
+    archive_read_support_format_cab(a);
+    archive_read_support_format_cpio(a);
+    archive_read_support_format_empty(a);
+    archive_read_support_format_iso9660(a);
+    archive_read_support_format_lha(a);
+    archive_read_support_format_rar(a);
+    archive_read_support_format_rar5(a);
+    archive_read_support_format_tar(a);
+    archive_read_support_format_warc(a);
+    archive_read_support_format_xar(a);
+    archive_read_support_format_zip(a);
+    archive_read_support_filter_all(a);
+}
 
 namespace {
 
@@ -33,8 +57,7 @@ struct Reader {
         if (!view.open())
             return false;
         a = archive_read_new();
-        archive_read_support_format_all(a);
-        archive_read_support_filter_all(a);
+        supportFormats(a);
         archive_read_support_format_raw(a); // a bare .gz/.xz/.zst of one file
         if (!password.isEmpty())
             archive_read_add_passphrase(a, password.toUtf8().constData());
@@ -166,21 +189,39 @@ ListOutcome list(const Detection &d, const QString &password, const QByteArray &
 
 namespace {
 
-// a relative path that stays inside the destination, or empty
-QString sanitize(QString p)
+// What a name cannot be on this filesystem (too long, a file where a folder must be, ...): the entry is skipped,
+// the rest of the archive still extracts. Anything else (space, permissions) fails the extract.
+bool nameProblem(int err)
 {
-    p.replace(QLatin1Char('\\'), QLatin1Char('/'));
-    if (p.startsWith(QLatin1Char('/')) || (p.size() > 1 && p.at(1) == QLatin1Char(':')))
-        return {};
-    QStringList out;
-    for (const QString &part : p.split(QLatin1Char('/'), Qt::SkipEmptyParts)) {
-        if (part == QLatin1String("."))
+    return err == ENAMETOOLONG || err == ENOTDIR || err == EISDIR || err == EEXIST || err == ELOOP || err == EINVAL;
+}
+
+// remove whatever an earlier entry of the same name left (never a folder, never through a link)
+void clearSlot(const QByteArray &path)
+{
+    struct stat st {};
+    if (lstat(path.constData(), &st) == 0 && !S_ISDIR(st.st_mode))
+        ::unlink(path.constData());
+}
+
+// a folder chain under root made of real folders only; false when a component is a file or a link
+bool makeParents(const QString &root, const QString &rel)
+{
+    QString at = root;
+    const QStringList parts = rel.split(QLatin1Char('/'));
+    for (qsizetype i = 0; i + 1 < parts.size(); ++i) {
+        at += QLatin1Char('/') + parts.at(i);
+        const QByteArray p = QFile::encodeName(at);
+        struct stat st {};
+        if (lstat(p.constData(), &st) == 0) {
+            if (!S_ISDIR(st.st_mode))
+                return false;
             continue;
-        if (part == QLatin1String(".."))
-            return {};
-        out.append(part);
+        }
+        if (::mkdir(p.constData(), 0755) != 0)
+            return false;
     }
-    return out.join(QLatin1Char('/'));
+    return true;
 }
 
 } // namespace
@@ -196,7 +237,8 @@ ListOutcome extract(const Detection &d, const QString &password, const QByteArra
         o.message = r.error();
         return o;
     }
-    const QDir root(staging);
+    QDir().mkpath(staging);
+    const QString root = QDir(staging).absolutePath();
     struct archive_entry *e = nullptr;
     int index = 0;
     int rc;
@@ -209,6 +251,16 @@ ListOutcome extract(const Detection &d, const QString &password, const QByteArra
     auto finish = [&] {
         if (hooks.encoding)
             *hooks.encoding = enc;
+    };
+    struct Link {
+        QString target, rel, name;
+        QByteArray text;
+    };
+    QList<Link> links; // made last: no entry may be written through a link from the same archive
+    auto skip = [&](const QString &name) {
+        if (unsafe)
+            unsafe->append(name);
+        archive_read_data_skip(r.a);
     };
     while ((rc = archive_read_next_header(r.a, &e)) == ARCHIVE_OK || rc == ARCHIVE_WARN) {
         if (control && !control->checkpoint()) {
@@ -227,88 +279,103 @@ ListOutcome extract(const Detection &d, const QString &password, const QByteArra
             decided = true;
         }
         const QString name = x.rawPath.isEmpty() ? x.path : decode(x.rawPath, enc);
-        const QString rel = sanitize(name);
+        const QString rel = safeRelative(name);
         if (rel.isEmpty()) {
-            if (unsafe)
-                unsafe->append(name);
-            archive_read_data_skip(r.a);
+            skip(name);
             continue;
         }
-        const QString target = root.filePath(rel);
+        const QString target = root + QLatin1Char('/') + rel;
+        const QByteArray native = QFile::encodeName(target);
         if (hooks.paths)
             hooks.paths->insert(rel, name);
         pr.current = rel;
-        if (x.isDir) {
-            QDir().mkpath(target);
+        if (!makeParents(root, rel)) {
+            skip(name);
             continue;
         }
-        QDir().mkpath(QFileInfo(target).path());
+        if (x.isDir) {
+            struct stat st {};
+            if (lstat(native.constData(), &st) == 0 && !S_ISDIR(st.st_mode))
+                ::unlink(native.constData());
+            if (::mkdir(native.constData(), 0755) != 0 && errno != EEXIST)
+                skip(name);
+            continue;
+        }
         if (x.isSymlink) {
-            QFile::remove(target);
-            // the link text as stored; the commit step removes links that leave the destination
-            if (::symlink(QFile::encodeName(x.linkTarget).constData(), QFile::encodeName(target).constData()) != 0 && unsafe)
-                unsafe->append(name);
+            links.append({target, rel, name, QFile::encodeName(x.linkTarget)});
+            archive_read_data_skip(r.a);
             continue;
         }
         if (const char *hl = archive_entry_hardlink(e)) {
-            const QString src = sanitize(QString::fromUtf8(hl));
-            if (!src.isEmpty() && QFileInfo::exists(root.filePath(src)))
-                QFile::copy(root.filePath(src), target);
-            else if (unsafe)
-                unsafe->append(name);
+            // a copy of an earlier regular file of this archive, never of anything outside it
+            const QString src = safeRelative(QString::fromUtf8(hl));
+            struct stat st {};
+            const QString srcPath = root + QLatin1Char('/') + src;
+            if (!src.isEmpty() && src != rel && lstat(QFile::encodeName(srcPath).constData(), &st) == 0 && S_ISREG(st.st_mode)) {
+                clearSlot(native);
+                if (!QFile::copy(srcPath, target))
+                    skip(name);
+            } else {
+                skip(name);
+            }
             continue;
         }
-        QFile f(target);
-        if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-            o.status = Status::IoError;
-            o.message = QStringLiteral("无法写入 %1: %2").arg(rel, f.errorString());
+        // regular file (FIFOs and devices become empty files): a fresh inode, never opened through a link
+        clearSlot(native);
+        const int fd = ::open(native.constData(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644);
+        if (fd < 0) {
+            const int err = errno;
+            if (nameProblem(err)) {
+                skip(name);
+                continue;
+            }
+            o.status = err == ENOSPC || err == EDQUOT ? Status::NoSpace : Status::IoError;
+            o.message = QStringLiteral("无法写入 %1: %2").arg(rel, QString::fromLocal8Bit(strerror(err)));
             return o;
         }
+        QFile f;
+        f.open(fd, QIODevice::WriteOnly, QFileDevice::AutoCloseHandle);
+        const qint64 declared = archive_entry_size_is_set(e) ? archive_entry_size(e) : -1;
+        auto fail = [&](Status s, const QString &msg) {
+            f.close();
+            ::unlink(native.constData());
+            o.status = s;
+            o.message = msg;
+            return o;
+        };
         const void *buf = nullptr;
         size_t size = 0;
         la_int64_t offset = 0;
         int dr;
         while ((dr = archive_read_data_block(r.a, &buf, &size, &offset)) == ARCHIVE_OK) {
-            if (control && !control->checkpoint()) {
-                f.close();
-                f.remove();
-                o.status = Status::Cancelled;
-                return o;
-            }
+            if (control && !control->checkpoint())
+                return fail(Status::Cancelled, {});
+            const qint64 end = qint64(offset) + qint64(size);
+            if (offset < 0 || (declared >= 0 && end > declared))
+                return fail(Status::Corrupt, QStringLiteral("%1: 解压出的数据比声明的大小 (%2 字节) 多, 包已损坏或是压缩炸弹").arg(rel).arg(declared));
+            written += qint64(size);
             if (f.pos() != offset)
                 f.seek(offset); // sparse
-            if (f.write(static_cast<const char *>(buf), qint64(size)) != qint64(size)) {
-                o.status = Status::NoSpace;
-                o.message = f.errorString();
-                return o;
-            }
-            written += qint64(size);
+            if (f.write(static_cast<const char *>(buf), qint64(size)) != qint64(size))
+                return fail(Status::NoSpace, f.errorString());
             if (hooks.written) {
-                const Status g = hooks.written(written);
-                if (g != Status::Ok) {
-                    f.close();
-                    f.remove();
-                    o.status = g;
-                    return o;
-                }
+                if (const Status g = hooks.written(written); g != Status::Ok)
+                    return fail(g, {});
             }
             pr.doneBytes = r.pos;
             if (progress)
                 progress(pr);
         }
-        if (dr != ARCHIVE_EOF) {
-            o.status = classify(r.error());
-            o.message = QStringLiteral("%1: %2").arg(rel, r.error());
-            f.close();
-            f.remove();
-            return o;
-        }
+        if (dr != ARCHIVE_EOF)
+            return fail(classify(r.error()), QStringLiteral("%1: %2").arg(rel, r.error()));
+        if (archive_entry_perm(e) & 0111)
+            ::fchmod(fd, 0744); // f was opened from the descriptor, so it has no name to set permissions by
         f.close();
-        const mode_t mode = archive_entry_perm(e);
-        if (mode & 0111)
-            f.setPermissions(f.permissions() | QFileDevice::ExeOwner | QFileDevice::ExeUser);
-        if (x.modified.isValid())
-            f.open(QIODevice::Append), f.setFileTime(x.modified, QFileDevice::FileModificationTime), f.close();
+        if (x.modified.isValid()) {
+            QFile t(target);
+            if (t.open(QIODevice::Append))
+                t.setFileTime(x.modified, QFileDevice::FileModificationTime);
+        }
         ++pr.doneFiles;
         if (progress)
             progress(pr);
@@ -316,6 +383,20 @@ ListOutcome extract(const Detection &d, const QString &password, const QByteArra
     if (rc == ARCHIVE_FATAL) {
         o.status = classify(r.error());
         o.message = r.error();
+        finish();
+        return o;
+    }
+    // the link text as stored; the commit step removes links that resolve out of the destination
+    for (const Link &l : links) {
+        if (!makeParents(root, l.rel)) {
+            if (unsafe)
+                unsafe->append(l.name);
+            continue;
+        }
+        const QByteArray native = QFile::encodeName(l.target);
+        clearSlot(native);
+        if (::symlink(l.text.constData(), native.constData()) != 0 && unsafe)
+            unsafe->append(l.name);
     }
     finish();
     return o;

@@ -1,8 +1,10 @@
-// The question an archive job waits on, as a card: a password (every remembered one failed), or what to do
-// with a file that already exists. Used under the extract window's task list and in the browse window's dialog.
-//   ArchivePrompt { prompt: ArchiveTasks.prompt; onPasswordGiven: pw => ...; onConflictAnswered: (c, all) => ... }
-// prompt: { kind: "password" | "conflict" | "list" | "fetch", archive, attempt, headersEncrypted, tried, name, ... };
-// an empty password means give up.
+// The question an archive job waits on, as a card: a password (every remembered one failed), what to do with a
+// file that already exists, or whether to go past a safety limit (a likely zip bomb, or more than the total size
+// limit). Used under the extract window's task list and in the browse window's dialog.
+//   ArchivePrompt { prompt: ArchiveTasks.prompt; onPasswordGiven: pw => ...; onConflictAnswered: (c, all) => ...;
+//                   onLimitAnswered: goOn => ... }
+// prompt: { kind: "password" | "conflict" | "limit" | "list" | "fetch", archive, attempt, headersEncrypted, tried,
+// name, why, ... }; an empty password means give up.
 import QtQuick
 import QtQuick.Layouts
 import HxUi
@@ -14,8 +16,9 @@ ColumnLayout {
     readonly property bool asksPassword: prompt.kind === "password" || prompt.kind === "list" || prompt.kind === "fetch"
     signal passwordGiven(string password)
     signal conflictAnswered(string choice, bool forAll)
+    signal limitAnswered(bool goOn)
     function focusField() { pw.forceActiveFocus(); }
-    visible: asksPassword || prompt.kind === "conflict"
+    visible: asksPassword || prompt.kind === "conflict" || prompt.kind === "limit"
     spacing: Theme.space3
 
     Card {
@@ -138,4 +141,49 @@ ColumnLayout {
         }
     }
 
+    Card {
+        objectName: "limitCard"
+        Layout.fillWidth: true
+        visible: root.prompt.kind === "limit"
+        spacing: Theme.space2
+
+        StatusLine {
+            Layout.fillWidth: true
+            iconName: "triangle-alert"
+            tone: "warning"
+            text: qsTr("“%1” 超出了安全上限").arg(root.prompt.archive || "")
+        }
+        Text {
+            objectName: "limitWhy"
+            Layout.fillWidth: true
+            text: root.prompt.why || ""
+            color: Theme.foreground
+            font.pixelSize: Theme.fontBody
+            wrapMode: Text.Wrap
+        }
+        Text {
+            Layout.fillWidth: true
+            text: qsTr("只在信得过这个包、磁盘也放得下时继续")
+            color: Theme.mutedForeground
+            font.pixelSize: Theme.fontSmall
+            wrapMode: Text.Wrap
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Theme.space2
+            Item { Layout.fillWidth: true }
+            Button {
+                objectName: "limitStopButton"
+                text: qsTr("取消解压")
+                kind: "primary"
+                onClicked: root.limitAnswered(false)
+            }
+            Button {
+                objectName: "limitGoOnButton"
+                text: qsTr("继续解压")
+                kind: "outline"
+                onClicked: root.limitAnswered(true)
+            }
+        }
+    }
 }

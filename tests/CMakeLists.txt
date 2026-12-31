@@ -51,3 +51,16 @@ target_compile_definitions(tst_archivewrite PRIVATE ERABU_COMPRESS_CLI="$<TARGET
 add_dependencies(tst_archivewrite erabu-compress)
 add_test(NAME tst_archivewrite COMMAND tst_archivewrite)
 set_tests_properties(tst_archivewrite PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;HX_ERABU_VAULT_FILE=1" TIMEOUT 900)
+
+# hostile archives (zip-slip variants, links, devices, bombs, damaged files, a dying 7zz) and the fuzz regression
+# corpus (tests/fuzz/regress) replayed through detect/list/extract
+find_package(LibArchive 3.6 REQUIRED)
+add_executable(tst_archive_hostile tst_archive_hostile.cpp)
+target_link_libraries(tst_archive_hostile PRIVATE erabucore Qt6::Test LibArchive::LibArchive)
+set_target_properties(tst_archive_hostile PROPERTIES AUTOMOC ON)
+target_compile_definitions(tst_archive_hostile PRIVATE ERABU_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+    ERABU_FUZZ_REGRESS="${CMAKE_CURRENT_SOURCE_DIR}/fuzz/regress" ERABU_EXTRACT_CLI="$<TARGET_FILE:erabu-extract>")
+add_dependencies(tst_archive_hostile erabu-extract)
+add_test(NAME tst_archive_hostile COMMAND tst_archive_hostile)
+set_tests_properties(tst_archive_hostile PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;HX_ERABU_VAULT_FILE=1" TIMEOUT 300)
+add_subdirectory(fuzz)

@@ -11,6 +11,7 @@
 #include <list>
 
 #if defined(__x86_64__) || defined(__i386__)
+#include <cpuid.h>
 #include <immintrin.h>
 #define ERABU_X86 1
 #endif
@@ -18,6 +19,32 @@
 namespace erabu::archive::detail {
 
 namespace {
+
+#ifdef ERABU_X86
+// CPU features read with cpuid: clang's __builtin_cpu_supports does not know "sha" (GCC does), which broke the
+// clang (fuzz) build.
+struct X86Features {
+    bool sse2 = false, ssse3 = false, sse41 = false, aes = false, sha = false;
+};
+
+const X86Features &x86Features()
+{
+    static const X86Features f = [] {
+        X86Features r;
+        unsigned a = 0, b = 0, c = 0, d = 0;
+        if (__get_cpuid(1, &a, &b, &c, &d)) {
+            r.sse2 = d & (1u << 26);
+            r.ssse3 = c & (1u << 9);
+            r.sse41 = c & (1u << 19);
+            r.aes = c & (1u << 25);
+        }
+        if (__get_cpuid_max(0, nullptr) >= 7 && __get_cpuid_count(7, 0, &a, &b, &c, &d))
+            r.sha = b & (1u << 29);
+        return r;
+    }();
+    return f;
+}
+#endif
 
 constexpr quint32 K256[64] = {
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01,
@@ -96,7 +123,8 @@ BlockFn sha256Blocks()
 {
     static const BlockFn fn = [] {
 #ifdef ERABU_X86
-        if (qEnvironmentVariableIsEmpty("HX_ERABU_NO_SHANI") && __builtin_cpu_supports("sha") && __builtin_cpu_supports("sse4.1"))
+        if (qEnvironmentVariableIsEmpty("HX_ERABU_NO_SHANI") && x86Features().sha && x86Features().sse41
+            && x86Features().ssse3)
             return BlockFn(&sha256Ni);
 #endif
         return BlockFn(&sha256Portable);
@@ -197,8 +225,7 @@ inline quint8 mul(quint8 x, quint8 y)
 #ifdef ERABU_X86
 bool haveAesNi()
 {
-    static const bool yes = qEnvironmentVariableIsEmpty("HX_ERABU_NO_AESNI") && __builtin_cpu_supports("aes")
-                            && __builtin_cpu_supports("sse2");
+    static const bool yes = qEnvironmentVariableIsEmpty("HX_ERABU_NO_AESNI") && x86Features().aes && x86Features().sse2;
     return yes;
 }
 
@@ -338,6 +365,9 @@ QByteArray sevenZipKey(const QString &password, const QByteArray &salt, int cycl
         pw16[2 * i] = char(c & 0xFF);
         pw16[2 * i + 1] = char(c >> 8);
     }
+#ifdef FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
+    cycles = std::min(cycles, 8); // fuzz builds only (ERABU_FUZZ): 2^24 rounds per input would leave no time to fuzz
+#endif
     return KdfCache::instance().get(cacheKey('7', salt, cycles, pw16), [&] { return deriveSevenZip(pw16, salt, cycles); });
 }
 

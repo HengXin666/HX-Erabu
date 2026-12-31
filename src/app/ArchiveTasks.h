@@ -1,8 +1,9 @@
 // Archive extractions the user started, as the model TaskPanel shows (roles title, progress, detail, state,
-// iconName), plus the one question the engine is waiting on: a password, or what to do with a file that already
-// exists. The extract window (`hx-erabu extract --gui`) and the file manager share it.
+// iconName), plus the one question the engine is waiting on: a password, what to do with a file that already
+// exists, or whether to go past a safety limit (bomb ratio / total size). The extract window (`hx-erabu extract
+// --gui`) and the file manager share it.
 //
-// Each task walks Running <-> Paused, Running -> Asking (password / conflict) -> Running, and ends in Done, Failed
+// Each task walks Running <-> Paused, Running -> Asking (password / conflict / limit) -> Running, and ends in Done, Failed
 // or Cancelled. Questions queue: the panel shows the oldest one (`prompt`), and its answer goes back to that task.
 // The engine's job sits behind ExtractTask so tests can script one. Passwords: the engine sniffs the vault before
 // it asks, so a question here means every remembered password failed.
@@ -35,11 +36,13 @@ public:
     virtual void cancel() = 0;
     virtual void answerPassword(std::optional<QString> password) = 0;
     virtual void answerConflict(archive::ConflictAnswer answer) = 0;
+    virtual void answerLimit(bool goOn) = 0;
 
 signals:
     void progress(const erabu::archive::Progress &p);
     void passwordRequested(const erabu::archive::PasswordPrompt &prompt);
     void conflict(const erabu::archive::Conflict &conflict);
+    void limitReached(const QString &why); // ExtractJob::limitReached: the extract waits for answerLimit()
     void finished(const erabu::archive::Result &result);
 };
 
@@ -108,6 +111,9 @@ public:
     // while "解压密码嗅探加记忆" is on); conflict choice "keepBoth" | "overwrite" | "skip" | "cancel", forAll for the rest
     Q_INVOKABLE void answerPassword(const QString &password);
     Q_INVOKABLE void answerConflict(const QString &choice, bool forAll);
+    // a safety limit would be passed (prompt kind "limit", why = the engine's reason): true extracts past it,
+    // false stops that task (it ends as failed with the reason)
+    Q_INVOKABLE void answerLimit(bool goOn);
     // the top-level paths a done task created (to select them in the file manager)
     Q_INVOKABLE QStringList written(int row) const;
 
@@ -120,10 +126,11 @@ private:
     struct Task;
     struct Question
     {
-        enum Kind { Password, Conflict } kind;
+        enum Kind { Password, Conflict, Limit } kind;
         Task *task;
         archive::PasswordPrompt password;
         archive::Conflict conflict; // both files' sizes and times come with it (engine v5): no stat here
+        QString why;                // Limit: which limit, in the engine's words
     };
 
     int rowOf(const Task *t) const;

@@ -121,7 +121,7 @@ int runExtractCli(const QStringList &args)
     const QCommandLineOption noRemember(QStringLiteral("no-remember"), QStringLiteral("成功的密码不记入密码库"));
     const QCommandLineOption listOnly({QStringLiteral("l"), QStringLiteral("list")}, QStringLiteral("只列出内容"));
     const QCommandLineOption detectOnly(QStringLiteral("detect"), QStringLiteral("只报告识别结果"));
-    const QCommandLineOption force(QStringLiteral("force"), QStringLiteral("忽略压缩炸弹比例上限"));
+    const QCommandLineOption force(QStringLiteral("force"), QStringLiteral("忽略压缩炸弹上限 (解压比例 2000 倍, 总量 64 GiB)"));
     p.addOptions({out, password, passwordFile, encoding, recursive, overwrite, skip, noSniff, noRemember, listOnly, detectOnly, force});
     p.addPositionalArgument(QStringLiteral("archive"), QStringLiteral("压缩包, 任意扩展名 (分卷给任意一卷)"));
     if (!p.parse(QStringList{QStringLiteral("hx-erabu extract")} + args)) {
@@ -237,7 +237,10 @@ int runExtractCli(const QStringList &args)
     opt.open = open;
     opt.recursive = p.isSet(recursive);
     opt.conflicts = p.isSet(overwrite) ? ConflictPolicy::Overwrite : p.isSet(skip) ? ConflictPolicy::Skip : ConflictPolicy::KeepBoth;
-    opt.maxRatio = p.isSet(force) ? 0 : 2000;
+    if (p.isSet(force)) { // the defaults are the safe limits (ratio 2000, 64 GiB in total)
+        opt.maxRatio = 0;
+        opt.maxTotalBytes = 0;
+    }
     const QString dir = QFileInfo(d.path).absolutePath();
     opt.destination = p.isSet(out) ? p.value(out) : roots.size() <= 1 ? dir : dir + QLatin1Char('/') + baseName(d);
 
