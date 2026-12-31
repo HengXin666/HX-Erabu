@@ -1,4 +1,4 @@
-# erabucore: request parsing, filters, KDE file readers, folder listing, desktop integration files; Qt Core only, unit tested
+# erabucore: request parsing, filters, KDE file readers, folder listing, desktop integration files, the archive engine; Qt Core (+ libarchive), unit tested
 add_library(erabucore STATIC
     ArchiveIndex.cpp ArchiveIndex.h
     DesktopFiles.cpp DesktopFiles.h
@@ -14,9 +14,15 @@ add_library(erabucore STATIC
     PickRequest.cpp PickRequest.h
     ThumbnailCache.cpp ThumbnailCache.h
     ViewStore.cpp ViewStore.h
+    archive/ArchiveEngine.h archive/Internal.h
+    archive/Codec.cpp archive/Detect.cpp archive/Engine.cpp archive/Jobs.cpp archive/Libarchive.cpp
+    archive/Probe.cpp archive/SevenZip.cpp archive/Sniff.cpp archive/Vault.cpp
 )
 add_library(Erabu::Core ALIAS erabucore)
-target_include_directories(erabucore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(erabucore PUBLIC Qt6::Core)
+target_include_directories(erabucore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/archive)
+# libarchive (system package: libarchive-dev / libarchive) reads zip, tar.*, iso, cpio and plain 7z/rar in process
+find_package(LibArchive 3.6 REQUIRED)
+find_package(Threads REQUIRED)
+target_link_libraries(erabucore PUBLIC Qt6::Core PRIVATE LibArchive::LibArchive Threads::Threads)
 set_target_properties(erabucore PROPERTIES AUTOMOC ON AUTORCC ON POSITION_INDEPENDENT_CODE ON)
 target_compile_options(erabucore PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra -Wpedantic>)

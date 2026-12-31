@@ -3,6 +3,7 @@
 //                                  closing the window quits (what the .desktop entry and a double-clicked AppImage run)
 //   hx-erabu --portal              resident org.freedesktop.impl.portal.FileChooser backend (systemd starts it)
 //   hx-erabu pick ... / hx-pick    kdialog-style command line, answered by the running service
+//   hx-erabu extract ARCHIVE [-o DIR] [--password-file F] [--encoding E] [-r]   unpack any archive (ExtractCli.cpp)
 //   hx-erabu bench --soak N        open/close latency and memory of the running service (--idle S, --via-portal)
 //   hx-erabu --shot DIR            render the picker for a set of requests to PNGs and quit (--theme, --folder)
 //   hx-erabu --self-test           load the UI without a window and quit (CI smoke test)
@@ -19,6 +20,8 @@
 #include "DesktopFiles.h"
 #include "EngineTask.h"
 #include "ExtractUi.h"
+#include "ExtractCli.h"
+#include "SecretService.h"
 #include "ImageProviders.h"
 #include "Integration.h"
 #include "PickCli.h"
@@ -123,6 +126,10 @@ int main(int argc, char *argv[])
         for (int i = 2; i < argc; ++i)
             if (qstrcmp(argv[i], "--gui") == 0)
                 return erabu::runExtractUi(argc, argv);
+        QCoreApplication app(argc, argv);
+        QCoreApplication::setApplicationName(QStringLiteral("hx-erabu"));
+        erabu::installSecretServiceVault();
+        return erabu::runExtractCli(app.arguments().mid(2));
     }
     if (first == QLatin1String("--install-integration") || first == QLatin1String("--uninstall-integration")) {
         QCoreApplication app(argc, argv);
@@ -174,6 +181,7 @@ int main(int argc, char *argv[])
         erabu::FolderModel::setDecodableMimes(mimes);
     }
     erabu::registerDBusTypes();
+    erabu::installSecretServiceVault();
 
     erabu::Picker picker(erabu::ViewStore::defaultFile());
     erabu::Picker::setInstance(&picker);

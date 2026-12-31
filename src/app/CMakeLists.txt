@@ -5,9 +5,11 @@ qt_add_executable(hx-erabu
     DBusPlain.cpp DBusPlain.h
     EngineTask.cpp EngineTask.h
     ExtractUi.cpp ExtractUi.h
+    ExtractCli.cpp ExtractCli.h
     ImageProviders.cpp ImageProviders.h
     PickCli.cpp PickCli.h
     PortalService.cpp PortalService.h
+    SecretService.cpp SecretService.h
     Session.h
     Shooter.cpp Shooter.h
     Stats.cpp Stats.h

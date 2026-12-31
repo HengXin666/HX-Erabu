@@ -231,6 +231,8 @@ struct Result {
     QString password;          // the one that worked (for openEntry / a later extract); never printed
     QString passwordSource;    // Candidate::reason of it, empty if none was needed
     QString comment;           // the archive comment, when the backend reports one
+    QByteArray encoding;       // list(): the name encoding used (guessed when OpenOptions::encoding was empty);
+                               // empty when the format stores Unicode names
     QStringList skippedUnsafe; // entries refused for safety (the rest still extracted)
     QStringList written;       // top-level paths created in the destination
     bool ok() const { return status == Status::Ok; }
