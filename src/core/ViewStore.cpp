@@ -1,5 +1,6 @@
 #include "ViewStore.h"
 
+#include <QJsonArray>
 #include <QStandardPaths>
 
 #include <algorithm>
@@ -8,7 +9,7 @@
 namespace erabu {
 
 ViewStore::ViewStore(QString file)
-    : m_file(std::move(file), schema, {QStringLiteral("dirs"), QStringLiteral("apps")}, QStringLiteral("version"))
+    : m_file(std::move(file), schema, {QStringLiteral("dirs"), QStringLiteral("apps"), QStringLiteral("ui")}, QStringLiteral("version"))
 {
     // version 0 has the same keys; a newer file is shown but never written; a broken one is moved aside
     const auto loaded = m_file.load();
@@ -19,6 +20,7 @@ ViewStore::ViewStore(QString file)
     const QJsonObject &root = loaded.data;
     m_dirs = root.value(QStringLiteral("dirs")).toObject();
     m_apps = root.value(QStringLiteral("apps")).toObject();
+    m_ui = root.value(QStringLiteral("ui")).toObject();
     for (auto it = m_dirs.constBegin(); it != m_dirs.constEnd(); ++it)
         m_tick = std::max(m_tick, static_cast<qint64>(it.value().toObject().value(QStringLiteral("t")).toDouble()));
 }
@@ -73,11 +75,29 @@ void ViewStore::setLastFolder(const QString &appId, const QString &dir)
     m_apps.insert(appId.isEmpty() ? QStringLiteral("-") : appId, dir);
 }
 
+QStringList ViewStore::collapsedSections() const
+{
+    QStringList out;
+    for (const QJsonValue &v : m_ui.value(QStringLiteral("collapsed")).toArray())
+        out.append(v.toString());
+    return out;
+}
+
+void ViewStore::setSectionCollapsed(const QString &section, bool collapsed)
+{
+    QStringList now = collapsedSections();
+    now.removeAll(section);
+    if (collapsed)
+        now.append(section);
+    m_ui.insert(QStringLiteral("collapsed"), QJsonArray::fromStringList(now));
+}
+
 bool ViewStore::save()
 {
     if (m_readOnly)
         return false;
-    return m_file.save(QJsonObject{{QStringLiteral("dirs"), m_dirs}, {QStringLiteral("apps"), m_apps}});
+    return m_file.save(QJsonObject{{QStringLiteral("dirs"), m_dirs}, {QStringLiteral("apps"), m_apps},
+                                   {QStringLiteral("ui"), m_ui}});
 }
 
 } // namespace erabu

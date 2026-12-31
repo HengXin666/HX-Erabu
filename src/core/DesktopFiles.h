@@ -4,6 +4,7 @@
 #include <QDateTime>
 #include <QList>
 #include <QString>
+#include <QStringList>
 
 namespace erabu {
 
@@ -23,6 +24,10 @@ struct RecentFile
 
 // ~/.local/share/user-places.xbel; hidden entries skipped, order kept
 QList<Place> readPlaces(const QString &xbelPath);
+// The folders bookmarked in GTK's file managers, as Arke reads them (crates/platform/src/linux/bookmarks.rs):
+// $XDG_CONFIG_HOME/gtk-3.0/bookmarks, else ~/.gtk-bookmarks; local file:// lines only, in order, each once
+QStringList readGtkBookmarks(const QString &configDir, const QString &home);
+QStringList parseGtkBookmarks(const QString &text);
 // ~/.local/share/recently-used.xbel; newest first, local files only, at most `limit`
 QList<RecentFile> readRecent(const QString &xbelPath, int limit = 200);
 // value of key in [group] of an ini-style KDE config file ("" when missing)

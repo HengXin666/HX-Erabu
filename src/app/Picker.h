@@ -51,8 +51,12 @@ class Picker : public PickerHost
     Q_PROPERTY(erabu::FolderModel *files READ files CONSTANT)
     Q_PROPERTY(erabu::ArchiveBrowser *archive READ archive CONSTANT)
     Q_PROPERTY(QAbstractItemModel *tree READ tree NOTIFY treeChanged)
-    Q_PROPERTY(QVariantList places READ places NOTIFY placesChanged)
-    Q_PROPERTY(QVariantList devices READ devices NOTIFY devicesChanged)
+    // the sidebar as Arke lays it out on Linux (docs: /workspace/work/erabu/arke-parity/places-windows.md D1-D6)
+    Q_PROPERTY(QVariantList favorites READ favorites NOTIFY placesChanged)       // the tiles: the user's own folders
+    Q_PROPERTY(QVariantList favoriteRows READ favoriteRows NOTIFY placesChanged) // the list: the file managers' bookmarks
+    Q_PROPERTY(QVariantList thisPc READ thisPc NOTIFY devicesChanged)            // the home folder and the local drives
+    Q_PROPERTY(QVariantList network READ network NOTIFY devicesChanged)          // network mounts and gvfs shares
+    Q_PROPERTY(QStringList collapsedSections READ collapsedSections NOTIFY collapsedSectionsChanged)
     Q_PROPERTY(bool showHidden READ showHidden WRITE setShowHidden NOTIFY showHiddenChanged)
     Q_PROPERTY(bool systemDark READ systemDark CONSTANT)
     Q_PROPERTY(QString homePath READ homePath CONSTANT)
@@ -102,8 +106,11 @@ public:
     FolderModel *files() { return &m_files; }
     ArchiveBrowser *archive() { return &m_archive; }
     QAbstractItemModel *tree() const;
-    QVariantList places() const { return m_places; }
-    QVariantList devices() const { return m_devices; }
+    QVariantList favorites() const { return m_favorites; }
+    QVariantList favoriteRows() const { return m_favoriteRows; }
+    QVariantList thisPc() const { return m_thisPc; }
+    QVariantList network() const { return m_network; }
+    QStringList collapsedSections() const { return m_store.collapsedSections(); }
     bool showHidden() const { return m_files.showHidden(); }
     void setShowHidden(bool on);
     bool systemDark() const;
@@ -111,6 +118,8 @@ public:
     double lastOpenMs() const { return m_lastOpenMs; }
 
     Q_INVOKABLE void navigate(const QString &path);
+    // a click on a sidebar heading folds the section to it or opens it again, remembered (Arke sections.rs:137)
+    Q_INVOKABLE void toggleSection(const QString &section);
     Q_INVOKABLE void back();
     Q_INVOKABLE void forward();
     Q_INVOKABLE void up();
@@ -138,6 +147,7 @@ signals:
     void treeChanged();
     void placesChanged();
     void devicesChanged();
+    void collapsedSectionsChanged();
     void showHiddenChanged();
     void shown(double ms);
     void reveal(const QString &path); // select this entry once the folder lists
@@ -169,8 +179,10 @@ private:
     FolderView m_view;
     ViewStore m_store;
     QSharedPointer<const IconTheme> m_theme;
-    QVariantList m_places;
-    QVariantList m_devices;
+    QVariantList m_favorites;
+    QVariantList m_favoriteRows;
+    QVariantList m_thisPc;
+    QVariantList m_network;
     QFileSystemWatcher m_configWatch;
     QSocketNotifier *m_mounts = nullptr;
     int m_mountsFd = -1;

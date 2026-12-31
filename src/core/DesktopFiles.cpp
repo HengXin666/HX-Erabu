@@ -58,6 +58,44 @@ QList<Place> readPlaces(const QString &xbelPath)
     return out;
 }
 
+QStringList parseGtkBookmarks(const QString &text)
+{
+    QStringList out;
+    for (const QString &line : text.split(QLatin1Char('\n'))) {
+        // the URI ends at the first space: a label may follow, a path's own spaces are %20
+        const QString uri = line.trimmed().section(QLatin1Char(' '), 0, 0);
+        const qsizetype colon = uri.indexOf(QLatin1Char(':'));
+        if (colon < 0 || uri.left(colon).compare(QLatin1String("file"), Qt::CaseInsensitive) != 0)
+            continue;
+        QString rest = uri.mid(colon + 1);
+        if (!rest.startsWith(QLatin1String("//")))
+            continue;
+        rest = rest.mid(2);
+        if (!rest.startsWith(QLatin1Char('/'))) {
+            // file://host/path: only this machine's own name counts
+            const qsizetype slash = rest.indexOf(QLatin1Char('/'));
+            if (slash < 0 || rest.left(slash).compare(QLatin1String("localhost"), Qt::CaseInsensitive) != 0)
+                continue;
+            rest = rest.mid(slash);
+        }
+        rest = rest.section(QLatin1Char('?'), 0, 0).section(QLatin1Char('#'), 0, 0);
+        const QString path = QString::fromUtf8(QByteArray::fromPercentEncoding(rest.toUtf8()));
+        if (!out.contains(path))
+            out.append(path);
+    }
+    return out;
+}
+
+QStringList readGtkBookmarks(const QString &configDir, const QString &home)
+{
+    for (const QString &file : {configDir + QStringLiteral("/gtk-3.0/bookmarks"), home + QStringLiteral("/.gtk-bookmarks")}) {
+        QFile f(file);
+        if (f.open(QIODevice::ReadOnly))
+            return parseGtkBookmarks(QString::fromUtf8(f.readAll()));
+    }
+    return {};
+}
+
 QList<RecentFile> readRecent(const QString &xbelPath, int limit)
 {
     QList<RecentFile> out;
