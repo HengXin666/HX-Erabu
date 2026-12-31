@@ -261,23 +261,26 @@ bool FileActions::run(const QString &id, const QVariantMap &view)
 
 QList<MenuEntry> FileActions::openWithEntries(const MenuContext &c) const
 {
-    QStringList mimes;
-    for (const MenuItemInfo &i : c.items)
-        mimes.append(i.mime);
     QList<MenuEntry> out;
-    for (const DesktopApp &a : apps().appsForAll(mimes)) {
+    if (c.items.size() != 1)
+        return out;
+    const MimeApps &m = apps();
+    for (const DesktopApp &a : m.appsFor(c.items.constFirst().mime)) {
         MenuEntry e;
         e.id = a.id;
         e.text = a.name.isEmpty() ? a.id : a.name;
-        // the program's own icon: Icon= is a theme name or an absolute file; a Lucide window when there is none
-        e.icon = QStringLiteral("app-window");
-        if (a.icon.startsWith(QLatin1Char('/')))
-            e.icon = a.icon;
-        else
-            e.themeIcon = a.icon;
+        // the program's own icon, found as Arke's icons::named does (an absolute file; else the theme, then a loose
+        // file of that name); the 打开方式 glyph when there is none (Arke open_with.rs:75-91)
+        e.icon = QString::fromLatin1(kOpenWithGlyph);
+        if (a.icon.startsWith(QLatin1Char('/'))) {
+            if (QFileInfo(a.icon).isFile())
+                e.icon = a.icon;
+        } else if (!a.icon.isEmpty()) {
+            e.themeIcon = MimeApps::themeIconName(a.icon);
+            if (const QString loose = m.looseIconFile(a.icon); !loose.isEmpty())
+                e.icon = loose;
+        }
         out.append(e);
-        if (out.size() >= 12)
-            break;
     }
     return out;
 }

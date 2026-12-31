@@ -32,10 +32,14 @@ inline constexpr char ShowHidden[] = "showHidden";
 inline constexpr char Properties[] = "properties";
 } // namespace action
 
+// the 打开方式 row's glyph, and a program's when its own icon can't be found (Arke open_with.rs:65-66, 85: the one
+// Icon::OpenWith for both; Lucide's nearest to Arke's grid-and-arrow open-with.svg)
+inline constexpr char kOpenWithGlyph[] = "layout-grid";
+
 struct StandardMenuHooks
 {
     std::function<void(const QString &id, const MenuContext &context, const QString &child)> run;
-    // "open with" programs for the selection: entries with the desktop id as id (the "other" item is added here)
+    // the right-clicked file's programs: entries with the desktop id as id (选择其他应用 is added here)
     std::function<QList<MenuEntry>(const MenuContext &context)> openWith;
     // the user's own commands that apply here (the "edit" item is added here); unset: no commands submenu
     std::function<QList<MenuEntry>(const MenuContext &context)> commands;

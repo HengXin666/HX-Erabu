@@ -1,7 +1,8 @@
-// "Open with": which programs open a MIME type, read the way the XDG specs say (mime-apps, desktop-entry) and
-// KDE follows: mimeapps.list in config and data dirs ([Default Applications], [Added Associations],
-// [Removed Associations], desktop-specific files first), then mimeinfo.cache / the desktop files' MimeType,
-// parent types and aliases through QMimeDatabase. Also the Exec line turned into argument lists, and the terminal
+// "Open with": which programs open a MIME type, as Arke's apps::all_for reads it (crates/platform/src/linux/apps.rs):
+// mimeapps.list in config and data dirs ([Default Applications], [Added Associations], [Removed Associations],
+// desktop-specific files first), then mimeinfo.cache, for the type and what it is a kind of; entries the desktop
+// does not list (NoDisplay, OnlyShowIn / NotShowIn) left out unless named the default. Also a program's icon as
+// Arke's icons::named finds it beyond the icon theme, the Exec line turned into argument lists, and the terminal
 #pragma once
 
 #include <QHash>
@@ -23,6 +24,7 @@ struct DesktopApp
     QString workingDir;    // Path=
     bool terminal = false;
     QStringList mimeTypes;
+    bool shown = true;     // not NoDisplay, and OnlyShowIn / NotShowIn let the current desktop list it
 };
 
 class MimeApps
@@ -34,12 +36,12 @@ public:
     // from the environment
     static MimeApps fromEnvironment();
 
-    // the program that opens this type (its own default, else a parent's, else the first association)
+    // the program that opens this type: the first that is installed of the type's candidates, then its parents'
     std::optional<DesktopApp> defaultFor(const QString &mime) const;
-    // programs for this type: the default first, then the associations; each once, hidden ones left out
+    // every program for this type, the default first, each once: the candidates of the type and of what it is a
+    // kind of (text types include plain text; nothing includes application/octet-stream); entries the desktop
+    // does not list are left out, except the default a mimeapps.list names
     QList<DesktopApp> appsFor(const QString &mime) const;
-    // programs for every one of these types (a multi-selection), default of the first type first
-    QList<DesktopApp> appsForAll(const QStringList &mimes) const;
     std::optional<DesktopApp> app(const QString &id) const;
     // writes [Default Applications] mime=id to the user's mimeapps.list
     bool setDefault(const QString &mime, const QString &id) const;
@@ -51,7 +53,13 @@ public:
     static QList<QStringList> commandLines(const DesktopApp &app, const QStringList &files);
     // Exec split into arguments by the desktop-entry quoting rules
     static QStringList splitExec(const QString &exec);
-    static std::optional<DesktopApp> parseDesktopFile(const QString &path, const QString &id);
+    // desktops: lowercased $XDG_CURRENT_DESKTOP, for OnlyShowIn / NotShowIn (empty: every entry is shown)
+    static std::optional<DesktopApp> parseDesktopFile(const QString &path, const QString &id, const QStringList &desktops = {});
+    // Icon= as an icon theme name: without a .png / .svg / .xpm extension
+    static QString themeIconName(const QString &icon);
+    // the loose icon file of that name when the theme has none: <name>.png or .svg in ~/.icons, each data dir's
+    // icons, /usr/share/pixmaps (Arke icons.rs base_dirs); empty when there is none
+    QString looseIconFile(const QString &icon) const;
 
 private:
     struct ListFile
@@ -61,8 +69,9 @@ private:
     };
     void load();
     QString desktopFilePath(const QString &id) const;
-    QStringList typeChain(const QString &mime) const;
-    QStringList associated(const QString &mime) const;
+    QStringList lineage(const QString &mime) const;
+    QStringList candidates(const QString &mime) const;
+    QStringList chosen(const QString &mime) const;
 
     QStringList m_configDirs, m_dataDirs, m_desktops;
     QList<ListFile> m_lists;                    // in precedence order
