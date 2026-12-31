@@ -1,9 +1,10 @@
 // Desktop integration for the current user, written under XDG_DATA_HOME with no sudo: the application entry with
 // the archive MimeTypes, Dolphin's service menu (extract here, into "<archive name>/", open as a folder), one row
 // for videos and pictures (查找并解压藏着的压缩包: a disguised archive is not an archive MIME type), a MIME
-// package for split volumes shared-mime-info has no glob for, and the icon. The templates are the files in
-// packaging/; every Exec line is pointed at the binary or AppImage that installs them. Install and uninstall are
-// idempotent, and uninstall leaves a mark so the first-run install does not bring the files back.
+// package for split volumes shared-mime-info has no glob for, and the icon (48, 128 and 256 px PNG and the SVG). The
+// templates are the files in packaging/; every Exec line is pointed at the binary or AppImage that installs them.
+// Install and uninstall are idempotent, and uninstall leaves a mark so the first-run install does not bring the files
+// back.
 #pragma once
 
 #include <QByteArray>
@@ -12,6 +13,10 @@
 #include <QStringList>
 
 namespace erabu::integration {
+
+// the desktop entry's name (without .desktop), its icon's name and the Wayland app_id / X11 WM_CLASS of every window,
+// so the task manager and Alt+Tab match a window to its entry and icon
+inline constexpr char kAppId[] = "hx-erabu";
 
 struct File
 {
@@ -32,6 +37,9 @@ QStringList install(const QString &dataHome, const QString &exec, QString *error
 QStringList uninstall(const QString &dataHome);
 bool installed(const QString &dataHome);
 bool declined(const QString &dataHome);
+// best effort, after install or uninstall: the MIME, desktop entry and KDE service caches, and the user's icon theme
+// cache when there is one; each tool is optional. wait=false starts them detached
+void refreshCaches(const QString &dataHome, bool wait);
 
 QString defaultDataHome(); // $XDG_DATA_HOME or ~/.local/share
 QString selfExec();        // $APPIMAGE when running from one, else this binary

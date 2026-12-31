@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QProcess>
 #include <QSaveFile>
 #include <QStandardPaths>
 
@@ -27,11 +28,16 @@ struct Template
 };
 
 constexpr Template kTemplates[] = {
+    // icons first, so no entry names an icon that is not there yet (Arke: desktop_entry.rs write_menu_entry); the
+    // PNG sizes are Arke's ICON_SIZES
+    {":/erabu/integration/hx-erabu-48.png", "icons/hicolor/48x48/apps/hx-erabu.png", false},
+    {":/erabu/integration/hx-erabu-128.png", "icons/hicolor/128x128/apps/hx-erabu.png", false},
+    {":/erabu/integration/hx-erabu-256.png", "icons/hicolor/256x256/apps/hx-erabu.png", false},
+    {":/erabu/integration/hx-erabu.svg", "icons/hicolor/scalable/apps/hx-erabu.svg", false},
     {":/erabu/integration/hx-erabu.desktop", "applications/hx-erabu.desktop", false},
     {":/erabu/integration/hx-erabu-extract.desktop", "kio/servicemenus/hx-erabu-extract.desktop", true},
     {":/erabu/integration/hx-erabu-find.desktop", "kio/servicemenus/hx-erabu-find.desktop", true},
     {":/erabu/integration/hx-erabu-mime.xml", "mime/packages/hx-erabu.xml", false},
-    {":/erabu/integration/hx-erabu.svg", "icons/hicolor/scalable/apps/hx-erabu.svg", false},
 };
 
 constexpr char kDeclined[] = "hx-erabu/integration-declined";
@@ -142,6 +148,32 @@ bool installed(const QString &dataHome)
 bool declined(const QString &dataHome)
 {
     return QFileInfo::exists(QDir(dataHome).filePath(QString::fromLatin1(kDeclined)));
+}
+
+void refreshCaches(const QString &dataHome, bool wait)
+{
+    QList<QStringList> tools = {{QStringLiteral("update-mime-database"), dataHome + QStringLiteral("/mime")},
+                                {QStringLiteral("update-desktop-database"), dataHome + QStringLiteral("/applications")},
+                                {QStringLiteral("kbuildsycoca6")}};
+    // a running desktop that has an icon-theme.cache for the user's icons looks icons up in it alone, so it would not
+    // see the ones just written or removed; without a cache it reads the folders, and making one would go stale with
+    // the next program's icons. -t: the user's hicolor has no index.theme of its own (Arke: install.sh
+    // refresh_icon_cache, #1704)
+    const QString hicolor = dataHome + QStringLiteral("/icons/hicolor");
+    if (QFileInfo::exists(hicolor + QStringLiteral("/icon-theme.cache")))
+        tools.append({QStringLiteral("gtk-update-icon-cache"), QStringLiteral("-f"), QStringLiteral("-t"), hicolor});
+    for (const QStringList &t : tools) {
+        if (QStandardPaths::findExecutable(t.first()).isEmpty())
+            continue;
+        if (!wait) {
+            QProcess::startDetached(t.first(), t.mid(1));
+            continue;
+        }
+        QProcess p;
+        p.setProcessChannelMode(QProcess::ForwardedErrorChannel);
+        p.start(t.first(), t.mid(1));
+        p.waitForFinished(30000);
+    }
 }
 
 QString defaultDataHome()

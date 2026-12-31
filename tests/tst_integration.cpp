@@ -6,6 +6,7 @@
 #include <QFileInfo>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QtEndian>
 
 using namespace erabu;
 
@@ -42,7 +43,7 @@ private slots:
         QString error;
         const QStringList written = integration::install(home.path(), exec, &error);
         QVERIFY2(error.isEmpty(), qPrintable(error));
-        QCOMPARE(written.size(), 5);
+        QCOMPARE(written.size(), 8);
         QVERIFY(integration::installed(home.path()));
 
         const QString menu = home.filePath(QStringLiteral("kio/servicemenus/hx-erabu-extract.desktop"));
@@ -145,7 +146,9 @@ private slots:
 
         integration::install(home.path(), QStringLiteral("/x/hx-erabu"));
         QVERIFY(!integration::declined(home.path()));
-        QCOMPARE(integration::uninstall(home.path()).size(), 5);
+        QCOMPARE(integration::uninstall(home.path()).size(), 8);
+        for (const char *size : {"48x48", "128x128", "256x256", "scalable"})
+            QVERIFY2(QDir(home.filePath(QStringLiteral("icons/hicolor/%1/apps").arg(QLatin1String(size)))).isEmpty(), size);
         QVERIFY(!integration::installed(home.path()));
         QVERIFY(integration::declined(home.path()));
         QVERIFY(QFileInfo::exists(other.fileName()));
@@ -153,6 +156,68 @@ private slots:
 
         integration::install(home.path(), QStringLiteral("/x/hx-erabu"));
         QVERIFY(!integration::declined(home.path())); // an explicit install clears the mark
+    }
+
+    void entryIconAndWindowsShareOneName()
+    {
+        // the task manager and Alt+Tab find a window's icon through its app_id: the entry's file name, its Icon= and
+        // StartupWMClass= and every icon file are kAppId (Arke: desktop_entry.rs APP_ID, ICON_SIZES)
+        const QString id = QString::fromLatin1(integration::kAppId);
+        QTemporaryDir home;
+        integration::install(home.path(), QStringLiteral("/x/hx-erabu"));
+        const QByteArray entry = read(home.filePath(QStringLiteral("applications/%1.desktop").arg(id)));
+        QVERIFY(entry.contains("\nIcon=" + id.toUtf8() + "\n"));
+        QVERIFY(entry.contains("\nStartupWMClass=" + id.toUtf8() + "\n"));
+        QVERIFY(entry.contains("\nStartupNotify=true\n"));
+        for (int size : {48, 128, 256}) {
+            // a PNG's IHDR: width and height, big endian, at bytes 16 and 20
+            const QByteArray png = read(home.filePath(QStringLiteral("icons/hicolor/%1x%1/apps/%2.png").arg(size).arg(id)));
+            QVERIFY(png.startsWith("\x89PNG\r\n\x1a\n"));
+            QCOMPARE(qFromBigEndian<quint32>(png.constData() + 16), quint32(size));
+            QCOMPARE(qFromBigEndian<quint32>(png.constData() + 20), quint32(size));
+        }
+        QVERIFY(read(home.filePath(QStringLiteral("icons/hicolor/scalable/apps/%1.svg").arg(id))).contains("<svg"));
+    }
+
+    void refreshesAnIconCacheThatIsThere()
+    {
+        // a running desktop with an icon-theme.cache for the user's icons reads them from it alone and showed a blank
+        // icon after the install (Arke #1704): the cache is brought up to date once there and once gone; without a
+        // cache there is nothing to refresh
+        QTemporaryDir root;
+        const QString home = root.filePath(QStringLiteral("home"));
+        const QString tools = root.filePath(QStringLiteral("tools"));
+        const QString calls = root.filePath(QStringLiteral("calls"));
+        const QString icon = home + QStringLiteral("/icons/hicolor/48x48/apps/hx-erabu.png");
+        QVERIFY(QDir().mkpath(tools));
+        QFile tool(tools + QStringLiteral("/gtk-update-icon-cache"));
+        QVERIFY(tool.open(QIODevice::WriteOnly));
+        // writes down what it was asked and whether the icon was there, then fails (a failing tool fails nothing)
+        tool.write(QStringLiteral("#!/bin/sh\n[ -e '%1' ] && there=yes || there=no\necho \"$* $there\" >>'%2'\nexit 1\n")
+                       .arg(icon, calls).toUtf8());
+        tool.close();
+        tool.setPermissions(tool.permissions() | QFile::ExeOwner);
+        const QByteArray path = qgetenv("PATH");
+        // only the fake: the other refreshers (kbuildsycoca6 would rebuild the real session's cache) are skipped
+        qputenv("PATH", QFile::encodeName(tools));
+        const auto run = [&](bool install) {
+            if (install)
+                integration::install(home, QStringLiteral("/x/hx-erabu"));
+            else
+                integration::uninstall(home);
+            integration::refreshCaches(home, true);
+            return QString::fromUtf8(read(calls));
+        };
+
+        QCOMPARE(run(true), QString()); // no cache, nothing to refresh
+        QFile cache(home + QStringLiteral("/icons/hicolor/icon-theme.cache"));
+        QVERIFY(cache.open(QIODevice::WriteOnly));
+        cache.write("old");
+        cache.close();
+        const QString installed = QStringLiteral("-f -t %1/icons/hicolor yes\n").arg(home);
+        QCOMPARE(run(true), installed);
+        QCOMPARE(run(false), installed + QStringLiteral("-f -t %1/icons/hicolor no\n").arg(home));
+        qputenv("PATH", path);
     }
 
     void anOlderInstallIsNotInstalled()

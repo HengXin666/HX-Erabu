@@ -5,6 +5,7 @@
 #include "EngineTask.h"
 #include "DesktopFiles.h"
 #include "ImageProviders.h"
+#include "Integration.h"
 #include "Picker.h"
 #include "Vault.h"
 
@@ -31,7 +32,7 @@ int runExtractUi(int &argc, char **argv)
     QGuiApplication app(argc, argv);
     QGuiApplication::setApplicationName(QStringLiteral("hx-erabu"));
     QGuiApplication::setApplicationDisplayName(QStringLiteral("HX-Erabu"));
-    QGuiApplication::setDesktopFileName(QStringLiteral("hx-erabu"));
+    QGuiApplication::setDesktopFileName(QString::fromLatin1(integration::kAppId));
 
     QCommandLineParser p;
     p.setApplicationDescription(QStringLiteral("hx-erabu extract --gui: extract archives with a progress window"));

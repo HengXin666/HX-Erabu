@@ -92,7 +92,9 @@ verify_appdir() {
         usr/lib/libQt6WaylandClient.so.6 usr/plugins/platforms/libqoffscreen.so usr/plugins/platforms/libqxcb.so \
         usr/plugins/wayland-shell-integration/libxdg-shell.so usr/plugins/wayland-graphics-integration-client \
         usr/plugins/imageformats/libqsvg.so usr/qml/QtQuick/Layouts usr/share/applications/hx-erabu.desktop \
-        usr/share/icons/hicolor/scalable/apps/hx-erabu.svg usr/share/hx/hx-appimage-install.sh; do
+        usr/share/icons/hicolor/scalable/apps/hx-erabu.svg usr/share/icons/hicolor/48x48/apps/hx-erabu.png \
+        usr/share/icons/hicolor/128x128/apps/hx-erabu.png usr/share/icons/hicolor/256x256/apps/hx-erabu.png \
+        usr/share/hx/hx-appimage-install.sh; do
         if [[ ! -e "${APPDIR}/${f}" ]]; then echo "missing: ${f}" >&2; missing=1; fi
     done
     compgen -G "${APPDIR}/usr/plugins/platforms/libqwayland*.so" >/dev/null \
@@ -175,13 +177,9 @@ main() {
     SEVENZIP_CACHE="${TOOLS}" "${HERE}/fetch-7zz.sh" "${APPDIR}/usr/bin"
     mkdir -p "${APPDIR}/usr/share/doc/7zip"
     mv "${APPDIR}/usr/bin/7zz-License.txt" "${APPDIR}/usr/share/doc/7zip/License.txt"
-    if command -v rsvg-convert >/dev/null; then
-        # AppImage thumbnails (.DirIcon) and some launchers want a PNG
-        mkdir -p "${APPDIR}/usr/share/icons/hicolor/256x256/apps"
-        rsvg-convert -w 256 -h 256 "${ROOT}/packaging/hx-erabu.svg" -o "${APPDIR}/usr/share/icons/hicolor/256x256/apps/hx-erabu.png"
-        rm -f "${APPDIR}/.DirIcon"
-        cp "${APPDIR}/usr/share/icons/hicolor/256x256/apps/hx-erabu.png" "${APPDIR}/.DirIcon"
-    fi
+    # AppImage thumbnails (.DirIcon) want a PNG: the 256 px one cmake --install put in place
+    rm -f "${APPDIR}/.DirIcon"
+    cp "${APPDIR}/usr/share/icons/hicolor/256x256/apps/hx-erabu.png" "${APPDIR}/.DirIcon"
     echo "hx-erabu ${VERSION} $(git -C "${ROOT}" describe --always --dirty 2>/dev/null || echo unknown)" \
         > "${APPDIR}/usr/share/hx-erabu-bundle.txt"
     verify_appdir
