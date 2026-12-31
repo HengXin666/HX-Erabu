@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <iterator>
 
 namespace erabu {
 
@@ -195,6 +196,24 @@ QString deviceLabel(const QString &source, const QString &byLabelDir)
             return udevUnescape(link.fileName());
     }
     return {};
+}
+
+QString formatSize(qint64 bytes)
+{
+    // Arke core/format.rs:69-86
+    static const char *const units[] = {"B", "KB", "MB", "GB", "TB", "PB"};
+    constexpr double step = 1024.0;
+    if (bytes < 0)
+        bytes = 0;
+    if (double(bytes) < step)
+        return QStringLiteral("%1 B").arg(bytes);
+    double value = double(bytes);
+    int unit = 0;
+    while (value >= step && unit < int(std::size(units)) - 1) {
+        value /= step;
+        ++unit;
+    }
+    return QStringLiteral("%1 %2").arg(QString::number(value, 'f', value < 10.0 ? 1 : 0), QLatin1String(units[unit]));
 }
 
 QString gvfsRoot()

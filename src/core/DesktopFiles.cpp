@@ -19,45 +19,6 @@ QString localPath(const QString &href)
 
 } // namespace
 
-QList<Place> readPlaces(const QString &xbelPath)
-{
-    QList<Place> out;
-    QFile f(xbelPath);
-    if (!f.open(QIODevice::ReadOnly))
-        return out;
-    QXmlStreamReader x(&f);
-    Place cur;
-    bool inBookmark = false;
-    bool hidden = false;
-    while (!x.atEnd()) {
-        x.readNext();
-        if (x.isStartElement()) {
-            const auto n = x.name();
-            if (n == QLatin1String("bookmark")) {
-                inBookmark = true;
-                hidden = false;
-                cur = Place{};
-                cur.path = localPath(x.attributes().value(QLatin1String("href")).toString());
-            } else if (!inBookmark) {
-                continue;
-            } else if (n == QLatin1String("title")) {
-                cur.label = x.readElementText();
-            } else if (n == QLatin1String("icon")) {
-                cur.icon = x.attributes().value(QLatin1String("name")).toString();
-            } else if (n == QLatin1String("IsHidden")) {
-                hidden = x.readElementText() == QLatin1String("true");
-            } else if (n == QLatin1String("isSystemItem")) {
-                cur.system = x.readElementText() == QLatin1String("true");
-            }
-        } else if (x.isEndElement() && x.name() == QLatin1String("bookmark")) {
-            inBookmark = false;
-            if (!hidden && !cur.path.isEmpty())
-                out.append(cur);
-        }
-    }
-    return out;
-}
-
 QStringList parseGtkBookmarks(const QString &text)
 {
     QStringList out;
@@ -153,11 +114,6 @@ QString readKdeConfig(const QString &path, const QString &group, const QString &
             return line.mid(eq + 1).trimmed();
     }
     return {};
-}
-
-QString placesFile()
-{
-    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/user-places.xbel");
 }
 
 QString recentFile()

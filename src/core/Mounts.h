@@ -61,6 +61,10 @@ QList<Drive> currentDrives(const QString &home);
 QString deviceLabel(const QString &source, const QString &byLabelDir = QStringLiteral("/dev/disk/by-label"));
 QString udevUnescape(const QString &linkName); // My\x20Disk -> My Disk
 
+// a size as Arke writes it (crates/core/src/format.rs:69 `format_size_base`, base 1024): "512 B", "9.5 GB" with one
+// decimal below 10, "12 GB" with none from 10 up
+QString formatSize(qint64 bytes);
+
 QString gvfsRoot(); // $XDG_RUNTIME_DIR/gvfs, or /run/user/<uid>/gvfs
 QList<Share> gvfsShares(const QString &root);
 

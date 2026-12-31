@@ -36,19 +36,6 @@ class TstDesktopFiles : public QObject
 {
     Q_OBJECT
 private slots:
-    void places()
-    {
-        QTemporaryDir d;
-        const QString p = write(d, QStringLiteral("p.xbel"), kPlacesXbel);
-        const QList<Place> pl = readPlaces(p);
-        QCOMPARE(pl.size(), 2);
-        QCOMPARE(pl[0].path, QStringLiteral("/home/hx"));
-        QCOMPARE(pl[0].icon, QStringLiteral("user-home"));
-        QVERIFY(pl[0].system);
-        QCOMPARE(pl[1].path, QStringLiteral("/home/hx/下载"));
-        QVERIFY(readPlaces(d.filePath(QStringLiteral("missing"))).isEmpty());
-    }
-
     void recent()
     {
         QTemporaryDir d;
@@ -197,6 +184,19 @@ private slots:
         QVERIFY(QFile::link(dir.filePath("sdz1"), dir.filePath("by-label/My\\x20Disk")));
         QCOMPARE(deviceLabel(dir.filePath("sdz1"), dir.filePath("by-label")), QStringLiteral("My Disk"));
         QCOMPARE(deviceLabel(QStringLiteral("nas:/export"), dir.filePath("by-label")), QString());
+    }
+
+    // Arke crates/core/src/format.rs tests for format_size_base (base 1024)
+    void sizesHaveOneDecimalOnlyBelowTen()
+    {
+        QCOMPARE(formatSize(0), QStringLiteral("0 B"));
+        QCOMPARE(formatSize(1023), QStringLiteral("1023 B"));
+        QCOMPARE(formatSize(1024), QStringLiteral("1.0 KB"));
+        QCOMPARE(formatSize(1536), QStringLiteral("1.5 KB"));
+        QCOMPARE(formatSize(10 * 1024), QStringLiteral("10 KB"));
+        QCOMPARE(formatSize(qint64(9.5 * 1024 * 1024 * 1024)), QStringLiteral("9.5 GB"));
+        QCOMPARE(formatSize(qint64(123) * 1024 * 1024 * 1024), QStringLiteral("123 GB"));
+        QCOMPARE(formatSize(qint64(2) * 1024 * 1024 * 1024 * 1024), QStringLiteral("2.0 TB"));
     }
 
     void gvfsSharesAreNamedByServerAndShare()

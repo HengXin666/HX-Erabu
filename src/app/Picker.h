@@ -153,6 +153,10 @@ signals:
     void reveal(const QString &path); // select this entry once the folder lists
     void opened(const QStringList &paths); // browsing: files handed to their default app
 
+private slots:
+    // any signal of gvfs's MountTracker: a share came or went (Arke gvfs_devices.rs:323)
+    void gvfsMountsChanged();
+
 private:
     void start(Role role, const PickRequest &request);
     QString openFiles(const QStringList &selected);

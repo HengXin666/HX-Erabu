@@ -61,7 +61,7 @@ if(ERABU_BUILD_TESTS)
     add_executable(tst_browse tests/tst_browse.cpp Picker.cpp PickerFlow.cpp Picker.h Session.h
         ArchiveBrowser.cpp ArchiveBrowser.h ArchiveTasks.cpp ArchiveTasks.h)
     target_include_directories(tst_browse PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(tst_browse PRIVATE Erabu::Core Qt6::Concurrent Qt6::Quick Qt6::Test)
+    target_link_libraries(tst_browse PRIVATE Erabu::Core Qt6::Concurrent Qt6::DBus Qt6::Quick Qt6::Test)
     set_target_properties(tst_browse PROPERTIES AUTOMOC ON)
     add_test(NAME tst_browse COMMAND tst_browse)
     set_tests_properties(tst_browse PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)

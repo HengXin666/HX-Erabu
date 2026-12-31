@@ -4,12 +4,12 @@
 #include "IconTheme.h"
 #include "Mounts.h"
 
+#include <QDBusConnection>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
 #include <QFileSystemModel>
 #include <QGuiApplication>
-#include <QLocale>
 #include <QLoggingCategory>
 #include <QQuickWindow>
 #include <QStandardPaths>
@@ -26,23 +26,6 @@ namespace erabu {
 namespace {
 
 Picker *s_instance = nullptr;
-
-// Lucide names for the freedesktop icons KDE stores with each place
-QString lucideFor(const QString &icon, const QString &path)
-{
-    static const QHash<QString, QString> map = {
-        {QStringLiteral("user-home"), QStringLiteral("house")},           {QStringLiteral("user-desktop"), QStringLiteral("monitor")},
-        {QStringLiteral("folder-documents"), QStringLiteral("file-text")}, {QStringLiteral("folder-download"), QStringLiteral("download")},
-        {QStringLiteral("folder-downloads"), QStringLiteral("download")}, {QStringLiteral("folder-pictures"), QStringLiteral("image")},
-        {QStringLiteral("folder-images"), QStringLiteral("image")},       {QStringLiteral("folder-music"), QStringLiteral("file-music")},
-        {QStringLiteral("folder-videos"), QStringLiteral("film")},        {QStringLiteral("folder-root"), QStringLiteral("hard-drive")},
-        {QStringLiteral("drive-harddisk"), QStringLiteral("hard-drive")}, {QStringLiteral("user-trash"), QStringLiteral("trash")},
-        {QStringLiteral("folder-cloud"), QStringLiteral("cloud")},        {QStringLiteral("network-workgroup"), QStringLiteral("network")},
-    };
-    if (path == QLatin1String("/"))
-        return QStringLiteral("hard-drive");
-    return map.value(icon, QStringLiteral("folder"));
-}
 
 QVariantMap placeItem(const QString &label, const QString &path, const QString &icon, const QString &kind)
 {
@@ -64,22 +47,21 @@ Picker::Picker(const QString &viewStoreFile, QObject *parent)
     connect(&m_files, &FolderModel::folderChanged, this, &Picker::folderChanged);
     connect(&m_files, &FolderModel::showHiddenChanged, this, &Picker::showHiddenChanged);
 
-    // places and kdeglobals are replaced by rename: watch their folders, then re-add the files
-    for (const QString &f : {placesFile(), kdeglobalsFile()})
-        m_configWatch.addPath(QFileInfo(f).absolutePath());
+    // kdeglobals and GTK's bookmarks are replaced by rename: watch their folders, then re-add the files
+    m_configWatch.addPath(QFileInfo(kdeglobalsFile()).absolutePath());
     m_configWatch.addPath(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/gtk-3.0"));
-    // gvfs's folder: a share mounted or gone changes its entries, not the mount table
-    m_configWatch.addPath(gvfsRoot());
-    connect(&m_configWatch, &QFileSystemWatcher::directoryChanged, this, [this](const QString &dir) {
-        if (dir == gvfsRoot()) {
-            loadDevices();
-            return;
-        }
+    connect(&m_configWatch, &QFileSystemWatcher::directoryChanged, this, [this] {
         loadPlaces();
         if (!active())
             m_files.setShowHidden(kdeShowHidden());
     });
     loadPlaces();
+
+    // a share gvfs mounts or unmounts changes no mount table: list again on each signal of gvfs's MountTracker,
+    // as Arke does (crates/platform/src/linux/gvfs_devices.rs:323 `watch`, any signal of the interface, from any
+    // sender and path). Event-only; with no session bus, or no gvfs on it, nothing ever arrives
+    QDBusConnection::sessionBus().connect(QString(), QString(), QStringLiteral("org.gtk.vfs.MountTracker"), QString(),
+                                          this, SLOT(gvfsMountsChanged()));
 
     m_mountsFd = ::open("/proc/self/mountinfo", O_RDONLY | O_CLOEXEC);
     if (m_mountsFd >= 0) {
@@ -130,8 +112,8 @@ void Picker::setWindow(QQuickWindow *window)
 // Arke's favorites on Linux: the tiles are the user's own folders that exist (Desktop, Downloads, Documents,
 // Pictures, Music, Videos; Arke settings/favorites.rs:13 `tiles`, platform/linux/shell.rs:94 `folder_places`),
 // named as Arke names them (crates/app/locales/browse.yml place.*); the list under them takes the folders bookmarked
-// in the file managers: GTK's bookmarks as Arke reads them (platform/linux/bookmarks.rs) and, the KDE equivalent,
-// the places the user added in Dolphin (user-places.xbel without its system items)
+// in the file managers: GTK's bookmarks as Arke reads them (platform/linux/bookmarks.rs); Arke reads no KDE places
+// file, so Dolphin's user-places.xbel is not listed
 void Picker::loadPlaces()
 {
     struct Known { QStandardPaths::StandardLocation loc; const char *label; const char *icon; };
@@ -165,9 +147,6 @@ void Picker::loadPlaces()
     const QString config = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
     for (const QString &p : readGtkBookmarks(config, home))
         addRow(p, QString(), QStringLiteral("folder"));
-    for (const Place &p : readPlaces(placesFile()))
-        if (!p.system)
-            addRow(p.path, p.label, lucideFor(p.icon, p.path));
     if (tiles != m_favorites || rows != m_favoriteRows) {
         m_favorites = tiles;
         m_favoriteRows = rows;
@@ -194,8 +173,9 @@ void Picker::loadDevices()
         }
         QVariantMap row = placeItem(d.root ? tr("文件系统") : (d.label.isEmpty() ? tr("本地磁盘") : d.label), d.path,
                                     QStringLiteral("hard-drive"), QStringLiteral("drive"));
+        // free space as Arke words it (core/format.rs:69 `format_size_base`, workspace/sidebar/tree.rs:1323)
         if (d.total > 0) {
-            row.insert(QStringLiteral("freeText"), QLocale().formattedDataSize(d.free, 1, QLocale::DataSizeTraditionalFormat));
+            row.insert(QStringLiteral("freeText"), formatSize(d.free));
             row.insert(QStringLiteral("used"), 1.0 - double(d.free) / double(d.total));
         }
         pc.append(row);
@@ -207,6 +187,11 @@ void Picker::loadDevices()
         m_network = net;
         emit devicesChanged();
     }
+}
+
+void Picker::gvfsMountsChanged()
+{
+    loadDevices();
 }
 
 void Picker::toggleSection(const QString &section)
