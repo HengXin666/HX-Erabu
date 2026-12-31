@@ -2,42 +2,40 @@
 
 namespace erabu {
 
-int naturalCompare(const QString &a, const QString &b)
+QString naturalSortKey(QStringView s)
 {
+    QString out;
+    out.reserve(s.size() + 4);
+    const qsizetype n = s.size();
     qsizetype i = 0;
-    qsizetype j = 0;
-    while (i < a.size() && j < b.size()) {
-        if (a[i].isDigit() && b[j].isDigit()) {
-            qsizetype si = i;
-            qsizetype sj = j;
-            while (si < a.size() && a[si] == QLatin1Char('0'))
-                ++si;
-            while (sj < b.size() && b[sj] == QLatin1Char('0'))
-                ++sj;
-            qsizetype ei = si;
-            qsizetype ej = sj;
-            while (ei < a.size() && a[ei].isDigit())
-                ++ei;
-            while (ej < b.size() && b[ej].isDigit())
-                ++ej;
-            if (ei - si != ej - sj)
-                return ei - si < ej - sj ? -1 : 1;
-            if (const int c = QStringView(a).mid(si, ei - si).compare(QStringView(b).mid(sj, ej - sj)); c != 0)
-                return c < 0 ? -1 : 1;
-            i = ei;
-            j = ej;
+    while (i < n) {
+        if (!s[i].isDigit()) {
+            out.append(s[i].toCaseFolded());
+            ++i;
             continue;
         }
-        const QChar ca = a[i].toCaseFolded();
-        const QChar cb = b[j].toCaseFolded();
-        if (ca != cb)
-            return ca < cb ? -1 : 1;
-        ++i;
-        ++j;
+        qsizetype si = i;
+        while (si < n && s[si] == QLatin1Char('0'))
+            ++si;
+        qsizetype ei = si;
+        while (ei < n && s[ei].isDigit())
+            ++ei;
+        // the marker is the digit '0', which never appears as a plain character here, so a digit run still sorts
+        // against letters and punctuation the way a digit does; the length unit puts shorter numbers first
+        out.append(QLatin1Char('0'));
+        out.append(QChar(char16_t(ei - si + 1)));
+        out.append(s.mid(si, ei - si));
+        i = ei;
     }
-    if (i < a.size() || j < b.size())
-        return i < a.size() ? 1 : -1;
-    return a.compare(b);
+    return out;
+}
+
+int naturalCompare(const QString &a, const QString &b)
+{
+    if (const int c = naturalSortKey(a).compare(naturalSortKey(b)); c != 0)
+        return c < 0 ? -1 : 1;
+    const int c = a.compare(b);
+    return c < 0 ? -1 : c > 0 ? 1 : 0;
 }
 
 } // namespace erabu

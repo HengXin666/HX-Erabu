@@ -60,4 +60,13 @@ if(ERABU_BUILD_TESTS)
     set_target_properties(tst_icons PROPERTIES AUTOMOC ON)
     add_test(NAME tst_icons COMMAND tst_icons)
     set_tests_properties(tst_icons PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+
+    # qml/KeepSelection.qml on a real DetailList: the selection stays on its files while the rows move
+    add_executable(tst_keepselection tests/tst_keepselection.cpp)
+    target_compile_definitions(tst_keepselection PRIVATE ERABU_QML_DIR="${PROJECT_SOURCE_DIR}/qml")
+    target_link_libraries(tst_keepselection PRIVATE Erabu::Core Qt6::Quick Qt6::Test)
+    hxui_link(tst_keepselection)
+    set_target_properties(tst_keepselection PROPERTIES AUTOMOC ON)
+    add_test(NAME tst_keepselection COMMAND tst_keepselection)
+    set_tests_properties(tst_keepselection PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
 endif()
