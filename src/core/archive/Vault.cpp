@@ -1,6 +1,11 @@
 // PasswordVault: the user's own archive passwords and where each one worked; candidate ordering for sniffing;
 // password hints from the archive's name, comment and the text files beside it.
+// The vault is one JSON object with "version" (kSchema). A vault of a newer HX-Erabu, or a keyring secret that does
+// not parse, is read-only: it is never written back. Keys this build does not know (top level and per record) are
+// written back as they were, so a downgrade and an upgrade again lose nothing. The file store is a StateFile (a
+// broken file is moved to password-vault.json.corrupt-<time>, a newer one is never overwritten).
 #include "Internal.h"
+#include "update/state_file.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -19,28 +24,46 @@ namespace erabu::archive {
 
 namespace {
 
+constexpr int kSchema = 1;
+const QStringList kRootKeys = {QStringLiteral("version"), QStringLiteral("enabled"), QStringLiteral("records")};
+const QStringList kRecordKeys = {QStringLiteral("password"), QStringLiteral("note"), QStringLiteral("folders"),
+                                 QStringLiteral("archives"), QStringLiteral("names"), QStringLiteral("successes"),
+                                 QStringLiteral("lastUsed"), QStringLiteral("added")};
+
+QJsonObject without(QJsonObject o, const QStringList &keys)
+{
+    for (const QString &k : keys)
+        o.remove(k);
+    return o;
+}
+
 class FileStore final : public SecretStore {
 public:
     static QString path()
     {
         return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/hx-erabu/password-vault.json");
     }
+    static hxui::update::StateFile file() { return hxui::update::StateFile(path(), kSchema, {}, QStringLiteral("version")); }
     std::optional<QByteArray> load() override
     {
-        QFile f(path());
-        if (!f.open(QIODevice::ReadOnly))
+        // a broken file is moved aside by StateFile and the vault starts empty; the version is judged in load()
+        const auto loaded = file().load();
+        if (loaded.status == hxui::update::StateFile::Status::Missing || loaded.status == hxui::update::StateFile::Status::Corrupt)
             return QByteArray();
-        return f.readAll();
+        return QJsonDocument(loaded.data).toJson(QJsonDocument::Compact);
     }
     bool save(const QByteArray &blob) override
     {
-        QDir().mkpath(QFileInfo(path()).path());
-        QSaveFile f(path());
-        if (!f.open(QIODevice::WriteOnly))
+        // the directory is the user's only, so the file is never readable by others, not even before the chmod
+        const QString dir = QFileInfo(path()).path();
+        QDir().mkpath(dir);
+        QFile::setPermissions(dir, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        auto f = file();
+        if (!f.save(QJsonDocument::fromJson(blob).object())) {
+            qWarning("hx-erabu: password vault not saved: %s", qPrintable(f.error()));
             return false;
-        f.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
-        f.write(blob);
-        return f.commit() && QFile::setPermissions(path(), QFile::ReadOwner | QFile::WriteOwner);
+        }
+        return QFile::setPermissions(path(), QFile::ReadOwner | QFile::WriteOwner);
     }
     QString name() const override { return QStringLiteral("file"); }
 };
@@ -93,6 +116,9 @@ struct PasswordVault::Private {
     QList<VaultRecord> records;
     bool enabled = true;
     bool loaded = false;
+    QString readOnly;                     // why the vault is not written; empty = writable
+    QJsonObject carried;                  // top-level keys of a newer build
+    QHash<QString, QJsonObject> extras;   // per password: record keys of a newer build
 
     // the store is read on first use, so a keyring unlock never happens before an archive needs it
     void ensure()
@@ -107,6 +133,9 @@ struct PasswordVault::Private {
     {
         records.clear();
         enabled = true;
+        readOnly.clear();
+        carried = {};
+        extras.clear();
         std::optional<QByteArray> blob = store->load();
         if (!blob) { // keyring unavailable: the file
             store = std::make_unique<FileStore>();
@@ -120,7 +149,24 @@ struct PasswordVault::Private {
                 QFile::remove(FileStore::path());
             }
         }
-        const QJsonObject root = QJsonDocument::fromJson(blob.value_or(QByteArray())).object();
+        const QByteArray bytes = blob.value_or(QByteArray());
+        QJsonParseError pe;
+        const QJsonDocument doc = QJsonDocument::fromJson(bytes, &pe);
+        if (!bytes.trimmed().isEmpty() && (pe.error != QJsonParseError::NoError || !doc.isObject())) {
+            // only a keyring secret gets here (a broken file was moved aside): keep it, write nothing over it
+            readOnly = QStringLiteral("unreadable");
+            qWarning("hx-erabu: the password vault in %s does not parse; it is left as it is", qPrintable(store->name()));
+            return;
+        }
+        const QJsonObject root = doc.object();
+        const QJsonValue v = root.value(QStringLiteral("version"));
+        const int version = v.isUndefined() ? 0 : v.toInt(-1);
+        if (version > kSchema || version < 0) {
+            readOnly = QStringLiteral("newer");
+            qWarning("hx-erabu: the password vault is from a newer HX-Erabu (version %s); it is not written",
+                     qPrintable(v.toVariant().toString()));
+        }
+        carried = without(root, kRootKeys);
         enabled = root.value(QStringLiteral("enabled")).toBool(true);
         for (const QJsonValue &v : root.value(QStringLiteral("records")).toArray()) {
             const QJsonObject o = v.toObject();
@@ -138,6 +184,8 @@ struct PasswordVault::Private {
             r.successes = o.value(QStringLiteral("successes")).toInt();
             r.lastUsed = QDateTime::fromString(o.value(QStringLiteral("lastUsed")).toString(), Qt::ISODate);
             r.added = QDateTime::fromString(o.value(QStringLiteral("added")).toString(), Qt::ISODate);
+            if (const QJsonObject x = without(o, kRecordKeys); !x.isEmpty())
+                extras.insert(r.password, x);
             records.append(r);
         }
     }
@@ -146,7 +194,7 @@ struct PasswordVault::Private {
     {
         QJsonArray arr;
         for (const VaultRecord &r : records) {
-            QJsonObject o;
+            QJsonObject o = extras.value(r.password);
             o.insert(QStringLiteral("password"), r.password);
             if (!r.note.isEmpty())
                 o.insert(QStringLiteral("note"), r.note);
@@ -163,17 +211,23 @@ struct PasswordVault::Private {
                 o.insert(QStringLiteral("added"), r.added.toString(Qt::ISODate));
             arr.append(o);
         }
-        QJsonObject root;
-        root.insert(QStringLiteral("version"), 1);
+        QJsonObject root = carried;
+        root.insert(QStringLiteral("version"), kSchema);
         root.insert(QStringLiteral("enabled"), enabled);
         root.insert(QStringLiteral("records"), arr);
         return QJsonDocument(root).toJson(QJsonDocument::Compact);
     }
 
-    void save()
+    // false when the vault is read-only: the caller changes nothing
+    bool writable()
     {
         ensure();
-        store->save(serialize());
+        return readOnly.isEmpty();
+    }
+    void save()
+    {
+        if (writable())
+            store->save(serialize());
     }
 
     VaultRecord *find(const QString &pw)
@@ -226,7 +280,8 @@ bool PasswordVault::enabled() const
 void PasswordVault::setEnabled(bool on)
 {
     QMutexLocker lock(&d->mutex);
-    d->ensure();
+    if (!d->writable())
+        return;
     d->enabled = on;
     d->save();
 }
@@ -243,7 +298,8 @@ void PasswordVault::add(const QString &password, const QString &note)
     if (password.isEmpty())
         return;
     QMutexLocker lock(&d->mutex);
-    d->ensure();
+    if (!d->writable())
+        return;
     VaultRecord &r = d->ensure(password);
     if (!note.isEmpty())
         r.note = note;
@@ -253,7 +309,8 @@ void PasswordVault::add(const QString &password, const QString &note)
 void PasswordVault::remove(const QString &password)
 {
     QMutexLocker lock(&d->mutex);
-    d->ensure();
+    if (!d->writable())
+        return;
     d->records.erase(std::remove_if(d->records.begin(), d->records.end(), [&](const VaultRecord &r) { return r.password == password; }),
                      d->records.end());
     d->save();
@@ -265,8 +322,7 @@ void PasswordVault::recordSuccess(const QString &password, const Detection &det)
         return;
     const QByteArray key = archiveKey(det);
     QMutexLocker lock(&d->mutex);
-    d->ensure();
-    if (!d->enabled)
+    if (!d->writable() || !d->enabled)
         return;
     VaultRecord &r = d->ensure(password);
     if (!key.isEmpty() && !r.archives.contains(key))
@@ -315,7 +371,8 @@ int PasswordVault::importFrom(const QString &file)
     const QByteArray blob = f.readAll();
     int added = 0;
     QMutexLocker lock(&d->mutex);
-    d->ensure();
+    if (!d->writable())
+        return -1;
     const QJsonDocument doc = QJsonDocument::fromJson(blob);
     if (doc.isObject()) {
         for (const QJsonValue &v : doc.object().value(QStringLiteral("records")).toArray()) {
@@ -359,6 +416,13 @@ int PasswordVault::importFrom(const QString &file)
     }
     d->save();
     return added;
+}
+
+QString PasswordVault::readOnlyReason() const
+{
+    QMutexLocker lock(&d->mutex);
+    d->ensure();
+    return d->readOnly;
 }
 
 QString PasswordVault::storeName() const

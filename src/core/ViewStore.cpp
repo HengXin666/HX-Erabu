@@ -1,10 +1,5 @@
 #include "ViewStore.h"
 
-#include <QDir>
-#include <QFile>
-#include <QFileInfo>
-#include <QJsonDocument>
-#include <QSaveFile>
 #include <QStandardPaths>
 
 #include <algorithm>
@@ -12,12 +7,16 @@
 
 namespace erabu {
 
-ViewStore::ViewStore(QString file) : m_file(std::move(file))
+ViewStore::ViewStore(QString file)
+    : m_file(std::move(file), schema, {QStringLiteral("dirs"), QStringLiteral("apps")}, QStringLiteral("version"))
 {
-    QFile f(m_file);
-    if (!f.open(QIODevice::ReadOnly))
-        return;
-    const QJsonObject root = QJsonDocument::fromJson(f.readAll()).object();
+    // version 0 has the same keys; a newer file is shown but never written; a broken one is moved aside
+    const auto loaded = m_file.load();
+    m_readOnly = loaded.status == hxui::update::StateFile::Status::Newer;
+    if (m_readOnly)
+        qWarning("hx-erabu: %s is from a newer HX-Erabu (version %d); folder views are not saved",
+                 qPrintable(m_file.path()), loaded.version);
+    const QJsonObject &root = loaded.data;
     m_dirs = root.value(QStringLiteral("dirs")).toObject();
     m_apps = root.value(QStringLiteral("apps")).toObject();
     for (auto it = m_dirs.constBegin(); it != m_dirs.constEnd(); ++it)
@@ -74,15 +73,11 @@ void ViewStore::setLastFolder(const QString &appId, const QString &dir)
     m_apps.insert(appId.isEmpty() ? QStringLiteral("-") : appId, dir);
 }
 
-bool ViewStore::save() const
+bool ViewStore::save()
 {
-    QDir().mkpath(QFileInfo(m_file).absolutePath());
-    QSaveFile f(m_file);
-    if (!f.open(QIODevice::WriteOnly))
+    if (m_readOnly)
         return false;
-    f.write(QJsonDocument(QJsonObject{{QStringLiteral("dirs"), m_dirs}, {QStringLiteral("apps"), m_apps}})
-                .toJson(QJsonDocument::Compact));
-    return f.commit();
+    return m_file.save(QJsonObject{{QStringLiteral("dirs"), m_dirs}, {QStringLiteral("apps"), m_apps}});
 }
 
 } // namespace erabu

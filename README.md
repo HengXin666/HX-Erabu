@@ -57,6 +57,8 @@ manager (phase 2) and HX-CF-Drive locations (phase 3) grow on the same core.
 
 If hx-erabu ever fails, or hangs long enough for the systemd watchdog (10 s) to kill it, the fallback unit routes the file chooser back to KDE; a picker UI that cannot load forwards each request to KDE.
 
+How updates swap the build, which state files carry a version and how to go back: [docs/UPGRADE.md](docs/UPGRADE.md).
+
 Started without `--portal` (`hx-erabu [PATH]`, the desktop entry, or double-clicking the AppImage) it is a file manager window on PATH or home: the same view, files open with their default app, closing the window quits.
 
 ## Features
@@ -84,6 +86,7 @@ Started without `--portal` (`hx-erabu [PATH]`, the desktop entry, or double-clic
 ```sh
 packaging/setup.sh install HX-Erabu-<version>-x86_64.AppImage   # from the Release or the appimage CI run
 hx-erabu-setup status
+hx-erabu-setup update                                          # the latest Release; rollback goes back
 hx-erabu-setup uninstall                                       # everything back to KDE
 ```
 
@@ -92,6 +95,8 @@ hx-erabu-setup uninstall                                       # everything back
 `org.freedesktop.impl.portal.FileChooser=hxerabu;kde` in `~/.config/xdg-desktop-portal/kde-portals.conf` (a copy of
 the system file, so every other portal stays KDE's) and restarts xdg-desktop-portal. If hx-erabu ever fails, or hangs
 long enough for the systemd watchdog (10 s) to kill it, the fallback unit routes the file chooser back to KDE; a picker UI that cannot load forwards each request to KDE.
+
+How updates swap the build, which state files carry a version and how to go back: [docs/UPGRADE.md](docs/UPGRADE.md).
 
 ## hx-pick
 

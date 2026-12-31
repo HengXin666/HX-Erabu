@@ -764,11 +764,21 @@ bool FileActions::setCommands(const QVariantList &commands)
         list.append(c);
     }
     CustomCommands &cc = customCommands();
+    if (cc.readOnly()) {
+        emit message(tr("%1 是更新版本的 HX-Erabu 写的, 这里只读, 没有改动").arg(cc.file()), QStringLiteral("error"), false);
+        return false;
+    }
+    // what a newer build added to a command stays with the command of that name
+    for (CustomCommand &c : list) {
+        for (const CustomCommand &old : cc.commands())
+            if (old.name == c.name)
+                c.unknown = old.unknown;
+    }
     cc.setCommands(list);
     const bool ok = cc.save();
     emit commandsChanged();
     if (!ok)
-        emit message(tr("无法保存命令到 %1").arg(cc.file()), QStringLiteral("error"), false);
+        emit message(tr("无法保存命令到 %1: %2").arg(cc.file(), cc.error()), QStringLiteral("error"), false);
     return ok;
 }
 

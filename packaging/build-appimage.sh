@@ -92,7 +92,7 @@ verify_appdir() {
         usr/lib/libQt6WaylandClient.so.6 usr/plugins/platforms/libqoffscreen.so usr/plugins/platforms/libqxcb.so \
         usr/plugins/wayland-shell-integration/libxdg-shell.so usr/plugins/wayland-graphics-integration-client \
         usr/plugins/imageformats/libqsvg.so usr/qml/QtQuick/Layouts usr/share/applications/hx-erabu.desktop \
-        usr/share/icons/hicolor/scalable/apps/hx-erabu.svg; do
+        usr/share/icons/hicolor/scalable/apps/hx-erabu.svg usr/share/hx/hx-appimage-install.sh; do
         if [[ ! -e "${APPDIR}/${f}" ]]; then echo "missing: ${f}" >&2; missing=1; fi
     done
     compgen -G "${APPDIR}/usr/plugins/platforms/libqwayland*.so" >/dev/null \

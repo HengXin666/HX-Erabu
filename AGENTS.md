@@ -7,7 +7,7 @@ Read the workspace and `apps/AGENTS.md` rules first. Here:
   routing, `hx-erabu.service` has `OnFailure=hx-erabu-fallback.service` (routes back to KDE), a UI that fails to
   load forwards every call to KDE in-process. Never route without KDE as the next choice; check
   `scripts/dbus-e2e.sh` passes before changing the D-Bus layer.
-- Layers: `src/core` (erabucore, Qt Core only, unit tested in `tests/`), `src/app` (D-Bus boundary, picker
+- Layers: `src/core` (erabucore, Qt Core plus HX-UI-Qt's UpdateCore, unit tested in `tests/`), `src/app` (D-Bus boundary, picker
   state, image providers, hx-pick, bench, shooter), `qml/` (composition only). Components the UI lacks go into
   HX-UI-Qt first, then `cmake/HxUiQt.cmake` pins the new tag.
 - Idle must stay at 0 CPU: no timers or animations while hidden; inotify and D-Bus events only. The one
@@ -19,6 +19,10 @@ Read the workspace and `apps/AGENTS.md` rules first. Here:
   tag. `appimage.yml` refuses a tag that differs from CMakeLists.txt and publishes the Release (AppImage,
   `hx-erabu-setup.sh`, SHA256SUMS); main pushes only keep the artifact. The owner updates with
   `hx-erabu-setup update` and goes back with `hx-erabu-setup rollback`; never run either on the owner's machine.
+- Upgrades (HX-Home `wiki/shared/upgrade-contract.md`, here `docs/UPGRADE.md`): state files go through HX-UI-Qt's
+  `StateFile` (`"version"`; bump the schema and migrate on read for any change an older build would misread);
+  `setup.sh update` / `rollback` run HX-UI-Qt's `hx-appimage-install.sh` from the new AppImage; keep the
+  `integrate` step and keep update off routing, bus and systemd reloads.
 - Verify: `ctest`, `scripts/dbus-e2e.sh <binary>`, `hx-erabu --shot DIR --theme dark|light` and look at the shots.
   On a Plasma machine, headless: `scripts/hang-test.sh <AppImage>` (watchdog kill, Response, OnFailure routing)
   and `scripts/focus-test.sh <AppImage> [kwinrc]` (nested `kwin_wayland --virtual`: the picker gets focus).

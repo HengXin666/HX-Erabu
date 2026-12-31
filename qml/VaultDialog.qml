@@ -37,9 +37,21 @@ Dialog {
         }
         ToggleSwitch {
             objectName: "vaultSwitch"
+            enabled: Vault.readOnly === ""
             checked: Vault.enabled
             onToggled: Vault.enabled = checked
         }
+    }
+
+    Text {
+        objectName: "vaultReadOnly"
+        Layout.fillWidth: true
+        visible: Vault.readOnly !== ""
+        text: Vault.readOnly === "newer" ? qsTr("密码库是更新版本的 HX-Erabu 写的: 这里只能查看和导出, 不会改动它")
+                                         : qsTr("密钥环里的密码库读不懂: 原样保留, 这里不会改动它")
+        color: Theme.destructive
+        font.pixelSize: Theme.fontSmall
+        wrapMode: Text.Wrap
     }
 
     Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
@@ -130,7 +142,7 @@ Dialog {
             size: "sm"
             iconName: "plus"
             text: qsTr("添加")
-            enabled: newPw.text.length > 0
+            enabled: newPw.text.length > 0 && Vault.readOnly === ""
             onClicked: { Vault.add(newPw.text, newNote.text); newPw.text = ""; newNote.text = ""; }
         }
     }

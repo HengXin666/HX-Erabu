@@ -16,6 +16,9 @@
 //                                  removes them. The first browse run installs them unless they were uninstalled
 // --portal options: --test-hooks (TestAccept, TestHang over D-Bus), --bus-name NAME (a second instance for tests)
 // Under systemd WatchdogSec= the service pings the watchdog from its event loop (Watchdog.h)
+// After `hx-erabu-setup update` the browse window and --portal count their starts in the swap record beside the
+// AppImage (HX-UI-Qt swap_guard.h) and confirm once the UI loaded (and the portal owns its bus name); a build that
+// starts twice without confirming puts the previous one back and runs it instead
 #include "Bench.h"
 #include "CompressActions.h"
 #include "CompressCli.h"
@@ -40,6 +43,7 @@
 #include "Watchdog.h"
 
 #include <HxUi/HxUi.h>
+#include <update/swap_guard.h>
 
 #include <QCommandLineParser>
 #include <QDBusConnection>
@@ -57,6 +61,9 @@
 #include <QTemporaryDir>
 #include <QQuickWindow>
 #include <QUrl>
+
+#include <unistd.h>
+#include <vector>
 
 namespace {
 
@@ -85,6 +92,46 @@ void refreshDesktopCaches(const QString &dataHome, bool wait)
         p.start(t.first(), t.mid(1));
         p.waitForFinished(30000);
     }
+}
+
+// the record hx-appimage-install.sh wrote next to the AppImage; empty when not started as an AppImage
+QString swapRecord()
+{
+    return hxui::update::swapRecordForAppImage(QStringLiteral("HX-Erabu"));
+}
+
+// Counts this start of a freshly swapped build. Past the limit the previous build is back in place and replaces this
+// process (same pid, so systemd and D-Bus activation keep waiting on it); returns only when this build goes on
+void guardSwap(const QStringList &argv)
+{
+    const QString record = swapRecord();
+    const auto g = hxui::update::guardStartup(record, qEnvironmentVariable("APPIMAGE"));
+    if (g.verdict == hxui::update::StartupVerdict::Failed)
+        qWarning("hx-erabu: rollback failed: %s", qPrintable(g.message));
+    if (g.verdict != hxui::update::StartupVerdict::RolledBack)
+        return;
+    qWarning("hx-erabu: %s; starting %s", qPrintable(g.message), qPrintable(g.restartPath));
+    // the AppImage runtime of the previous build sets its own; this build's would point into its mount
+    for (const char *k : {"APPDIR", "APPIMAGE", "ARGV0", "OWD", "LD_LIBRARY_PATH", "QT_PLUGIN_PATH", "QML_IMPORT_PATH", "QML2_IMPORT_PATH"})
+        unsetenv(k);
+    const QByteArray path = QFile::encodeName(g.restartPath);
+    QList<QByteArray> args{path};
+    for (const QString &a : argv.mid(1))
+        args.append(a.toLocal8Bit());
+    std::vector<char *> raw;
+    for (QByteArray &a : args)
+        raw.push_back(a.data());
+    raw.push_back(nullptr);
+    execv(path.constData(), raw.data());
+    qWarning("hx-erabu: could not start %s", path.constData());
+}
+
+void confirmSwapped()
+{
+    QString error;
+    const QString record = swapRecord();
+    if (!record.isEmpty() && !hxui::update::confirmSwap(record, &error) && !error.isEmpty())
+        qWarning("hx-erabu: swap record: %s", qPrintable(error));
 }
 
 int runIntegration(bool install)
@@ -177,6 +224,9 @@ int main(int argc, char *argv[])
         return runIntegration(first == QLatin1String("--install-integration"));
     }
 
+    QStringList originalArgs; // QGuiApplication takes its own options out of argv
+    for (int i = 0; i < argc; ++i)
+        originalArgs.append(QString::fromLocal8Bit(argv[i]));
     QQuickWindow::setDefaultAlphaBuffer(true);
     QGuiApplication app(argc, argv);
     QGuiApplication::setApplicationName(QStringLiteral("hx-erabu"));
@@ -202,6 +252,14 @@ int main(int argc, char *argv[])
     p.process(app);
     // every mode is an option; without one hx-erabu is a file manager window
     const bool browsing = !p.isSet(portal) && !p.isSet(shot) && !p.isSet(selfTest);
+    if (p.isSet(portal) && QDBusConnection::sessionBus().interface()
+        && QDBusConnection::sessionBus().interface()->isServiceRegistered(p.value(busName))) {
+        // another instance serves: exit cleanly before this start is counted against a fresh build
+        qWarning("hx-erabu: %s is already owned", qPrintable(p.value(busName)));
+        return 0;
+    }
+    if (browsing || p.isSet(portal))
+        guardSwap(originalArgs);
 
     const bool shooting = p.isSet(shot);
     if (shooting) {
@@ -272,6 +330,7 @@ int main(int argc, char *argv[])
     if (browsing) {
         if (!window)
             return 1;
+        confirmSwapped();
         QGuiApplication::setQuitOnLastWindowClosed(true);
         const QString dataHome = erabu::integration::defaultDataHome();
         if (!erabu::integration::installed(dataHome) && !erabu::integration::declined(dataHome)) {
@@ -303,6 +362,8 @@ int main(int argc, char *argv[])
         qWarning("hx-erabu: %s is already owned", qPrintable(p.value(busName)));
         return 0;
     }
+    if (window) // a UI that failed to load is not a working build: two such starts roll back
+        confirmSwapped();
     if (const int ms = erabu::startWatchdog(&app))
         qInfo("hx-erabu: systemd watchdog ping every %d ms", ms);
     return quit(app.exec());

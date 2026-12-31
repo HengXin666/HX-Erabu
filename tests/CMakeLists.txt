@@ -1,6 +1,6 @@
 # Qt Test suite for erabucore; each tst_*.cpp is one executable and one ctest entry
 set(ERABU_TESTS tst_request tst_desktopfiles tst_icontheme tst_foldermodel tst_menu tst_filejob tst_mimeapps tst_integration
-    tst_archiveindex tst_batchrename tst_customcommands)
+    tst_archiveindex tst_batchrename tst_customcommands tst_statefiles)
 foreach(name IN LISTS ERABU_TESTS)
     add_executable(${name} ${name}.cpp)
     target_link_libraries(${name} PRIVATE erabucore Qt6::Test)
@@ -64,3 +64,11 @@ add_dependencies(tst_archive_hostile erabu-extract)
 add_test(NAME tst_archive_hostile COMMAND tst_archive_hostile)
 set_tests_properties(tst_archive_hostile PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;HX_ERABU_VAULT_FILE=1" TIMEOUT 300)
 add_subdirectory(fuzz)
+
+# packaging/setup.sh update / rollback through HX-UI-Qt's hx-appimage-install.sh, against fake releases and AppImages
+add_executable(fake_appimage setup/fake_appimage.cpp)
+target_compile_definitions(fake_appimage PRIVATE FAKE_INSTALLER="${HXUI_APPIMAGE_INSTALL_SCRIPT}")
+add_test(NAME setup_update
+         COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/setup/test_setup_update.sh ${PROJECT_SOURCE_DIR}/packaging/setup.sh
+                 $<TARGET_FILE:fake_appimage>)
+set_tests_properties(setup_update PROPERTIES TIMEOUT 120)
