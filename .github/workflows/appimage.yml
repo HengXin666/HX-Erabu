@@ -44,7 +44,7 @@ jobs:
             desktop-file-utils dbus libglib2.0-bin \
             libgl-dev libegl-dev libxkbcommon-dev libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
             libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 \
-            libwayland-client0 libwayland-cursor0 libwayland-egl1
+            libwayland-client0 libwayland-cursor0 libwayland-egl1 libarchive-dev xz-utils zip
 
       - uses: jurplel/install-qt-action@v4
         with:
@@ -73,6 +73,17 @@ jobs:
           desktop-file-validate packaging/hx-erabu.desktop
           "${app}" --self-test
           scripts/dbus-e2e.sh "${app}"
+          # hx-erabu extract with the bundled 7zz: an encrypted zip disguised as a video, a header-encrypted 7z
+          smoke="$(mktemp -d)"
+          echo "hello archive" > "${smoke}/a.txt"
+          (cd "${smoke}" && zip -q -P smoke-pw t.zip a.txt && mv t.zip t.mp4)
+          echo smoke-pw > "${smoke}/pw"
+          "${app}" extract "${smoke}/t.mp4" -o "${smoke}/out" --password-file "${smoke}/pw"
+          grep -q "hello archive" "${smoke}/out/a.txt"
+          ex="build/appimage/AppDir/usr/bin/7zz"
+          (cd "${smoke}" && printf 'smoke-pw\nsmoke-pw\n' | "${GITHUB_WORKSPACE}/${ex}" a -bso0 -mhe=on -p h.7z a.txt)
+          "${app}" extract "${smoke}/h.7z" -o "${smoke}/out7" --password-file "${smoke}/pw"
+          grep -q "hello archive" "${smoke}/out7/a.txt"
 
       - uses: actions/upload-artifact@v4
         with:

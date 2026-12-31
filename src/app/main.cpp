@@ -3,6 +3,7 @@
 //                                  closing the window quits (what the .desktop entry and a double-clicked AppImage run)
 //   hx-erabu --portal              resident org.freedesktop.impl.portal.FileChooser backend (systemd starts it)
 //   hx-erabu pick ... / hx-pick    kdialog-style command line, answered by the running service
+//   hx-erabu extract ARCHIVE [-o DIR] [--password-file F] [--encoding E] [-r]   unpack any archive (ExtractCli.cpp)
 //   hx-erabu bench --soak N        open/close latency and memory of the running service (--idle S, --via-portal)
 //   hx-erabu --shot DIR            render the picker for a set of requests to PNGs and quit (--theme, --folder)
 //   hx-erabu --self-test           load the UI without a window and quit (CI smoke test)
@@ -11,6 +12,8 @@
 #include "Bench.h"
 #include "DBusPlain.h"
 #include "DesktopFiles.h"
+#include "ExtractCli.h"
+#include "SecretService.h"
 #include "ImageProviders.h"
 #include "PickCli.h"
 #include "Picker.h"
@@ -66,6 +69,12 @@ int main(int argc, char *argv[])
             args.removeFirst();
         return first == QLatin1String("bench") ? erabu::runBench(args) : erabu::runPickCli(args);
     }
+    if (first == QLatin1String("extract")) {
+        QCoreApplication app(argc, argv);
+        QCoreApplication::setApplicationName(QStringLiteral("hx-erabu"));
+        erabu::installSecretServiceVault();
+        return erabu::runExtractCli(app.arguments().mid(2));
+    }
 
     QQuickWindow::setDefaultAlphaBuffer(true);
     QGuiApplication app(argc, argv);
@@ -112,6 +121,7 @@ int main(int argc, char *argv[])
         erabu::FolderModel::setDecodableMimes(mimes);
     }
     erabu::registerDBusTypes();
+    erabu::installSecretServiceVault();
 
     erabu::Picker picker(erabu::ViewStore::defaultFile());
     erabu::Picker::setInstance(&picker);
