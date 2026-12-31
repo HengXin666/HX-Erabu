@@ -59,6 +59,14 @@ void addArchiveActions(erabu::FileActions &actions, ArchiveService &archives)
 }
 ```
 
+- `label(context)` gives a text for this click (`解压到 “<包名>/”`); unset, `text` is used.
+- `where` (`MenuWhere::OnDisk` by default, `InArchive`, `Anywhere`): inside an archive (`MenuContext::inArchive`,
+  set through `FileActions::setArchiveView`) the items are not files, so only rows that say `InArchive` show there
+  (open, select, sort, hidden files and the archive's own rows).
+- The archive rows live in `src/app/ArchiveMenu.cpp` (`addArchiveActions`, called from `main.cpp`): on disk
+  打开为文件夹 / 解压到这里 / 解压到 “<包名>/” / 解压到… by MIME type, name, or a cached quick detect for disguised
+  archives (`DetectCache`: a file not read yet gets ~25 ms, else the next menu has the rows); inside an archive 预览,
+  解压选中的到包旁边 / 解压选中的到…, and on empty space 整个包解压…
 - `visible(context)` runs every time the menu opens on the GUI thread: keep it cheap (no full reads; a header
   sniff of a few bytes for one or two items is fine).
 - `run` runs on the GUI thread: start your own job there. File jobs of the core (`FileJob`) can be reused;

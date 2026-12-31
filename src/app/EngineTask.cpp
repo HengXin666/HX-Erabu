@@ -11,7 +11,7 @@ namespace {
 class EngineTask : public ExtractTask
 {
 public:
-    EngineTask(QString archive, QString destination) : m_archive(std::move(archive)), m_destination(std::move(destination)) {}
+    explicit EngineTask(ExtractRequest request) : m_request(std::move(request)) {}
 
     void start() override
     {
@@ -21,7 +21,7 @@ public:
             watch->deleteLater();
             run(watch->result());
         });
-        watch->setFuture(QtConcurrent::run([path = m_archive] {
+        watch->setFuture(QtConcurrent::run([path = m_request.archive] {
             archive::Detection d = archive::detect(path);
             return d.isArchive() ? d : archive::detect(path, archive::DetectDepth::Deep);
         }));
@@ -55,7 +55,11 @@ private:
             return;
         }
         archive::ExtractOptions opt;
-        opt.destination = m_destination;
+        opt.destination = m_request.destination;
+        opt.selection = m_request.selection;
+        opt.open.encoding = m_request.encoding;
+        if (!m_request.password.isEmpty())
+            opt.open.password = m_request.password;
         opt.conflicts = archive::ConflictPolicy::Ask;
         const bool vault = archive::PasswordVault::instance().enabled();
         opt.open.sniff = vault;
@@ -70,8 +74,7 @@ private:
             m_job->pause();
     }
 
-    QString m_archive;
-    QString m_destination;
+    ExtractRequest m_request;
     QPointer<archive::ExtractJob> m_job;
     bool m_paused = false;
     bool m_cancelled = false;
@@ -79,9 +82,9 @@ private:
 
 } // namespace
 
-std::unique_ptr<ExtractTask> makeEngineTask(const QString &archive, const QString &destination)
+std::unique_ptr<ExtractTask> makeEngineTask(const ExtractRequest &request)
 {
-    return std::make_unique<EngineTask>(archive, destination);
+    return std::make_unique<EngineTask>(request);
 }
 
 } // namespace erabu

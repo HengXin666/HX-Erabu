@@ -32,10 +32,10 @@ Item {
         let id = "";
         if (ctrl && !shift && !alt && e.key === Qt.Key_C) id = "copy";
         else if (ctrl && !shift && !alt && e.key === Qt.Key_X) id = "cut";
-        else if (ctrl && !shift && !alt && e.key === Qt.Key_V) { FileActions.paste(Picker.folder); return true; }
+        else if (ctrl && !shift && !alt && e.key === Qt.Key_V) { if (Picker.archive.active) return false; FileActions.paste(Picker.folder); return true; }
         else if (ctrl && alt && e.key === Qt.Key_C) id = "copyPath";
         else if (e.key === Qt.Key_Delete) id = shift ? "delete" : "trash";
-        else if (ctrl && shift && e.key === Qt.Key_N) { FileActions.create(Picker.folder, true); return true; }
+        else if (ctrl && shift && e.key === Qt.Key_N) { if (Picker.archive.active) return false; FileActions.create(Picker.folder, true); return true; }
         else if (ctrl && shift && e.key === Qt.Key_A) id = "invertSelection";
         else if (alt && (e.key === Qt.Key_Return || e.key === Qt.Key_Enter)) id = "properties";
         else if (shift && e.key === Qt.Key_F4) id = "terminal";

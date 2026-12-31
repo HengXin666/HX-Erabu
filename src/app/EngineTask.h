@@ -6,6 +6,6 @@
 
 namespace erabu {
 
-std::unique_ptr<ExtractTask> makeEngineTask(const QString &archive, const QString &destination);
+std::unique_ptr<ExtractTask> makeEngineTask(const ExtractRequest &request);
 
 } // namespace erabu

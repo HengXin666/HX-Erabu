@@ -9,8 +9,8 @@
 // out (open, preview, extract), `prompt` asks; a typed password that works is remembered while the vault is on.
 // An archive whose names are encrypted too has to ask before it can list (after the engine's own sniffing).
 //
-// Context menu entry point (feat/context-menu): menuItems(paths) gives Menu model entries for archives on disk
-// and for files inside one; trigger(id, paths) runs them.
+// The context menu rows are registered into FileActions' table by ArchiveMenu.cpp; they call the actions below.
+// Files taken out for preview / open go to archivecache::root() (ArchiveCache.h), pruned by size after each one.
 #pragma once
 
 #include "ArchiveIndex.h"
@@ -45,7 +45,9 @@ class ArchiveBrowser : public QObject
     Q_PROPERTY(QString description READ description NOTIFY stateChanged)
     Q_PROPERTY(bool encodingApplies READ encodingApplies NOTIFY stateChanged)
     Q_PROPERTY(QString encoding READ encoding WRITE setEncoding NOTIFY stateChanged)
-    Q_PROPERTY(QVariantList encodings READ encodings CONSTANT)
+    Q_PROPERTY(QVariantList encodings READ encodings NOTIFY stateChanged)
+    Q_PROPERTY(QString detectedEncoding READ detectedEncoding NOTIFY stateChanged)
+    Q_PROPERTY(bool garbled READ garbled NOTIFY stateChanged)
     Q_PROPERTY(QVariantMap prompt READ prompt NOTIFY promptChanged)
 
 public:
@@ -85,6 +87,9 @@ public:
     QString encoding() const { return QString::fromLatin1(m_encoding); }
     void setEncoding(const QString &encoding);
     QVariantList encodings() const;
+    // what "自动识别" picked (Result::encoding of the listing; empty when the format stores Unicode names)
+    QString detectedEncoding() const { return QString::fromLatin1(m_detectedEncoding); }
+    bool garbled() const { return m_index.anyGarbled(); }
     QVariantMap prompt() const { return m_prompt; }
 
     // Space: the entry's bytes in the cache, then previewReady(path, local file); text and images only need the start
@@ -92,9 +97,16 @@ public:
     Q_INVOKABLE void answerPassword(const QString &password); // empty = give up
     // the start of a text file for the preview, decoded as UTF-8 (else the locale's codec), at most maxBytes
     Q_INVOKABLE static QString readText(const QString &file, int maxBytes = 256 * 1024);
-    // the archive menu: entries for Menu's model, then trigger(id, paths)
-    Q_INVOKABLE QVariantList menuItems(const QStringList &paths) const;
-    Q_INVOKABLE void trigger(const QString &id, const QStringList &paths);
+    // the archive menu's actions (ArchiveMenu.cpp)
+    bool contains(const QString &path) const; // path is the open archive or inside it
+    bool isForced(const QString &file) const;
+    void openAsFolder(const QString &file);   // 打开为文件夹, whatever the file's name says
+    // the whole archive next to it ("here") or into "<name>/" ("subdir"); the open one keeps its password and encoding
+    void extractWhole(const QStringList &archives, const QString &target);
+    // the selected entries (paths inside the open archive; folders bring their contents) into destination
+    void extractSelected(const QStringList &paths, const QString &destination);
+    // 解压到…: the window asks for a folder (chooseDestination), then extractInto()
+    void askDestination(const QString &archive, const QStringList &paths = {});
 
 signals:
     void activeChanged();
@@ -102,10 +114,11 @@ signals:
     void promptChanged();
     void previewReady(const QString &path, const QString &localFile);
     void notice(const QString &text); // something went wrong taking a file out (unlocking is only `status`)
-    void chooseDestination(const QString &archive); // 解压到...: the window asks for a folder, then extractInto()
+    void chooseDestination(const QString &archive, int selected); // 解压到...: ask for a folder, then extractInto()
     void navigateRequested(const QString &path);    // 打开为文件夹 from the menu
 
 public:
+    // the folder chosen after chooseDestination: the whole archive, or the entries askDestination was given
     Q_INVOKABLE void extractInto(const QString &archive, const QString &folder);
 
 private:
@@ -131,6 +144,8 @@ private:
     QString m_inner;      // the folder shown inside it
     ArchiveIndex m_index;
     QByteArray m_encoding;
+    QByteArray m_detectedEncoding;
+    QStringList m_destinationFor; // the entries 解压到… was asked for (empty: the whole archive)
     QString m_password;   // the one that works, once known (sniffed or typed)
     QString m_comment;
     bool m_headersEncrypted = false;

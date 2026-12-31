@@ -37,9 +37,13 @@ public:
     QList<archive::Entry> children(const QString &dir) const;
     bool isDir(const QString &inner) const;
     const archive::Entry *file(const QString &inner) const;
+    // the Entry::index values that extract these paths: a file's own, a folder's (when listed) and everything
+    // under it (made-up folders have no index of their own); sorted, no duplicates
+    QList<int> selection(const QStringList &inner) const;
     qsizetype size() const { return m_entries.size(); }
     bool anyEncrypted() const { return m_encrypted; }
     bool anyRaw() const { return m_raw; } // some names are bytes: the encoding menu applies
+    bool anyGarbled() const { return m_garbled; } // a name has U+FFFD: the encoding is probably wrong
 
 private:
     void insert(archive::Entry e);
@@ -50,6 +54,7 @@ private:
     QHash<QString, QList<qsizetype>> m_children; // folder -> positions of its direct children
     bool m_encrypted = false;
     bool m_raw = false;
+    bool m_garbled = false;
 };
 
 } // namespace erabu

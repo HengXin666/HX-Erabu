@@ -75,6 +75,13 @@ public:
     // how programs start (default QProcess::startDetached; tests record instead)
     void setLauncher(Launcher l) { m_launch = std::move(l); }
     void setMimeApps(std::unique_ptr<MimeApps> apps) { m_apps = std::move(apps); }
+    // which folders are inside an archive (MenuContext::inArchive) and which paths there are folders; the archive
+    // feature sets them
+    void setArchiveView(std::function<bool(const QString &folder)> inArchive, std::function<bool(const QString &path)> isDir)
+    {
+        m_inArchive = std::move(inArchive);
+        m_archiveDir = std::move(isDir);
+    }
 
     bool canUndo() const { return !m_undo.isEmpty(); }
     QString undoText() const;
@@ -138,6 +145,8 @@ private:
     MimeApps &apps() const;
 
     MenuRegistry m_registry;
+    std::function<bool(const QString &)> m_inArchive;
+    std::function<bool(const QString &)> m_archiveDir;
     MenuContext m_last;
     Launcher m_launch;
     mutable std::unique_ptr<MimeApps> m_apps;

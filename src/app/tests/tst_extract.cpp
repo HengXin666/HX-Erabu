@@ -36,8 +36,10 @@ struct Rig
     QList<FakeTask *> jobs;
     QList<Calls> calls{Calls{}, Calls{}, Calls{}, Calls{}};
     QList<QPair<QString, QString>> started;
-    ArchiveTasks tasks{[this](const QString &a, const QString &d) {
-                           started.append({a, d});
+    QList<ExtractRequest> requests;
+    ArchiveTasks tasks{[this](const ExtractRequest &r) {
+                           started.append({r.archive, r.destination});
+                           requests.append(r);
                            auto j = std::make_unique<FakeTask>(&calls[jobs.size()]);
                            jobs.append(j.get());
                            return j;
@@ -82,7 +84,8 @@ private slots:
         QTest::newRow("tar.gz") << "src.tar.gz" << "src";
         QTest::newRow("tar.zst") << "src.tar.zst" << "src";
         QTest::newRow("z01") << "big.z01" << "big";
-        QTest::newRow("disguised") << "movie.mp4" << "movie.mp4";
+        QTest::newRow("disguised") << "movie.mp4" << "movie";
+        QTest::newRow("no extension") << "noext" << "noext.d";
         QTest::newRow("dots kept") << "v1.2.zip" << "v1.2";
         QTest::newRow("only ext") << ".zip" << ".zip.d";
     }
@@ -235,6 +238,40 @@ private slots:
         rig.tasks.answerPassword(QStringLiteral("pw"));
         QCOMPARE(rig.tasks.prompt().value(QStringLiteral("row")).toInt(), 1);
         QCOMPARE(rig.tasks.prompt().value(QStringLiteral("kind")).toString(), QStringLiteral("conflict"));
+    }
+
+    void playOnAskingRowBringsItsQuestionForward()
+    {
+        Rig rig;
+        rig.tasks.extract(QStringLiteral("/d/a.7z"), QStringLiteral("/d/a"));
+        rig.tasks.extract(QStringLiteral("/d/b.7z"), QStringLiteral("/d/b"));
+        emit rig.jobs[0]->passwordRequested({});
+        emit rig.jobs[1]->conflict(QStringLiteral("/d/b/x"), QString());
+        // TaskPanel shows an asking row as paused, with ▶: pressing it must do something
+        QCOMPARE(rig.state(1), QStringLiteral("paused"));
+        QSignalSpy prompt(&rig.tasks, &ArchiveTasks::promptChanged);
+        rig.tasks.resume(1);
+        QCOMPARE(prompt.count(), 1);
+        QCOMPARE(rig.tasks.prompt().value(QStringLiteral("row")).toInt(), 1);
+        QCOMPARE(rig.tasks.prompt().value(QStringLiteral("kind")).toString(), QStringLiteral("conflict"));
+        QCOMPARE(rig.calls[1].resume, 0); // the job was never paused
+        rig.tasks.answerConflict(QStringLiteral("overwrite"), false);
+        QCOMPARE(rig.calls[1].conflicts, QList<ConflictAnswer>{ConflictAnswer::Overwrite});
+        QCOMPARE(rig.state(1), QStringLiteral("running"));
+        QCOMPARE(rig.tasks.prompt().value(QStringLiteral("row")).toInt(), 0); // the other question is still there
+        rig.tasks.resume(0); // already in front: nothing changes
+        QCOMPARE(rig.tasks.prompt().value(QStringLiteral("kind")).toString(), QStringLiteral("password"));
+    }
+
+    void someEntriesWithAKnownPassword()
+    {
+        Rig rig;
+        rig.tasks.extract(ExtractRequest{QStringLiteral("/d/a.7z"), QStringLiteral("/d"), {3, 7}, QStringLiteral("pw"), "CP932"});
+        QCOMPARE(rig.requests.size(), 1);
+        QCOMPARE(rig.requests[0].selection, (QList<int>{3, 7}));
+        QCOMPARE(rig.requests[0].password, QStringLiteral("pw"));
+        QCOMPARE(rig.requests[0].encoding, QByteArray("CP932"));
+        QCOMPARE(rig.role(0, ArchiveTasks::TitleRole).toString(), QStringLiteral("解压 a.7z 中选中的 2 项"));
     }
 
     void cancellingDropsItsQuestion()

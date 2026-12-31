@@ -16,6 +16,8 @@
 // Under systemd WatchdogSec= the service pings the watchdog from its event loop (Watchdog.h)
 #include "Bench.h"
 #include "DBusPlain.h"
+#include "ArchiveCache.h"
+#include "ArchiveMenu.h"
 #include "ArchiveTasks.h"
 #include "DesktopFiles.h"
 #include "EngineTask.h"
@@ -191,6 +193,16 @@ int main(int argc, char *argv[])
     erabu::ArchiveTasks tasks(erabu::makeEngineTask);
     erabu::ArchiveTasks::setInstance(&tasks);
     picker.archive()->setTasks(&tasks);
+    // the archive rows of the context menu; disguised archives are recognised by a cached quick detect
+    erabu::DetectCache detectCache;
+    erabu::addArchiveActions(actions.registry(), *picker.archive(), detectCache);
+    actions.setArchiveView([&picker](const QString &folder) { return picker.archive()->contains(folder); },
+                           [&picker](const QString &path) { return picker.archive()->isFolder(path); });
+    // files taken out of archives for preview / open: on quit only what was used in the last minutes stays
+    const auto quit = [](int code) {
+        erabu::archivecache::prune(erabu::archivecache::root(), 0, erabu::archivecache::kKeepOnQuitMs);
+        return code;
+    };
     erabu::Vault vault;
     erabu::Vault::setInstance(&vault);
     QQmlApplicationEngine engine;
@@ -230,7 +242,7 @@ int main(int argc, char *argv[])
         // the desktop entry passes %U: a local path or a file:// URL
         const QString arg = p.positionalArguments().value(0);
         picker.browse(arg.startsWith(QLatin1String("file:")) ? QUrl(arg).toLocalFile() : arg);
-        return app.exec();
+        return quit(app.exec());
     }
 
     // a UI that failed to load still serves: every call is forwarded to KDE (PortalService checks available())
@@ -251,5 +263,5 @@ int main(int argc, char *argv[])
     }
     if (const int ms = erabu::startWatchdog(&app))
         qInfo("hx-erabu: systemd watchdog ping every %d ms", ms);
-    return app.exec();
+    return quit(app.exec());
 }

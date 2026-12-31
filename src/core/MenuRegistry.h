@@ -18,6 +18,14 @@ using MenuTargets = quint8;
 inline constexpr MenuTargets kAnyItem = quint8(MenuTarget::File) | quint8(MenuTarget::Folder) | quint8(MenuTarget::Multi);
 inline constexpr MenuTargets kAnyTarget = kAnyItem | quint8(MenuTarget::Empty);
 
+// where the folder shown lives: on disk, or inside an archive (its items are not files: open, copy, trash and the
+// like do not apply there)
+namespace MenuWhere {
+inline constexpr quint8 OnDisk = 1;
+inline constexpr quint8 InArchive = 2;
+inline constexpr quint8 Anywhere = OnDisk | InArchive;
+} // namespace MenuWhere
+
 struct MenuItemInfo
 {
     QString path;
@@ -37,6 +45,7 @@ struct MenuContext
     bool ascending = true;
     bool hasTabs = false;        // the window has tabs ("open in new tab")
     int rowCount = 0;            // rows shown (select all / invert)
+    bool inArchive = false;      // the folder is inside an archive (MenuWhere::InArchive)
 
     // the target for a selection: nothing → Empty, one folder → Folder, one file → File, more → Multi
     static MenuTarget targetFor(const QList<MenuItemInfo> &items);
@@ -82,6 +91,9 @@ struct MenuAction
     std::function<QList<MenuEntry>(const MenuContext &)> children; // set: a submenu (ids relative to this action)
     // runs the action; child is the submenu child's id ("" for a plain item)
     std::function<void(const MenuContext &, const QString &child)> run;
+    // set: the text for this context (e.g. 解压到 “<包名>/”); unset: text
+    std::function<QString(const MenuContext &)> label;
+    quint8 where = MenuWhere::OnDisk; // MenuWhere flags: an action for real files only shows on disk
 };
 
 class MenuRegistry

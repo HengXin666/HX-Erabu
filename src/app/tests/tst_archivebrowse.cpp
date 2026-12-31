@@ -1,11 +1,14 @@
 // Browsing into an archive on the real engine: a zip opens as a folder, its folders walk in and out, a file opens
 // from the cache, Space previews it, the name encoding switches, the archive menu extracts, and picking (the
 // portal) still returns the archive instead of walking in
+#include "ArchiveMenu.h"
 #include "ArchiveTasks.h"
 #include "EngineTask.h"
 #include "Picker.h"
 
 #include <QDataStream>
+#include <QFileInfo>
+#include <QMimeDatabase>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -135,6 +138,7 @@ private slots:
         QCOMPARE(picker.accept({m_zip + QStringLiteral("/readme.txt")}), QStringLiteral("opened"));
         QTRY_COMPARE(opened.size(), 1);
         QVERIFY(opened.first().toLocalFile().endsWith(QLatin1String("/readme.txt")));
+        QVERIFY(opened.first().toLocalFile().startsWith(m_dir.filePath(QStringLiteral("cache/hx-erabu/archive/"))));
         QCOMPARE(readAll(opened.first().toLocalFile()), QByteArray("hello archive\n"));
 
         QSignalSpy ready(picker.archive(), &ArchiveBrowser::previewReady);
@@ -152,6 +156,7 @@ private slots:
         picker.navigate(m_sjis);
         QTRY_COMPARE(picker.files()->rowCount(), 1);
         QTRY_VERIFY(picker.archive()->encodingApplies());
+        QTRY_VERIFY(!picker.archive()->detectedEncoding().isEmpty()); // Result::encoding: what 自动识别 chose
         picker.archive()->setEncoding(QStringLiteral("CP932"));
         QTRY_COMPARE(names(picker.files()), QStringList{QStringLiteral("ゲーム")});
         picker.reject();
@@ -162,25 +167,82 @@ private slots:
         Picker picker(m_dir.filePath(QStringLiteral("views.json")));
         ArchiveTasks tasks(makeEngineTask);
         picker.archive()->setTasks(&tasks);
+        MenuRegistry menu;
+        DetectCache detect(2000); // the test waits for the read; the app gives it a few ms
+        addArchiveActions(menu, *picker.archive(), detect);
         picker.browse(m_dir.path());
 
-        QStringList ids;
-        for (const QVariant &v : picker.archive()->menuItems({m_zip}))
-            ids.append(v.toMap().value(QStringLiteral("id")).toString());
-        QCOMPARE(ids, (QStringList{QStringLiteral("archive-open"), QStringLiteral("extract-here"), QStringLiteral("extract-subdir"),
-                                   QStringLiteral("extract-to")}));
-        QVERIFY(picker.archive()->menuItems({m_dir.filePath(QStringLiteral("views.json"))}).isEmpty());
+        const auto context = [&](const QStringList &paths, const QString &folder) {
+            static const QMimeDatabase db;
+            MenuContext c;
+            c.folder = folder;
+            c.inArchive = picker.archive()->contains(folder);
+            for (const QString &p : paths) {
+                // as FileActions::contextFor: inside the archive the browser knows the folders
+                const QFileInfo fi(p);
+                const bool dir = c.inArchive ? picker.archive()->isFolder(p) : fi.isDir();
+                c.items.append({p, dir ? QStringLiteral("inode/directory") : db.mimeTypeForFile(fi).name(), dir});
+            }
+            c.target = MenuContext::targetFor(c.items);
+            return c;
+        };
+        const auto ids = [&](const MenuContext &c) {
+            QStringList out;
+            for (const MenuEntry &e : menu.build(c))
+                if (!e.separator)
+                    out.append(e.id);
+            return out;
+        };
+        const QStringList onDisk{QStringLiteral("archive.open"), QStringLiteral("archive.extractHere"), QStringLiteral("archive.extractSubdir"),
+                                 QStringLiteral("archive.extractTo")};
+        QCOMPARE(ids(context({m_zip}, m_dir.path())), onDisk);
+        QCOMPARE(menu.build(context({m_zip}, m_dir.path())).at(2).text, QStringLiteral("解压到 “game/”"));
+        QVERIFY(ids(context({m_dir.filePath(QStringLiteral("views.json"))}, m_dir.path())).isEmpty());
+        QVERIFY(ids(context({}, m_dir.path())).isEmpty());
+
+        // a disguised one: the name and the MIME type say video, the engine's quick detect finds the zip
+        const QString clip = m_dir.filePath(QStringLiteral("clip.mp4"));
+        QVERIFY(QFile::copy(m_zip, clip));
+        QCOMPARE(ids(context({clip}, m_dir.path())), onDisk);
+        QCOMPARE(menu.build(context({clip}, m_dir.path())).at(2).text, QStringLiteral("解压到 “clip/”"));
+        const int reads = detect.reads();
+        ids(context({clip}, m_dir.path())); // remembered: no second read
+        QCOMPARE(detect.reads(), reads);
 
         QSignalSpy done(&tasks, &ArchiveTasks::allFinished);
-        picker.archive()->trigger(QStringLiteral("extract-subdir"), {m_zip});
+        QVERIFY(menu.trigger(QStringLiteral("archive.extractSubdir"), context({m_zip}, m_dir.path())));
         QVERIFY(done.wait(20000));
         QCOMPARE(tasks.failed(), 0);
         QCOMPARE(readAll(m_dir.filePath(QStringLiteral("game/readme.txt"))), QByteArray("hello archive\n"));
         QCOMPARE(readAll(m_dir.filePath(QStringLiteral("game/CG/a.txt"))), QByteArray("cg text"));
 
-        QSignalSpy nav(picker.archive(), &ArchiveBrowser::navigateRequested);
-        picker.archive()->trigger(QStringLiteral("archive-open"), {m_zip});
-        QCOMPARE(picker.folder(), m_zip);
+        QVERIFY(menu.trigger(QStringLiteral("archive.open"), context({clip}, m_dir.path())));
+        QCOMPARE(picker.folder(), clip);
+        QTRY_COMPARE(picker.files()->rowCount(), 3);
+
+        // inside: only the selected entries come out (a folder with its contents); the file manager's own rows stay out
+        QCOMPARE(ids(context({clip + QStringLiteral("/CG")}, clip)),
+                 (QStringList{QStringLiteral("archive.extractSelectedHere"), QStringLiteral("archive.extractSelectedTo")}));
+        QCOMPARE(ids(context({}, clip)), (QStringList{QStringLiteral("archive.extractAllHere"), QStringLiteral("archive.extractAllSubdir")}));
+        QVERIFY(ids(context({clip + QStringLiteral("/readme.txt")}, clip)).contains(QStringLiteral("archive.preview")));
+        const QString only = m_dir.filePath(QStringLiteral("only"));
+        picker.archive()->extractSelected({clip + QStringLiteral("/CG")}, only);
+        QVERIFY(done.wait(20000));
+        QCOMPARE(tasks.failed(), 0);
+        QCOMPARE(readAll(only + QStringLiteral("/CG/a.txt")), QByteArray("cg text"));
+        QVERIFY(!QFileInfo::exists(only + QStringLiteral("/readme.txt")));
+
+        // 解压到… for the selection: the window asks, then the chosen folder gets just those entries
+        QSignalSpy ask(picker.archive(), &ArchiveBrowser::chooseDestination);
+        QVERIFY(menu.trigger(QStringLiteral("archive.extractSelectedTo"), context({clip + QStringLiteral("/readme.txt")}, clip)));
+        QCOMPARE(ask.count(), 1);
+        QCOMPARE(ask.at(0).at(0).toString(), clip);
+        QCOMPARE(ask.at(0).at(1).toInt(), 1);
+        const QString chosen = m_dir.filePath(QStringLiteral("chosen"));
+        picker.archive()->extractInto(clip, chosen);
+        QVERIFY(done.wait(20000));
+        QCOMPARE(readAll(chosen + QStringLiteral("/readme.txt")), QByteArray("hello archive\n"));
+        QVERIFY(!QFileInfo::exists(chosen + QStringLiteral("/CG")));
         picker.reject();
     }
 

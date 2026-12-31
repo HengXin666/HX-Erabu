@@ -112,7 +112,7 @@ AppWindow {
             peek.show(path, localFile, e ? e.mime : "", e ? e.sizeText : "");
         }
         function onNotice(text) { win.toast(text, "error"); }
-        function onChooseDestination(archive) { destDialog.archive = archive; destDialog.open(); }
+        function onChooseDestination(archive, selected) { destDialog.archive = archive; destDialog.selected = selected; destDialog.open(); }
         function onPromptChanged() { askDialog.sync(); }
     }
     Connections { target: ArchiveTasks; function onPromptChanged() { askDialog.sync(); } }
@@ -290,12 +290,12 @@ AppWindow {
             dragData: rows => ({ "text/uri-list": rows.map(i => Picker.files.get(i).url.toString()).join("\r\n") })
             onSortRequested: (key, asc) => Picker.sortBy(key, asc)
             onActivated: i => win.activate(i)
-            renamable: !Picker.folder.startsWith("recent:")
+            renamable: !Picker.folder.startsWith("recent:") && !Picker.archive.active
             folderRole: "isDir"
             typeAheadRole: "name"
             onContextRequested: (i, x, y) => fileUi.popup(i, x, y)
             onRenameCommitted: (i, text) => FileActions.rename(Picker.files.get(i).path, text)
-            acceptDrops: !Picker.folder.startsWith("recent:")
+            acceptDrops: !Picker.folder.startsWith("recent:") && !Picker.archive.active
             onDropOnIndex: (i, urls, action) => win.dropFiles(i, urls, action)
             onCurrentIndexChanged: if (!keep.moving && Picker.mode === "save" && currentIndex >= 0 && !Picker.files.get(currentIndex).isDir) Picker.currentName = Picker.files.get(currentIndex).name
         }
@@ -314,12 +314,12 @@ AppWindow {
             spaceSelects: !Picker.browsing
             Keys.onSpacePressed: event => { if (Picker.browsing) win.peekCurrent(); else event.accepted = false; }
             onActivated: i => win.activate(i)
-            renamable: !Picker.folder.startsWith("recent:")
+            renamable: !Picker.folder.startsWith("recent:") && !Picker.archive.active
             folderRole: "isDir"
             typeAheadRole: "name"
             onContextRequested: (i, x, y) => fileUi.popup(i, x, y)
             onRenameCommitted: (i, text) => FileActions.rename(Picker.files.get(i).path, text)
-            acceptDrops: !Picker.folder.startsWith("recent:")
+            acceptDrops: !Picker.folder.startsWith("recent:") && !Picker.archive.active
             onDropOnIndex: (i, urls, action) => win.dropFiles(i, urls, action)
             onCurrentIndexChanged: if (!keep.moving && Picker.mode === "save" && currentIndex >= 0 && !Picker.files.get(currentIndex).isDir) Picker.currentName = Picker.files.get(currentIndex).name
         }
@@ -417,7 +417,8 @@ AppWindow {
     Dialog {
         id: destDialog
         property string archive: ""
-        title: qsTr("解压到…")
+        property int selected: 0 // entries picked inside the archive; 0 = all of it
+        title: selected > 0 ? qsTr("把选中的 %1 项解压到…").arg(selected) : qsTr("解压到…")
         text: archive.slice(archive.lastIndexOf("/") + 1)
         onAboutToShow: dest.text = Picker.archive.active ? Picker.archive.archive.slice(0, Picker.archive.archive.lastIndexOf("/")) : Picker.folder
         TextField {

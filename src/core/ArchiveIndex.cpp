@@ -1,5 +1,7 @@
 #include "ArchiveIndex.h"
 
+#include <algorithm>
+
 #include <QFileInfo>
 
 namespace erabu {
@@ -39,7 +41,7 @@ void ArchiveIndex::clear()
     m_entries.clear();
     m_byPath.clear();
     m_children.clear();
-    m_encrypted = m_raw = false;
+    m_encrypted = m_raw = m_garbled = false;
 }
 
 void ArchiveIndex::ensureDir(const QString &dir)
@@ -62,6 +64,7 @@ void ArchiveIndex::insert(archive::Entry e)
         return; // nothing to show; the extract refuses these anyway
     m_encrypted = m_encrypted || e.encrypted;
     m_raw = m_raw || !e.rawPath.isEmpty();
+    m_garbled = m_garbled || e.path.contains(QChar::ReplacementCharacter);
     ensureDir(parentOf(e.path));
     if (const auto it = m_byPath.constFind(e.path); it != m_byPath.cend()) {
         // a folder made up earlier, now listed for real (or a duplicate name: the later one wins)
@@ -117,6 +120,34 @@ const archive::Entry *ArchiveIndex::file(const QString &inner) const
 {
     const auto it = m_byPath.constFind(clean(inner));
     return it == m_byPath.cend() ? nullptr : &m_entries.at(*it);
+}
+
+QList<int> ArchiveIndex::selection(const QStringList &inner) const
+{
+    QList<int> out;
+    QList<QString> stack;
+    for (const QString &p : inner) {
+        const archive::Entry *e = file(p);
+        if (!e)
+            continue;
+        if (e->index >= 0)
+            out.append(e->index);
+        if (e->isDir)
+            stack.append(clean(p));
+    }
+    while (!stack.isEmpty()) {
+        const QString dir = stack.takeLast();
+        for (qsizetype r : m_children.value(dir)) {
+            const archive::Entry &c = m_entries.at(r);
+            if (c.index >= 0)
+                out.append(c.index);
+            if (c.isDir)
+                stack.append(clean(c.path));
+        }
+    }
+    std::sort(out.begin(), out.end());
+    out.erase(std::unique(out.begin(), out.end()), out.end());
+    return out;
 }
 
 } // namespace erabu

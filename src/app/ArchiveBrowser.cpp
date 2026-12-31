@@ -1,5 +1,6 @@
 #include "ArchiveBrowser.h"
 
+#include "ArchiveCache.h"
 #include "ArchiveTasks.h"
 #include "NaturalSort.h"
 
@@ -110,6 +111,7 @@ void ArchiveBrowser::openArchive(const QString &archive)
     m_inner.clear();
     m_index.clear();
     m_encoding.clear();
+    m_detectedEncoding.clear();
     m_password.clear();
     m_comment.clear();
     m_headersEncrypted = m_sniffing = m_sniffFailed = m_fetchAfterSniff = false;
@@ -179,6 +181,7 @@ void ArchiveBrowser::startListing()
             return;
         m_listing = false;
         m_comment = r.comment;
+        m_detectedEncoding = r.encoding;
         if (!r.password.isEmpty()) {
             m_headersEncrypted = true;
             unlocked(r.password, r.passwordSource, r.passwordSource == QStringLiteral("用户输入"));
@@ -289,7 +292,15 @@ void ArchiveBrowser::setEncoding(const QString &encoding)
 
 QVariantList ArchiveBrowser::encodings() const
 {
-    return {QVariantMap{{QStringLiteral("id"), QString()}, {QStringLiteral("text"), tr("自动识别")}},
+    QString autoText = tr("自动识别");
+    if (!m_detectedEncoding.isEmpty()) {
+        static const QHash<QByteArray, QString> names{{a::encodings::Utf8, QStringLiteral("UTF-8")},
+                                                      {a::encodings::ShiftJis, QStringLiteral("Shift-JIS")},
+                                                      {a::encodings::Gbk, QStringLiteral("GBK")},
+                                                      {a::encodings::Big5, QStringLiteral("Big5")}};
+        autoText += QStringLiteral(" (") + names.value(m_detectedEncoding, QString::fromLatin1(m_detectedEncoding)) + u')';
+    }
+    return {QVariantMap{{QStringLiteral("id"), QString()}, {QStringLiteral("text"), autoText}},
             QVariantMap{{QStringLiteral("id"), QString::fromLatin1(a::encodings::Utf8)}, {QStringLiteral("text"), QStringLiteral("UTF-8")}},
             QVariantMap{{QStringLiteral("id"), QString::fromLatin1(a::encodings::ShiftJis)}, {QStringLiteral("text"), tr("日文 Shift-JIS (CP932)")}},
             QVariantMap{{QStringLiteral("id"), QString::fromLatin1(a::encodings::Gbk)}, {QStringLiteral("text"), tr("简体中文 GBK (GB18030)")}},
@@ -370,7 +381,7 @@ QString ArchiveBrowser::cacheDir() const
     const QFileInfo fi(m_archive);
     const QByteArray key = QCryptographicHash::hash((m_archive + QString::number(fi.size()) + fi.lastModified().toString(Qt::ISODate)).toUtf8(),
                                                     QCryptographicHash::Sha1).toHex().left(16);
-    return QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/archive/") + QString::fromLatin1(key);
+    return archivecache::root() + u'/' + QString::fromLatin1(key);
 }
 
 void ArchiveBrowser::runFetch(const QStringList &inner, Purpose purpose)
@@ -469,69 +480,86 @@ void ArchiveBrowser::runFetch(const QStringList &inner, Purpose purpose)
             }
             out.files.append(target);
         }
+        // least recently used archives go once the cache is over its cap (this one stays)
+        archivecache::touch(dir);
+        archivecache::prune(archivecache::root(), archivecache::kDefaultCap, 0, {dir});
         return out;
     }));
 }
 
-QVariantList ArchiveBrowser::menuItems(const QStringList &paths) const
+bool ArchiveBrowser::contains(const QString &path) const
 {
-    if (paths.isEmpty())
-        return {};
-    auto item = [](const char *id, const QString &text, const char *icon, const QString &shortcut = {}) {
-        QVariantMap m{{QStringLiteral("id"), QString::fromLatin1(id)}, {QStringLiteral("text"), text}, {QStringLiteral("icon"), QString::fromLatin1(icon)}};
-        if (!shortcut.isEmpty())
-            m.insert(QStringLiteral("shortcut"), shortcut);
-        return QVariant(m);
-    };
-    // inside the archive: the files themselves
-    if (active() && paths.constFirst().startsWith(m_archive + u'/')) {
-        QVariantList out;
-        if (paths.size() == 1 && !isFolder(paths.constFirst()))
-            out.append(item("archive-preview", tr("预览"), "eye", QStringLiteral("Space")));
-        out.append(QVariantMap{{QStringLiteral("separator"), true}});
-        out.append(item("extract-here", tr("整个包解压到包旁边"), "download"));
-        out.append(item("extract-subdir", tr("整个包解压到 “%1/”").arg(archiveFolderName(archiveName())), "folder-plus"));
-        return out;
-    }
-    // archives on disk
-    for (const QString &p : paths)
-        if (!QFileInfo(p).isFile() || !(d->forced.contains(p) || m_isArchive(p)))
-            return {};
-    QVariantList out;
-    if (paths.size() == 1)
-        out.append(item("archive-open", tr("打开为文件夹"), "package"));
-    out.append(item("extract-here", tr("解压到这里"), "download"));
-    out.append(item("extract-subdir", paths.size() == 1 ? tr("解压到 “%1/”").arg(archiveFolderName(QFileInfo(paths.constFirst()).fileName()))
-                                                        : tr("各自解压到同名文件夹"),
-                    "folder-plus"));
-    if (paths.size() == 1)
-        out.append(item("extract-to", tr("解压到…"), "folder-open"));
-    return out;
+    return active() && (path == m_archive || path.startsWith(m_archive + u'/'));
 }
 
-void ArchiveBrowser::trigger(const QString &id, const QStringList &paths)
+bool ArchiveBrowser::isForced(const QString &file) const
 {
-    QStringList archives;
-    for (const QString &p : paths)
-        archives.append(active() && p.startsWith(m_archive + u'/') ? m_archive : p);
-    archives.removeDuplicates();
-    if (id == QLatin1String("archive-preview") && !paths.isEmpty()) {
-        preview(paths.constFirst());
-    } else if (id == QLatin1String("archive-open") && !archives.isEmpty()) {
-        d->forced.insert(archives.constFirst());
-        emit navigateRequested(archives.constFirst());
-    } else if ((id == QLatin1String("extract-here") || id == QLatin1String("extract-subdir")) && m_tasks) {
-        for (const QString &a : std::as_const(archives))
-            m_tasks->extractTo(a, id == QLatin1String("extract-here") ? QStringLiteral("here") : QStringLiteral("subdir"));
-    } else if (id == QLatin1String("extract-to") && !archives.isEmpty()) {
-        emit chooseDestination(archives.constFirst());
+    return d->forced.contains(file);
+}
+
+void ArchiveBrowser::openAsFolder(const QString &file)
+{
+    const QString path = QFileInfo(file).absoluteFilePath();
+    d->forced.insert(path);
+    emit navigateRequested(path);
+}
+
+void ArchiveBrowser::extractWhole(const QStringList &archives, const QString &target)
+{
+    if (!m_tasks)
+        return;
+    const ExtractTarget where = target == QLatin1String("here") ? ExtractTarget::Here : ExtractTarget::Subdir;
+    QStringList seen;
+    for (const QString &p : archives) {
+        const QString file = contains(p) ? m_archive : p;
+        if (seen.contains(file))
+            continue;
+        seen.append(file);
+        ExtractRequest r{file, extractDestination(file, where), {}, {}, {}};
+        if (file == m_archive) {
+            r.password = m_password;
+            r.encoding = m_encoding;
+        }
+        m_tasks->extract(r);
     }
+}
+
+void ArchiveBrowser::extractSelected(const QStringList &paths, const QString &destination)
+{
+    if (!m_tasks || !active() || destination.isEmpty())
+        return;
+    QStringList inner;
+    for (const QString &p : paths)
+        if (p.startsWith(m_archive + u'/'))
+            inner.append(p.mid(m_archive.size() + 1));
+    const QList<int> selection = m_index.selection(inner);
+    if (selection.isEmpty())
+        return; // nothing listed under these (still streaming): extracting "everything" instead would surprise
+    m_tasks->extract(ExtractRequest{m_archive, destination, selection, m_password, m_encoding});
+}
+
+void ArchiveBrowser::askDestination(const QString &archive, const QStringList &paths)
+{
+    m_destinationFor = paths;
+    emit chooseDestination(contains(archive) ? m_archive : archive, int(paths.size()));
 }
 
 void ArchiveBrowser::extractInto(const QString &archive, const QString &folder)
 {
-    if (m_tasks && !folder.isEmpty())
-        m_tasks->extract(archive, folder.startsWith(QLatin1String("file:")) ? QUrl(folder).toLocalFile() : folder);
+    const QString dest = folder.startsWith(QLatin1String("file:")) ? QUrl(folder).toLocalFile() : folder;
+    const QStringList paths = std::exchange(m_destinationFor, {});
+    if (!m_tasks || dest.isEmpty())
+        return;
+    if (!paths.isEmpty() && archive == m_archive) {
+        extractSelected(paths, dest);
+        return;
+    }
+    ExtractRequest r{archive, dest, {}, {}, {}};
+    if (archive == m_archive) {
+        r.password = m_password;
+        r.encoding = m_encoding;
+    }
+    m_tasks->extract(r);
 }
 
 QString ArchiveBrowser::readText(const QString &file, int maxBytes)

@@ -74,6 +74,20 @@ private slots:
             QVERIFY2(menu.contains(QLatin1String(m)), m);
     }
 
+    void neverTakesTheDefaultApp()
+    {
+        // HX-Erabu shows up in 打开方式 and Dolphin's service menu, but Ark (InitialPreference=3) stays the default:
+        // no mimeapps.list, no [Default Applications], and the lowest preference in the app entry
+        QTemporaryDir home;
+        const QStringList written = integration::install(home.path(), QStringLiteral("/x/hx-erabu"));
+        for (const QString &f : written)
+            QVERIFY2(!f.contains(QLatin1String("mimeapps")), qPrintable(f));
+        QVERIFY(!QFileInfo::exists(home.filePath(QStringLiteral("applications/mimeapps.list"))));
+        const QByteArray entry = read(home.filePath(QStringLiteral("applications/hx-erabu.desktop")));
+        QVERIFY(entry.contains("\nInitialPreference=1\n"));
+        QVERIFY(!entry.contains("Default Applications"));
+    }
+
     void execWithSpacesIsQuoted()
     {
         QCOMPARE(integration::quoteExec(QStringLiteral("/opt/hx-erabu")), QStringLiteral("/opt/hx-erabu"));

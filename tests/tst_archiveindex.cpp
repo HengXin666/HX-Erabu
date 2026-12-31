@@ -1,13 +1,18 @@
 // Browsing inside an archive: paths through an archive file, folders from flat entry paths, re-decoding names
+#include "ArchiveCache.h"
 #include "ArchiveIndex.h"
 #include "FolderModel.h"
 #include "NaturalSort.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+
+#include <fcntl.h>
+#include <sys/stat.h>
 
 using namespace erabu;
 
@@ -62,6 +67,64 @@ private slots:
         QVERIFY(!splitArchivePath(d.filePath(QStringLiteral("dl")), isArchive));
         QVERIFY(!splitArchivePath(d.filePath(QStringLiteral("dl/notes.txt/x")), isArchive));
         QVERIFY(!splitArchivePath(d.filePath(QStringLiteral("dl/missing/x")), isArchive));
+    }
+
+    void selectionOfFilesAndFolders()
+    {
+        ArchiveIndex idx;
+        idx.add({entry(0, QStringLiteral("CG/sub/a.png")), entry(1, QStringLiteral("readme.txt")), entry(2, QStringLiteral("bgm/01.ogg")),
+                 entry(3, QStringLiteral("bgm/"), true), entry(4, QStringLiteral("CG/b.png")), entry(5, QStringLiteral("CG/sub/c.png"))});
+        QCOMPARE(idx.selection({QStringLiteral("readme.txt")}), QList<int>{1});
+        // a made-up folder brings everything under it; a listed one its own index too
+        QCOMPARE(idx.selection({QStringLiteral("CG")}), (QList<int>{0, 4, 5}));
+        QCOMPARE(idx.selection({QStringLiteral("bgm"), QStringLiteral("bgm/01.ogg"), QStringLiteral("missing")}), (QList<int>{2, 3}));
+        QVERIFY(idx.selection({}).isEmpty());
+    }
+
+    void cachePrunesLeastRecentlyUsed()
+    {
+        QTemporaryDir d;
+        const auto folder = [&](const QString &name, int bytes, qint64 agoMs) {
+            const QString dir = d.filePath(name);
+            QDir().mkpath(dir + QStringLiteral("/sub"));
+            QFile f(dir + QStringLiteral("/sub/x.bin"));
+            if (!f.open(QIODevice::WriteOnly))
+                return dir;
+            f.write(QByteArray(bytes, 'x'));
+            f.close();
+            const QDateTime t = QDateTime::currentDateTime().addMSecs(-agoMs);
+            archivecache::touch(dir); // then age it
+            const QByteArray path = QFile::encodeName(dir);
+            struct timespec ts[2];
+            ts[0].tv_sec = ts[1].tv_sec = t.toSecsSinceEpoch();
+            ts[0].tv_nsec = ts[1].tv_nsec = 0;
+            ::utimensat(AT_FDCWD, path.constData(), ts, 0);
+            return dir;
+        };
+        const QString oldest = folder(QStringLiteral("a"), 4000, 3600000);
+        const QString older = folder(QStringLiteral("b"), 4000, 1800000);
+        const QString pinned = folder(QStringLiteral("c"), 4000, 7200000);
+        const QString recent = folder(QStringLiteral("d"), 4000, 1000);
+        QFile stray(d.filePath(QStringLiteral("stray.txt")));
+        QVERIFY(stray.open(QIODevice::WriteOnly));
+        stray.close();
+
+        // cap 9000: a (oldest unpinned) goes, then b; c is kept by name, d as recently used
+        auto r = archivecache::prune(d.path(), 9000, 60000, {pinned});
+        QCOMPARE(r.removedFolders, 2);
+        QVERIFY(!QFileInfo::exists(oldest));
+        QVERIFY(!QFileInfo::exists(older));
+        QVERIFY(QFileInfo::exists(pinned));
+        QVERIFY(QFileInfo::exists(recent));
+        QVERIFY(QFileInfo::exists(d.filePath(QStringLiteral("stray.txt"))));
+        QCOMPARE(r.keptBytes, 8000);
+
+        // on quit: down to nothing but what was used in the last minute
+        r = archivecache::prune(d.path(), 0, 60000);
+        QVERIFY(!QFileInfo::exists(pinned));
+        QVERIFY(QFileInfo::exists(recent));
+        QCOMPARE(r.keptBytes, 4000);
+        QVERIFY(archivecache::root().endsWith(QStringLiteral("/hx-erabu/archive")));
     }
 
     void foldersFromFlatPaths()

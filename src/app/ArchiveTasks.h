@@ -43,9 +43,21 @@ signals:
     void finished(const erabu::archive::Result &result);
 };
 
+// what one extraction is asked to do
+struct ExtractRequest
+{
+    QString archive;
+    QString destination;
+    QList<int> selection; // Entry::index values from a listing; empty = the whole archive
+    QString password;     // known already (the browser unlocked it); empty = sniff, then ask
+    QByteArray encoding;  // the name encoding the browser shows; empty = auto
+};
+
 // where "解压到这里" and "解压到 包名/" put an archive's contents
 enum class ExtractTarget { Here, Subdir };
-// "Game.part1.rar" -> "Game", "a.tar.gz" -> "a", "pic.7z.001" -> "pic", "x.zip" -> "x", "noext" -> "noext"
+// "Game.part1.rar" -> "Game", "a.tar.gz" -> "a", "pic.7z.001" -> "pic", "x.zip" -> "x"; a disguised one loses
+// its last extension ("movie.mp4" -> "movie") and one with none gets ".d" ("noext" -> "noext.d"), so the folder
+// never has the archive's own name
 QString archiveFolderName(const QString &fileName);
 QString extractDestination(const QString &archivePath, ExtractTarget target);
 
@@ -64,7 +76,7 @@ class ArchiveTasks : public QAbstractListModel
 public:
     enum class State { Running, Paused, Asking, Done, Failed, Cancelled };
     enum Roles { TitleRole = Qt::UserRole + 1, ProgressRole, DetailRole, StateRole, IconRole, ArchiveRole, DestinationRole };
-    using Factory = std::function<std::unique_ptr<ExtractTask>(const QString &archive, const QString &destination)>;
+    using Factory = std::function<std::unique_ptr<ExtractTask>(const ExtractRequest &request)>;
 
     explicit ArchiveTasks(Factory factory, QObject *parent = nullptr);
     ~ArchiveTasks() override;
@@ -85,7 +97,10 @@ public:
     // start one extraction; returns its row
     Q_INVOKABLE int extract(const QString &archive, const QString &destination);
     Q_INVOKABLE int extractTo(const QString &archive, const QString &target); // "here" | "subdir"
+    // some entries of an archive (or all of it with a password already known); returns its row
+    int extract(const ExtractRequest &request);
     Q_INVOKABLE void pause(int row);
+    // a paused task runs again; a task waiting on a question (its row shows ▶) brings that question forward
     Q_INVOKABLE void resume(int row);
     // a live task is cancelled; a finished one is removed from the list
     Q_INVOKABLE void cancel(int row);

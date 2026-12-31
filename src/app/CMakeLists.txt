@@ -76,7 +76,7 @@ if(ERABU_BUILD_TESTS)
 
     # browsing into archives and extracting from the menu, on the real engine (a zip the test writes)
     add_executable(tst_archivebrowse tests/tst_archivebrowse.cpp Picker.cpp PickerFlow.cpp Picker.h Session.h
-        ArchiveBrowser.cpp ArchiveBrowser.h ArchiveTasks.cpp ArchiveTasks.h EngineTask.cpp EngineTask.h)
+        ArchiveBrowser.cpp ArchiveBrowser.h ArchiveMenu.cpp ArchiveMenu.h ArchiveTasks.cpp ArchiveTasks.h EngineTask.cpp EngineTask.h)
     target_include_directories(tst_archivebrowse PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(tst_archivebrowse PRIVATE Erabu::Core Qt6::Concurrent Qt6::Quick Qt6::Test)
     set_target_properties(tst_archivebrowse PROPERTIES AUTOMOC ON)

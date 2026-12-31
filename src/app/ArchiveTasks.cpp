@@ -1,10 +1,13 @@
 #include "ArchiveTasks.h"
 
 #include <QDir>
+#include <QList>
 #include <QFileInfo>
 #include <QLocale>
 #include <QPointer>
 #include <QRegularExpression>
+
+#include <algorithm>
 
 namespace erabu {
 
@@ -20,6 +23,7 @@ struct ArchiveTasks::Task
     QString detail;
     QElapsedTimer clock;  // since the task last started running (a pause or a question restarts it)
     qint64 clockBytes = 0; // bytes done when the clock started: the rate counts running time only
+    qsizetype selected = 0; // entries picked (0 = the whole archive)
 };
 
 namespace {
@@ -59,6 +63,14 @@ QString archiveFolderName(const QString &fileName)
     name.remove(ext);
     name.remove(tar);
     name = name.trimmed();
+    if (name == fileName) {
+        // no archive extension (a disguised one): drop the carrier's, the folder must not take the file's name
+        static const QRegularExpression last(QStringLiteral("\\.[^./]{1,8}$"));
+        name.remove(last);
+        name = name.trimmed();
+        if (name == fileName)
+            name.clear();
+    }
     return name.isEmpty() || name == QLatin1String(".") || name == QLatin1String("..") ? fileName + QStringLiteral(".d") : name;
 }
 
@@ -111,7 +123,8 @@ QVariant ArchiveTasks::data(const QModelIndex &index, int role) const
     const Task &t = *m_tasks[index.row()];
     switch (role) {
     case TitleRole:
-        return tr("解压 %1").arg(QFileInfo(t.archive).fileName());
+        return t.selected > 0 ? tr("解压 %1 中选中的 %2 项").arg(QFileInfo(t.archive).fileName()).arg(t.selected)
+                              : tr("解压 %1").arg(QFileInfo(t.archive).fileName());
     case ProgressRole:
         if (t.state == State::Done)
             return 1.0;
@@ -171,10 +184,18 @@ int ArchiveTasks::extractTo(const QString &archive, const QString &target)
 
 int ArchiveTasks::extract(const QString &archive, const QString &destination)
 {
+    return extract(ExtractRequest{archive, destination, {}, {}, {}});
+}
+
+int ArchiveTasks::extract(const ExtractRequest &request)
+{
     auto task = std::make_unique<Task>();
-    task->archive = QFileInfo(archive).absoluteFilePath();
-    task->destination = destination;
-    task->job = m_factory(task->archive, destination);
+    ExtractRequest req = request;
+    req.archive = QFileInfo(request.archive).absoluteFilePath();
+    task->archive = req.archive;
+    task->destination = req.destination;
+    task->selected = req.selection.size();
+    task->job = m_factory(req);
     task->detail = tr("准备中…");
     task->clock.start();
     Task *t = task.get();
@@ -305,9 +326,22 @@ void ArchiveTasks::pause(int row)
 
 void ArchiveTasks::resume(int row)
 {
-    if (row < 0 || row >= rowCount() || m_tasks[row]->state != State::Paused)
+    if (row < 0 || row >= rowCount())
         return;
     Task *t = m_tasks[row].get();
+    if (t->state == State::Asking) {
+        // ▶ on a row that waits for an answer: its question comes to the front (the job itself is not paused)
+        const auto it = std::find_if(m_questions.begin(), m_questions.end(), [t](const Question &q) { return q.task == t; });
+        if (it != m_questions.end() && it != m_questions.begin()) {
+            Question q = std::move(*it);
+            m_questions.erase(it);
+            m_questions.push_front(std::move(q));
+            emit promptChanged();
+        }
+        return;
+    }
+    if (t->state != State::Paused)
+        return;
     t->job->resume();
     t->detail = tr("继续…");
     setState(t, State::Running);
