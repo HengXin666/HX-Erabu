@@ -86,7 +86,9 @@ AppWindow {
     Shortcut { sequence: "Ctrl+L"; onActivated: path.edit() }
     Shortcut { sequence: "Ctrl+H"; onActivated: Picker.showHidden = !Picker.showHidden }
     Shortcut { sequence: "Ctrl+F"; onActivated: search.focusField() }
-    Shortcut { sequences: ["Alt+Up", "Backspace"]; enabled: !search.activeFocus && !nameField.activeFocus && !path.editing; onActivated: Picker.up() }
+    Shortcut { sequence: "Alt+Up"; enabled: !search.activeFocus && !nameField.activeFocus && !path.editing; onActivated: Picker.up() }
+    // Backspace goes up only from the files, as Arke's FileList binding
+    Shortcut { sequence: "Backspace"; enabled: !!view.item && view.item.activeFocus && view.item.renameIndex < 0; onActivated: Picker.up() }
     Shortcut { sequence: "Alt+Left"; onActivated: Picker.back() }
     Shortcut { sequence: "Alt+Right"; onActivated: Picker.forward() }
     Shortcut { sequence: "Ctrl+1"; onActivated: Picker.view = "list" }
