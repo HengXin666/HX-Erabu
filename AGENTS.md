@@ -15,6 +15,10 @@ Read the workspace and `apps/AGENTS.md` rules first. Here:
   hung event loop into a kill and a KDE fallback (`scripts/hang-test.sh`), so do not make it conditional. Each closed
   dialog releases its folder, tree and image caches (`Picker::release`); `hx-erabu bench --soak 200` must stay flat.
 - The owner's machine never compiles: CI builds the AppImage, `setup.sh install` installs it.
+- Releases: a PR bumps `project(hx-erabu VERSION X.Y.Z)`; once it is on main, tag that commit `vX.Y.Z` and push the
+  tag. `appimage.yml` refuses a tag that differs from CMakeLists.txt and publishes the Release (AppImage,
+  `hx-erabu-setup.sh`, SHA256SUMS); main pushes only keep the artifact. The owner updates with
+  `hx-erabu-setup update` and goes back with `hx-erabu-setup rollback`; never run either on the owner's machine.
 - Verify: `ctest`, `scripts/dbus-e2e.sh <binary>`, `hx-erabu --shot DIR --theme dark|light` and look at the shots.
   On a Plasma machine, headless: `scripts/hang-test.sh <AppImage>` (watchdog kill, Response, OnFailure routing)
   and `scripts/focus-test.sh <AppImage> [kwinrc]` (nested `kwin_wayland --virtual`: the picker gets focus).

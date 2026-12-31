@@ -2,6 +2,7 @@
 
 #include "DesktopFiles.h"
 
+#include <QDateTime>
 #include <QFile>
 #include <QFileInfo>
 #include <QSocketNotifier>
@@ -110,6 +111,7 @@ void FolderWorker::close()
     m_paramsDirty = false;
     m_items = {};
     m_paths = {};
+    m_shared = false;
     m_mimes = {};
     m_index = {};
     m_indexValid = false;
@@ -148,11 +150,14 @@ void FolderWorker::startListing(bool relist)
     closeDir();
     m_items.clear();
     m_paths.clear();
+    m_shared = false;
     m_mimes.clear();
     m_index.clear();
     m_indexValid = false;
     m_error.clear();
     m_statNext = 0;
+    m_pollNext = 0;
+    m_hotStale = true;
     m_statChanged = false;
     m_relisting = relist;
     if (!relist) {
@@ -288,12 +293,42 @@ void FolderWorker::pump()
         schedule();
 }
 
+const std::vector<Entry> &FolderWorker::items() const
+{
+    return m_shared ? m_published->store->items : m_items;
+}
+
+std::vector<Entry> &FolderWorker::ownItems()
+{
+    if (m_shared) {
+        m_items = m_published->store->items;
+        m_paths = m_published->store->paths;
+        m_shared = false;
+    }
+    return m_items;
+}
+
 void FolderWorker::publish(bool listed, const std::vector<qint32> &remap, bool rebuild, bool changedNames)
 {
-    auto store = std::make_shared<Store>();
-    store->folder = m_folder;
-    store->items = m_items;
-    store->paths = m_paths;
+    const quint32 count = quint32(items().size());
+    std::shared_ptr<const Store> store;
+    if (m_shared) {
+        store = m_published->store; // the entries did not change, only the params
+    } else {
+        auto s = std::make_shared<Store>();
+        s->folder = m_folder;
+        if (m_phase == Phase::Idle && !m_relisting) {
+            // read: the published Store becomes the only copy (100k entries are 7 MB), without the growth slack
+            m_items.shrink_to_fit();
+            s->items = std::exchange(m_items, {});
+            s->paths = std::exchange(m_paths, {});
+            m_shared = true;
+        } else {
+            s->items = m_items;
+            s->paths = m_paths;
+        }
+        store = std::move(s);
+    }
     const bool full = rebuild || m_paramsDirty || !remap.empty() || !m_published
                       || (m_statChanged && sortsByStat(m_params));
     ViewPtr v = full ? buildView(store, m_params, m_mimes)
@@ -309,7 +344,8 @@ void FolderWorker::publish(bool listed, const std::vector<qint32> &remap, bool r
     u.idle = m_phase == Phase::Idle && !m_relisting && !m_externalLoading && m_pendingNames.isEmpty() && !m_pendingRelist;
     u.changedNames = changedNames;
     m_published = std::move(v);
-    m_publishedCount = quint32(m_items.size());
+    m_publishedCount = count;
+    m_hotStale = true;
     m_paramsDirty = false;
     m_statChanged = false;
     m_firstOut = true;
@@ -416,7 +452,7 @@ FolderWorker::Stamp FolderWorker::stampNow() const
 }
 
 // one look at the folder while there is no inotify watch: a new date on the folder (a name added, removed or
-// renamed; the folder gone or back) re-reads it; else, in a small folder, any entry whose size or date moved
+// renamed; the folder gone or back) re-reads it; else the entries whose size or date moved (pollEntries)
 void FolderWorker::poll()
 {
     if (m_folder.isEmpty()) {
@@ -428,17 +464,49 @@ void FolderWorker::poll()
     if (!(now == m_stamp)) {
         m_stamp = now;
         m_pendingRelist = true;
-    } else if (!m_recent && m_phase == Phase::Idle && !m_relisting && m_items.size() <= size_t(kPollStatAll)) {
-        for (const Entry &e : m_items) {
-            Entry probe = e;
-            if (!statEntry(probe, (m_prefix + QFile::encodeName(e.name)).constData()) || !probe.sameData(e))
-                m_pendingNames.insert(e.name);
-        }
+    } else if (!m_recent && m_phase == Phase::Idle && !m_relisting) {
+        pollEntries();
     }
     if (kernel)
         m_pollTimer->stop();
     if ((m_pendingRelist || !m_pendingNames.isEmpty()) && !m_fsTimer->isActive())
         m_fsTimer->start();
+}
+
+// A file written in place changes its own size and date, not the folder's. Up to kPollStatAll entries: all of them on
+// every look. Above: the next kPollStatAll in turn, so each entry is looked at within n / kPollStatAll looks (100k:
+// about 50 s), plus the ones written in the last kPollHotMs on every look (a download or a log growing), so the
+// cost of a look stays at most kPollStatAll + kPollHot statx calls
+void FolderWorker::pollEntries()
+{
+    const std::vector<Entry> &all = items();
+    const size_t n = all.size();
+    const auto look = [&](size_t i) {
+        const Entry &e = all[i];
+        Entry probe = e;
+        if (!statEntry(probe, (m_prefix + QFile::encodeName(e.name)).constData()) || !probe.sameData(e))
+            m_pendingNames.insert(e.name);
+    };
+    if (n <= size_t(kPollStatAll)) {
+        for (size_t i = 0; i < n; ++i)
+            look(i);
+        return;
+    }
+    if (m_pollNext >= n)
+        m_pollNext = 0;
+    if (m_hotStale || m_pollNext == 0) {
+        m_hot.clear();
+        const qint64 since = QDateTime::currentMSecsSinceEpoch() - kPollHotMs;
+        for (quint32 i = 0; i < n && m_hot.size() < size_t(kPollHot); ++i) {
+            if (all[i].mtime >= since)
+                m_hot.push_back(i);
+        }
+        m_hotStale = false;
+    }
+    for (const quint32 i : m_hot)
+        look(i);
+    for (const size_t end = std::min(n, m_pollNext + kPollStatAll); m_pollNext < end; ++m_pollNext)
+        look(m_pollNext);
 }
 
 void FolderWorker::onInotify()
@@ -483,10 +551,11 @@ void FolderWorker::ensureIndex()
 {
     if (m_indexValid)
         return;
+    const std::vector<Entry> &all = items();
     m_index.clear();
-    m_index.reserve(qsizetype(m_items.size()));
-    for (quint32 i = 0; i < m_items.size(); ++i)
-        m_index.insert(m_items[i].name, i);
+    m_index.reserve(qsizetype(all.size()));
+    for (quint32 i = 0; i < all.size(); ++i)
+        m_index.insert(all[i].name, i);
     m_indexValid = true;
 }
 
@@ -514,36 +583,48 @@ void FolderWorker::applyFsChanges()
     }
     const QSet<QString> names = std::exchange(m_pendingNames, {});
     ensureIndex();
-    const size_t before = m_items.size();
-    std::vector<char> gone(before, 0);
-    bool changed = false;
-    bool removed = false;
-    for (const QString &name : names) {
-        Entry probe = makeEntry(name, false, m_rules);
-        const bool exists = statEntry(probe, (m_prefix + QFile::encodeName(name)).constData());
-        const auto it = m_index.constFind(name);
-        if (exists && it != m_index.cend()) {
-            Entry &e = m_items[*it];
-            if (!e.sameData(probe)) {
-                e.size = probe.size;
-                e.mtime = probe.mtime;
-                e.isDir = probe.isDir;
-                e.statted = true;
-                if (*it < m_mimes.size())
-                    m_mimes[*it].clear();
-                changed = true;
-            }
-        } else if (exists) {
-            m_index.insert(name, quint32(m_items.size()));
-            m_items.push_back(std::move(probe));
-            changed = true;
-        } else if (it != m_index.cend() && *it < before) {
-            gone[*it] = 1;
-            removed = changed = true;
+    // what changed, read against the published entries; they are copied back for writing only when something did
+    struct Change
+    {
+        Entry probe;
+        qint64 at;  // the entry's index, -1 for a new name
+        bool exists;
+    };
+    std::vector<Change> todo;
+    {
+        const std::vector<Entry> &cur = items();
+        for (const QString &name : names) {
+            Entry probe = makeEntry(name, false, m_rules);
+            const bool exists = statEntry(probe, (m_prefix + QFile::encodeName(name)).constData());
+            const auto it = m_index.constFind(name);
+            const qint64 at = it == m_index.cend() ? -1 : qint64(*it);
+            if (exists ? at < 0 || !cur[size_t(at)].sameData(probe) : at >= 0)
+                todo.push_back({std::move(probe), at, exists});
         }
     }
-    if (!changed)
+    if (todo.empty())
         return;
+    ownItems();
+    const size_t before = m_items.size();
+    std::vector<char> gone(before, 0);
+    bool removed = false;
+    for (Change &c : todo) {
+        if (c.exists && c.at >= 0) {
+            Entry &e = m_items[size_t(c.at)];
+            e.size = c.probe.size;
+            e.mtime = c.probe.mtime;
+            e.isDir = c.probe.isDir;
+            e.statted = true;
+            if (size_t(c.at) < m_mimes.size())
+                m_mimes[size_t(c.at)].clear();
+        } else if (c.exists) {
+            m_index.insert(c.probe.name, quint32(m_items.size()));
+            m_items.push_back(std::move(c.probe));
+        } else {
+            gone[size_t(c.at)] = 1;
+            removed = true;
+        }
+    }
     std::vector<qint32> remap;
     if (removed) {
         remap.assign(m_publishedCount, -1);

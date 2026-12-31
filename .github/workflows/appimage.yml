@@ -1,6 +1,7 @@
 # x86_64 AppImage for ~/Apps (packaging/build-appimage.sh), as HX-Erabu's appimage.yml: Qt from install-qt-action
 # (6.8, as ci.yml), linuxdeploy + plugin-qt, appimagetool. ci.yml keeps building and testing the native way; this
-# job packages and smoke-tests the AppImage. A v<version> tag also publishes a Release.
+# job packages and smoke-tests the AppImage. A v<version> tag also publishes a Release (AppImage, hx-erabu-setup.sh,
+# SHA256SUMS), which `setup.sh update` installs.
 name: appimage
 
 on:
@@ -85,11 +86,17 @@ jobs:
           "${app}" extract "${smoke}/h.7z" -o "${smoke}/out7" --password-file "${smoke}/pw"
           grep -q "hello archive" "${smoke}/out7/a.txt"
 
+      - name: Release assets (setup script beside the AppImage, both in SHA256SUMS)
+        run: |
+          install -m 0755 packaging/setup.sh dist/hx-erabu-setup.sh
+          (cd dist && sha256sum "HX-Erabu-${VERSION}-x86_64.AppImage" hx-erabu-setup.sh > SHA256SUMS && cat SHA256SUMS)
+
       - uses: actions/upload-artifact@v4
         with:
           name: HX-Erabu-${{ env.VERSION }}-x86_64.AppImage
           path: |
             dist/HX-Erabu-*.AppImage
+            dist/hx-erabu-setup.sh
             dist/SHA256SUMS
 
       - name: Publish release v${{ env.VERSION }}
@@ -103,4 +110,5 @@ jobs:
           fail_on_unmatched_files: true
           files: |
             dist/HX-Erabu-${{ env.VERSION }}-x86_64.AppImage
+            dist/hx-erabu-setup.sh
             dist/SHA256SUMS

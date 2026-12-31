@@ -22,3 +22,7 @@ target_compile_definitions(tst_archive PRIVATE ERABU_FIXTURES="${CMAKE_CURRENT_S
 add_dependencies(tst_archive erabu-extract)
 add_test(NAME tst_archive COMMAND tst_archive)
 set_tests_properties(tst_archive PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;HX_ERABU_VAULT_FILE=1" TIMEOUT 300)
+
+# QAbstractItemModelTester checks the GUI roles through QMetaType(QMetaType::QPixmap); without Qt Gui loaded that
+# warns "invalid type, type id: 4097" (Qt 6.8 to 6.12.1). With Gui the check runs instead of the warning
+target_link_libraries(tst_foldermodel PRIVATE Qt6::Gui)

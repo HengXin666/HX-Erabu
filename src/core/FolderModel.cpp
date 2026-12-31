@@ -294,8 +294,12 @@ void FolderModel::applyUpdate(Update u)
             break;
         case Step::Changed:
             m_view = std::move(s.after);
-            if (s.last >= s.first)
-                emit dataChanged(index(s.first), index(s.last));
+            if (s.last >= s.first) {
+                // a listing's sizes and dates come in after its names: a grid of thumbnails shows neither, so it
+                // rebinds nothing (an empty role list rebinds every role of every visible delegate)
+                static const QList<int> statRoles{SizeRole, SizeTextRole, SubtitleRole, ModifiedRole, ModifiedTextRole};
+                emit dataChanged(index(s.first), index(s.last), s.statOnly ? statRoles : QList<int>{});
+            }
             break;
         }
     }
