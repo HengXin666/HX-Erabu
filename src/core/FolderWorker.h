@@ -47,6 +47,9 @@ public:
     ~FolderWorker() override;
 
     void open(quint64 session, const QString &folder, const ViewParams &params, quint64 paramsSeq);
+    // entries listed elsewhere (inside an archive): no disk, no watch; called again as more arrive or change
+    void show(quint64 session, const QString &folder, std::vector<Entry> items, const ViewParams &params, quint64 paramsSeq,
+              bool loading, const QString &error);
     void setParams(quint64 paramsSeq, const ViewParams &params);
     void reload();
     void close();
@@ -78,6 +81,8 @@ private:
     quint64 m_session = 0;
     QString m_folder;
     bool m_recent = false;
+    bool m_external = false;        // show(): the items are given, not read
+    bool m_externalLoading = false; // ... and more are coming
     ViewParams m_params;
     quint64 m_paramsSeq = 0;
     bool m_paramsDirty = false;

@@ -218,14 +218,17 @@ MenuContext FileActions::contextFor(const QVariantMap &view) const
     static const QMimeDatabase db;
     MenuContext c;
     c.folder = view.value(QStringLiteral("folder")).toString();
+    c.inArchive = m_inArchive && m_inArchive(c.folder);
     const QStringList paths = view.value(QStringLiteral("paths")).toStringList();
-    const auto mode = paths.size() > 64 ? QMimeDatabase::MatchExtension : QMimeDatabase::MatchDefault;
+    // inside an archive the items are not on disk: their names are all there is
+    const auto mode = paths.size() > 64 || c.inArchive ? QMimeDatabase::MatchExtension : QMimeDatabase::MatchDefault;
     for (const QString &p : paths) {
         const QFileInfo fi(p);
-        c.items.append({p, fi.isDir() ? QStringLiteral("inode/directory") : db.mimeTypeForFile(fi, mode).name(), fi.isDir()});
+        const bool dir = c.inArchive ? m_archiveDir && m_archiveDir(p) : fi.isDir();
+        c.items.append({p, dir ? QStringLiteral("inode/directory") : db.mimeTypeForFile(fi, mode).name(), dir});
     }
     c.target = MenuContext::targetFor(c.items);
-    c.folderWritable = !c.folder.startsWith(QLatin1String("recent:")) && QFileInfo(c.folder).isWritable();
+    c.folderWritable = !c.inArchive && !c.folder.startsWith(QLatin1String("recent:")) && QFileInfo(c.folder).isWritable();
     c.clipboardHasFiles = clipboardHasFiles();
     c.showHidden = view.value(QStringLiteral("showHidden")).toBool();
     c.sortKey = view.value(QStringLiteral("sortKey")).toString();

@@ -70,6 +70,40 @@ void FolderWorker::open(quint64 session, const QString &folder, const ViewParams
     startListing(false);
 }
 
+void FolderWorker::show(quint64 session, const QString &folder, std::vector<Entry> items, const ViewParams &params,
+                        quint64 paramsSeq, bool loading, const QString &error)
+{
+    std::vector<qint32> remap;
+    if (session != m_session || !m_external) {
+        close();
+        m_session = session;
+        m_folder = folder;
+        m_external = true;
+    } else if (m_published) {
+        // the same folder again: rows keep their place by name, changed ones (a lock gone) are data changes
+        QHash<QString, quint32> at;
+        at.reserve(qsizetype(items.size()));
+        for (quint32 i = 0; i < items.size(); ++i)
+            at.insert(items[i].name, i);
+        const auto &old = m_published->store->items;
+        remap.resize(old.size());
+        for (size_t i = 0; i < old.size(); ++i)
+            remap[i] = qint32(at.value(old[i].name, quint32(-1)));
+        if (remap.empty())
+            remap.push_back(-1);
+    }
+    m_params = params;
+    m_paramsSeq = paramsSeq;
+    m_items = std::move(items);
+    m_paths = {};
+    m_shared = false; // new entries: publish() makes a new Store (the last one was handed over whole when idle)
+    m_mimes.clear();
+    m_error = error;
+    m_externalLoading = loading;
+    m_phase = Phase::Idle;
+    publish(!loading, remap, true, !remap.empty());
+}
+
 void FolderWorker::close()
 {
     closeDir();
@@ -86,6 +120,8 @@ void FolderWorker::close()
     m_published.reset();
     m_publishedCount = 0;
     m_folder.clear();
+    m_external = false;
+    m_externalLoading = false;
 }
 
 void FolderWorker::setParams(quint64 paramsSeq, const ViewParams &params)
@@ -98,6 +134,8 @@ void FolderWorker::setParams(quint64 paramsSeq, const ViewParams &params)
 
 void FolderWorker::reload()
 {
+    if (m_external)
+        return; // its owner lists it
     if (!m_folder.isEmpty())
         startListing(m_published != nullptr);
 }
@@ -304,8 +342,8 @@ void FolderWorker::publish(bool listed, const std::vector<qint32> &remap, bool r
     u.steps = planSteps(m_published, v, remap);
     u.error = m_error;
     u.listed = listed;
-    u.loading = m_phase != Phase::Idle || m_relisting;
-    u.idle = m_phase == Phase::Idle && !m_relisting && m_pendingNames.isEmpty() && !m_pendingRelist;
+    u.loading = m_phase != Phase::Idle || m_relisting || m_externalLoading;
+    u.idle = m_phase == Phase::Idle && !m_relisting && !m_externalLoading && m_pendingNames.isEmpty() && !m_pendingRelist;
     u.changedNames = changedNames;
     m_published = std::move(v);
     m_publishedCount = count;

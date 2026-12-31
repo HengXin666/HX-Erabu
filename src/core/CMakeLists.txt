@@ -1,5 +1,7 @@
-# erabucore: request parsing, filters, KDE file readers, folder listing, file jobs, trash, menus, open-with, the archive engine and writer; Qt Core (+ libarchive), unit tested
+# erabucore: request parsing, filters, KDE file readers, folder listing, file jobs, trash, menus, open-with, desktop integration files, the archive engine and writer; Qt Core (+ libarchive), unit tested
 add_library(erabucore STATIC
+    ArchiveCache.cpp ArchiveCache.h
+    ArchiveIndex.cpp ArchiveIndex.h
     BatchRename.cpp BatchRename.h
     CustomCommands.cpp CustomCommands.h
     DesktopFiles.cpp DesktopFiles.h
@@ -11,6 +13,7 @@ add_library(erabucore STATIC
     FolderWorker.cpp FolderWorker.h
     HideRules.cpp HideRules.h
     IconTheme.cpp IconTheme.h
+    Integration.cpp Integration.h integration.qrc
     MenuRegistry.cpp MenuRegistry.h
     MimeApps.cpp MimeApps.h
     Mounts.cpp Mounts.h
@@ -32,5 +35,5 @@ find_package(LibArchive 3.6 REQUIRED)
 find_package(LibLZMA REQUIRED)
 find_package(Threads REQUIRED)
 target_link_libraries(erabucore PUBLIC Qt6::Core PRIVATE LibArchive::LibArchive LibLZMA::LibLZMA Threads::Threads)
-set_target_properties(erabucore PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
+set_target_properties(erabucore PROPERTIES AUTOMOC ON AUTORCC ON POSITION_INDEPENDENT_CODE ON)
 target_compile_options(erabucore PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra -Wpedantic>)

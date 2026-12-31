@@ -105,7 +105,7 @@ const FolderModel::Lazy &FolderModel::lazy(int row) const
         l.icon = svg.isEmpty() ? themeIconUrl(mimeIconName(l.mime)) : QUrl::fromLocalFile(svg).toString();
         // a thumbnail only where one can be shown: images Qt decodes, else a cached thumbnail (videos, PDFs);
         // probed here, for rows a view shows, instead of for every file while listing
-        l.thumbable = decodableMimes().contains(l.mime) || !thumbnailFile(path).isEmpty();
+        l.thumbable = !m_external && (decodableMimes().contains(l.mime) || !thumbnailFile(path).isEmpty());
     }
     return *m_lazy.insert(path, std::move(l));
 }
@@ -132,15 +132,22 @@ QVariant FolderModel::data(const QModelIndex &index, int role) const
                    ? QString()
                    : QLocale::system().toString(QDateTime::fromMSecsSinceEpoch(e->mtime), QStringLiteral("yyyy-MM-dd HH:mm"));
     case MimeRole: return lazy(row).mime;
-    case IconRole: return lazy(row).icon;
+    case IconRole: return e->locked ? themeIconUrl(QStringLiteral("object-locked")) : lazy(row).icon;
     case ThumbRole:
     case SourceRole: {
         const Lazy &l = lazy(row);
+        if (e->locked)
+            return themeIconUrl(QStringLiteral("object-locked"));
         return l.thumbable ? QStringLiteral("image://erabu-thumb/") + QString::fromUtf8(QUrl::toPercentEncoding(pathOf(row), "/"))
                            : l.icon;
     }
     case DimRole: return e->hidden || e->noise;
     case CompactRole: return !lazy(row).thumbable;
+    case PackedTextRole: return e->isDir || e->packed < 0 ? QString() : sizeText(e->packed);
+    case RatioTextRole:
+        return e->isDir || e->packed < 0 || e->size <= 0 ? QString()
+                                                          : QString::number(qRound(100.0 * double(e->packed) / double(e->size))) + u'%';
+    case LockedRole: return e->locked;
     default: return {};
     }
 }
@@ -152,7 +159,8 @@ QHash<int, QByteArray> FolderModel::roleNames() const
             {ModifiedRole, "modified"}, {ModifiedTextRole, "modifiedText"}, {MimeRole, "mime"},
             {IconRole, "icon"},         {ThumbRole, "thumb"},     {DimRole, "dim"},
             {SourceRole, "source"},     {TitleRole, "title"},     {SubtitleRole, "subtitle"},
-            {CompactRole, "compact"}};
+            {CompactRole, "compact"},   {PackedTextRole, "packedText"}, {RatioTextRole, "ratioText"},
+            {LockedRole, "locked"}};
 }
 
 QList<Entry> FolderModel::list(const QString &folder, const IconTheme *, const HideRules &rules, QString *error)
@@ -171,8 +179,9 @@ void FolderModel::release(std::vector<ViewPtr> views)
 void FolderModel::setFolder(const QString &folder)
 {
     const QString clean = folder.isEmpty() || folder == QLatin1String(kRecentFolder) ? folder : QDir::cleanPath(folder);
-    if (clean == m_folder)
+    if (clean == m_folder && !m_external)
         return;
+    m_external = false;
     m_folder = clean;
     m_params.text.clear();
     ++m_session;
@@ -190,6 +199,29 @@ void FolderModel::setFolder(const QString &folder)
     emit loadingChanged();
     QMetaObject::invokeMethod(m_worker, [w = m_worker, s = m_session, f = m_folder, p = m_params, q = m_paramsSeq] {
         w->open(s, f, p, q);
+    }, Qt::QueuedConnection);
+}
+
+void FolderModel::showEntries(const QString &folder, std::vector<Entry> entries, bool loading, const QString &error)
+{
+    if (folder != m_folder || !m_external) {
+        m_external = true;
+        m_folder = folder;
+        m_params.text.clear();
+        ++m_session;
+        ++m_paramsSeq;
+        emit filterTextChanged();
+        emit folderChanged();
+        beginResetModel();
+        release({std::exchange(m_view, nullptr)});
+        m_lazy.clear();
+        endResetModel();
+        emit countChanged();
+    }
+    m_settled = false;
+    QMetaObject::invokeMethod(m_worker, [w = m_worker, s = m_session, f = m_folder, e = std::move(entries), p = m_params,
+                                         q = m_paramsSeq, loading, error]() mutable {
+        w->show(s, f, std::move(e), p, q, loading, error);
     }, Qt::QueuedConnection);
 }
 

@@ -74,7 +74,7 @@ private slots:
 
     void menuCopyPasteAndOpenWith()
     {
-        FileActions a;
+        FileActions a(nullptr);
         a.setMimeApps(std::make_unique<MimeApps>(QStringList{m_d.filePath(QStringLiteral("cfg"))},
                                                  QStringList{m_d.filePath(QStringLiteral("sys"))}, QStringList{}));
         a.setLauncher([this](const QStringList &argv, const QString &wd) {
@@ -146,7 +146,7 @@ private slots:
 
     void renameNewTrashAndUndo()
     {
-        FileActions a;
+        FileActions a(nullptr);
         QSignalSpy changed(&a, &FileActions::changed);
         write(src + QStringLiteral("/r.txt"), "r");
         a.rename(src + QStringLiteral("/r.txt"), QStringLiteral("s.txt"));
@@ -172,7 +172,7 @@ private slots:
 
     void redo()
     {
-        FileActions a;
+        FileActions a(nullptr);
         QSignalSpy changed(&a, &FileActions::changed);
         write(src + QStringLiteral("/u.txt"), "u");
         a.rename(src + QStringLiteral("/u.txt"), QStringLiteral("v.txt"));
@@ -199,7 +199,7 @@ private slots:
 
     void batchRename()
     {
-        FileActions a;
+        FileActions a(nullptr);
         QSignalSpy changed(&a, &FileActions::changed);
         const QString dir = m_d.filePath(QStringLiteral("batch"));
         for (const char *n : {"IMG_1.jpg", "IMG_2.jpg", "taken.jpg"})
@@ -231,7 +231,7 @@ private slots:
 
     void customCommands()
     {
-        FileActions a;
+        FileActions a(nullptr);
         a.setCommandsFile(m_d.filePath(QStringLiteral("commands.json")));
         a.setLauncher([this](const QStringList &argv, const QString &wd) {
             launched.append({argv, wd});
@@ -268,14 +268,14 @@ private slots:
         a.menu(view(src, {dst}));
         QVERIFY(!a.trigger(QStringLiteral("commands/0")));
         // a new FileActions reads them back
-        FileActions b;
+        FileActions b(nullptr);
         b.setCommandsFile(m_d.filePath(QStringLiteral("commands.json")));
         QCOMPARE(b.commandList().constFirst().toMap().value(QStringLiteral("name")).toString(), QStringLiteral("大小"));
     }
 
     void viewActionsComeBack()
     {
-        FileActions a;
+        FileActions a(nullptr);
         QSignalSpy view_(&a, &FileActions::viewRequested);
         QVERIFY(a.run(QStringLiteral("rename"), view(src, {src + QStringLiteral("/r.txt")})));
         QVERIFY(a.run(QStringLiteral("delete"), view(src, {src + QStringLiteral("/r.txt")})));

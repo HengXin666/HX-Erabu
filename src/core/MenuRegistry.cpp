@@ -102,6 +102,8 @@ bool MenuRegistry::applies(const MenuAction &a, const MenuContext &c) const
 {
     if (!(a.targets & quint8(c.target)))
         return false;
+    if (!(a.where & (c.inArchive ? MenuWhere::InArchive : MenuWhere::OnDisk)))
+        return false;
     if (!a.mimeTypes.isEmpty()) {
         if (c.items.isEmpty())
             return false;
@@ -130,7 +132,7 @@ QList<MenuEntry> MenuRegistry::build(const MenuContext &context) const
     for (const MenuAction *a : std::as_const(shown)) {
         MenuEntry e;
         e.id = a->id;
-        e.text = a->text;
+        e.text = a->label ? a->label(context) : a->text;
         e.icon = a->icon;
         e.shortcut = a->shortcut;
         e.danger = a->danger;

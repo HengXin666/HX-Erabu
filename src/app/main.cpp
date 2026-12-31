@@ -9,22 +9,34 @@
 //   hx-erabu bench --soak N        open/close latency and memory of the running service (--idle S, --via-portal)
 //   hx-erabu --shot DIR            render the picker for a set of requests to PNGs and quit (--theme, --folder)
 //   hx-erabu --self-test           load the UI without a window and quit (CI smoke test)
+//   hx-erabu extract --gui [--to here|subdir | -o DIR] ARCHIVE...   extract with a small progress window (Dolphin's
+//                                  service menu); questions (password, existing file) are asked in it
+//   hx-erabu --install-integration archive MimeTypes, Dolphin's extract service menu, split-volume MIME globs and the
+//                                  icon under ~/.local/share, Exec pointing at this AppImage; --uninstall-integration
+//                                  removes them. The first browse run installs them unless they were uninstalled
 // --portal options: --test-hooks (TestAccept, TestHang over D-Bus), --bus-name NAME (a second instance for tests)
 // Under systemd WatchdogSec= the service pings the watchdog from its event loop (Watchdog.h)
 #include "Bench.h"
 #include "CompressActions.h"
 #include "CompressCli.h"
 #include "DBusPlain.h"
+#include "ArchiveCache.h"
+#include "ArchiveMenu.h"
+#include "ArchiveTasks.h"
 #include "DesktopFiles.h"
+#include "EngineTask.h"
+#include "ExtractUi.h"
 #include "ExtractCli.h"
 #include "FileActions.h"
 #include "SecretService.h"
 #include "ImageProviders.h"
+#include "Integration.h"
 #include "PickCli.h"
 #include "Picker.h"
 #include "PortalService.h"
 #include "Shooter.h"
 #include "Stats.h"
+#include "Vault.h"
 #include "Watchdog.h"
 
 #include <HxUi/HxUi.h>
@@ -38,7 +50,11 @@
 #include <QIcon>
 #include <QImageReader>
 #include <QLoggingCategory>
+#include <QProcess>
+#include <QStandardPaths>
 #include <QQmlApplicationEngine>
+#include <QQmlComponent>
+#include <QTemporaryDir>
 #include <QQuickWindow>
 #include <QUrl>
 
@@ -49,6 +65,74 @@ void isolateState(const QString &tag)
     const QString base = QDir::temp().filePath(QStringLiteral("hx-erabu-") + tag);
     QDir().mkpath(base);
     qputenv("XDG_STATE_HOME", QFile::encodeName(base + QStringLiteral("/state")));
+}
+
+// best effort: refresh the caches that read the files the integration wrote (each tool is optional)
+void refreshDesktopCaches(const QString &dataHome, bool wait)
+{
+    const QList<QStringList> tools = {{QStringLiteral("update-mime-database"), dataHome + QStringLiteral("/mime")},
+                                      {QStringLiteral("update-desktop-database"), dataHome + QStringLiteral("/applications")},
+                                      {QStringLiteral("kbuildsycoca6")}};
+    for (const QStringList &t : tools) {
+        if (QStandardPaths::findExecutable(t.first()).isEmpty())
+            continue;
+        if (!wait) {
+            QProcess::startDetached(t.first(), t.mid(1));
+            continue;
+        }
+        QProcess p;
+        p.setProcessChannelMode(QProcess::ForwardedErrorChannel);
+        p.start(t.first(), t.mid(1));
+        p.waitForFinished(30000);
+    }
+}
+
+int runIntegration(bool install)
+{
+    const QString home = erabu::integration::defaultDataHome();
+    QTextStream out(stdout);
+    if (!install) {
+        for (const QString &f : erabu::integration::uninstall(home))
+            out << "removed " << f << "\n";
+        refreshDesktopCaches(home, true);
+        return 0;
+    }
+    QString error;
+    for (const QString &f : erabu::integration::install(home, erabu::integration::selfExec(), &error))
+        out << "wrote " << f << "\n";
+    refreshDesktopCaches(home, true);
+    if (!error.isEmpty()) {
+        QTextStream(stderr) << "hx-erabu: " << error << "\n";
+        return 1;
+    }
+    return 0;
+}
+
+// --self-test: what QML sees is what main() set up. Each singleton QML resolves must be main()'s instance (a QML
+// singleton with a public default constructor is built by QML itself, which once hid the archive rows of the
+// context menu), and the context menu QML asks for on an archive carries the archive rows. "" when all hold
+QString selfTestQml(QQmlEngine &engine, const QList<std::pair<const char *, QObject *>> &singletons)
+{
+    QStringList bad;
+    for (const auto &[name, object] : singletons) {
+        if (engine.singletonInstance<QObject *>(QStringLiteral("HxErabu"), QString::fromLatin1(name)) != object)
+            bad.append(QString::fromLatin1(name) + QStringLiteral(" is not main()'s"));
+    }
+    QTemporaryDir dir;
+    QFile zip(dir.filePath(QStringLiteral("probe.zip")));
+    zip.open(QIODevice::WriteOnly);
+    zip.close();
+    QQmlComponent c(&engine);
+    c.setData("import QtQuick\nimport HxErabu\nQtObject { function ids(f, p) { return FileActions.menu({ folder: f, paths: [p] }).map(e => e.id); } }",
+              QUrl(QStringLiteral("qrc:/self-test.qml")));
+    std::unique_ptr<QObject> probe(c.create());
+    QVariant ids;
+    if (!probe || !QMetaObject::invokeMethod(probe.get(), "ids", Q_RETURN_ARG(QVariant, ids), Q_ARG(QVariant, dir.path()),
+                                             Q_ARG(QVariant, zip.fileName())))
+        bad.append(QStringLiteral("menu probe failed: ") + c.errorString().trimmed());
+    else if (!ids.toStringList().contains(QStringLiteral("archive.open")))
+        bad.append(QStringLiteral("no archive rows in the QML menu (") + ids.toStringList().join(u',') + u')');
+    return bad.join(QStringLiteral("; "));
 }
 
 QQuickWindow *loadUi(QQmlApplicationEngine &engine)
@@ -80,10 +164,17 @@ int main(int argc, char *argv[])
         return erabu::runCompressCli(app.arguments().mid(2));
     }
     if (first == QLatin1String("extract")) {
+        for (int i = 2; i < argc; ++i)
+            if (qstrcmp(argv[i], "--gui") == 0)
+                return erabu::runExtractUi(argc, argv);
         QCoreApplication app(argc, argv);
         QCoreApplication::setApplicationName(QStringLiteral("hx-erabu"));
         erabu::installSecretServiceVault();
         return erabu::runExtractCli(app.arguments().mid(2));
+    }
+    if (first == QLatin1String("--install-integration") || first == QLatin1String("--uninstall-integration")) {
+        QCoreApplication app(argc, argv);
+        return runIntegration(first == QLatin1String("--install-integration"));
     }
 
     QQuickWindow::setDefaultAlphaBuffer(true);
@@ -135,8 +226,23 @@ int main(int argc, char *argv[])
 
     erabu::Picker picker(erabu::ViewStore::defaultFile());
     erabu::Picker::setInstance(&picker);
-    erabu::FileActions actions;
+    erabu::FileActions actions(nullptr);
     erabu::FileActions::setInstance(&actions);
+    erabu::ArchiveTasks tasks(erabu::makeEngineTask);
+    erabu::ArchiveTasks::setInstance(&tasks);
+    picker.archive()->setTasks(&tasks);
+    // the archive rows of the context menu; disguised archives are recognised by a cached quick detect
+    erabu::DetectCache detectCache;
+    erabu::addArchiveActions(actions.registry(), *picker.archive(), detectCache);
+    actions.setArchiveView([&picker](const QString &folder) { return picker.archive()->contains(folder); },
+                           [&picker](const QString &path) { return picker.archive()->isFolder(path); });
+    // files taken out of archives for preview / open: on quit only what was used in the last minutes stays
+    const auto quit = [](int code) {
+        erabu::archivecache::prune(erabu::archivecache::root(), 0, erabu::archivecache::kKeepOnQuitMs);
+        return code;
+    };
+    erabu::Vault vault(nullptr);
+    erabu::Vault::setInstance(&vault);
     // 压缩为 zip / 7z / 压缩到… in the context menu, their jobs in the task panel
     erabu::Compressor compressor(actions);
     erabu::Compressor::setInstance(&compressor);
@@ -146,9 +252,10 @@ int main(int argc, char *argv[])
     picker.setUiAvailable(window != nullptr);
 
     if (p.isSet(selfTest)) {
+        const QString qml = selfTestQml(engine, {{"Picker", &picker}, {"FileActions", &actions}, {"ArchiveTasks", &tasks}, {"Vault", &vault}, {"Compressor", &compressor}});
         QTextStream(stdout) << "hx-erabu " << ERABU_VERSION << " ui " << (window ? "ok" : "FAILED") << " places "
-                            << picker.places().size() << "\n";
-        return window ? 0 : 1;
+                            << picker.places().size() << " qml " << (qml.isEmpty() ? QStringLiteral("ok") : qml) << "\n";
+        return window && qml.isEmpty() ? 0 : 1;
     }
     if (shooting) {
         if (!window)
@@ -166,10 +273,18 @@ int main(int argc, char *argv[])
         if (!window)
             return 1;
         QGuiApplication::setQuitOnLastWindowClosed(true);
+        const QString dataHome = erabu::integration::defaultDataHome();
+        if (!erabu::integration::installed(dataHome) && !erabu::integration::declined(dataHome)) {
+            QString error;
+            erabu::integration::install(dataHome, erabu::integration::selfExec(), &error);
+            refreshDesktopCaches(dataHome, false);
+            if (!error.isEmpty())
+                qWarning("hx-erabu: desktop integration: %s", qPrintable(error));
+        }
         // the desktop entry passes %U: a local path or a file:// URL
         const QString arg = p.positionalArguments().value(0);
         picker.browse(arg.startsWith(QLatin1String("file:")) ? QUrl(arg).toLocalFile() : arg);
-        return app.exec();
+        return quit(app.exec());
     }
 
     // a UI that failed to load still serves: every call is forwarded to KDE (PortalService checks available())
@@ -190,5 +305,5 @@ int main(int argc, char *argv[])
     }
     if (const int ms = erabu::startWatchdog(&app))
         qInfo("hx-erabu: systemd watchdog ping every %d ms", ms);
-    return app.exec();
+    return quit(app.exec());
 }

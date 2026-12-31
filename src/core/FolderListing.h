@@ -45,10 +45,13 @@ struct Entry
     bool hidden = false;       // dot file
     bool noise = false;        // HideRules
     bool statted = false;      // size and mtime are real
+    bool locked = false;       // inside an archive: encrypted, no password known yet
+    qint64 packed = -1;        // inside an archive: compressed size, -1 unknown
 
     bool sameData(const Entry &o) const
     {
-        return size == o.size && mtime == o.mtime && isDir == o.isDir && statted == o.statted;
+        return size == o.size && mtime == o.mtime && isDir == o.isDir && statted == o.statted && locked == o.locked
+               && packed == o.packed;
     }
 };
 

@@ -82,7 +82,7 @@ private slots:
         m_folder = m_d.filePath(QStringLiteral("文件夹"));
         write(m_folder + QStringLiteral("/照片.jpg"), QByteArray(50000, 'j'));
         write(m_folder + QStringLiteral("/sub/a.txt"), "a\n");
-        m_actions = std::make_unique<FileActions>();
+        m_actions = std::make_unique<FileActions>(nullptr);
         m_compressor = std::make_unique<Compressor>(*m_actions);
         Compressor::setInstance(m_compressor.get());
     }

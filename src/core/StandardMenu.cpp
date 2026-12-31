@@ -54,7 +54,7 @@ void addStandardActions(MenuRegistry &r, const StandardMenuHooks &hooks)
 
     // open
     add({.id = QString::fromLatin1(action::Open), .text = tr("打开"), .icon = QStringLiteral("external-link"),
-         .shortcut = QStringLiteral("Enter"), .group = MenuGroup::Open, .order = 0, .targets = kAnyItem});
+         .shortcut = QStringLiteral("Enter"), .group = MenuGroup::Open, .order = 0, .targets = kAnyItem, .where = MenuWhere::Anywhere});
     add({.id = QString::fromLatin1(action::OpenNewTab), .text = tr("在新标签页打开"), .icon = QStringLiteral("plus"),
          .group = MenuGroup::Open, .order = 1, .targets = T(MenuTarget::Folder) | T(MenuTarget::Multi),
          .visible = [](const MenuContext &c) { return c.hasTabs && allFolders(c); }});
@@ -151,15 +151,17 @@ void addStandardActions(MenuRegistry &r, const StandardMenuHooks &hooks)
     // selection
     add({.id = QString::fromLatin1(action::SelectAll), .text = tr("全选"), .icon = QStringLiteral("list"),
          .shortcut = QStringLiteral("Ctrl+A"), .group = MenuGroup::Select, .order = 0,
-         .targets = T(MenuTarget::Empty) | T(MenuTarget::Multi), .enabled = [](const MenuContext &c) { return c.rowCount > 0; }});
+         .targets = T(MenuTarget::Empty) | T(MenuTarget::Multi), .enabled = [](const MenuContext &c) { return c.rowCount > 0; },
+         .where = MenuWhere::Anywhere});
     add({.id = QString::fromLatin1(action::InvertSelection), .text = tr("反选"), .icon = QStringLiteral("arrow-up-down"),
          .shortcut = QStringLiteral("Ctrl+Shift+A"), .group = MenuGroup::Select, .order = 1,
-         .targets = T(MenuTarget::Empty) | T(MenuTarget::Multi), .enabled = [](const MenuContext &c) { return c.rowCount > 0; }});
+         .targets = T(MenuTarget::Empty) | T(MenuTarget::Multi), .enabled = [](const MenuContext &c) { return c.rowCount > 0; },
+         .where = MenuWhere::Anywhere});
 
     // view
     {
         MenuAction a{.id = QString::fromLatin1(action::SortBy), .text = tr("排序方式"), .icon = QStringLiteral("arrow-down-wide-narrow"),
-                     .group = MenuGroup::View, .order = 0, .targets = T(MenuTarget::Empty)};
+                     .group = MenuGroup::View, .order = 0, .targets = T(MenuTarget::Empty), .where = MenuWhere::Anywhere};
         a.children = [](const MenuContext &c) {
             QList<MenuEntry> out;
             for (auto [key, text] : {std::pair{"name", "名称"}, std::pair{"size", "大小"}, std::pair{"modified", "修改时间"}}) {
@@ -184,7 +186,7 @@ void addStandardActions(MenuRegistry &r, const StandardMenuHooks &hooks)
     }
     add({.id = QString::fromLatin1(action::ShowHidden), .text = tr("显示隐藏文件"), .icon = {},
          .shortcut = QStringLiteral("Ctrl+H"), .group = MenuGroup::View, .order = 1, .targets = T(MenuTarget::Empty),
-         .checked = [](const MenuContext &c) { return c.showHidden; }});
+         .checked = [](const MenuContext &c) { return c.showHidden; }, .where = MenuWhere::Anywhere});
 
     add({.id = QString::fromLatin1(action::Properties), .text = tr("属性"), .icon = QStringLiteral("info"),
          .shortcut = QStringLiteral("Alt+Enter"), .group = MenuGroup::Properties, .order = 0, .targets = kAnyTarget,

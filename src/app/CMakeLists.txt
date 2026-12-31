@@ -4,6 +4,8 @@ qt_add_executable(hx-erabu
     Bench.cpp Bench.h
     CompressCli.cpp CompressCli.h
     DBusPlain.cpp DBusPlain.h
+    EngineTask.cpp EngineTask.h
+    ExtractUi.cpp ExtractUi.h
     ExtractCli.cpp ExtractCli.h
     ImageProviders.cpp ImageProviders.h
     PickCli.cpp PickCli.h
@@ -26,13 +28,14 @@ qt_add_qml_module(hx-erabu
     URI HxErabu
     VERSION 1.0
     QML_FILES ${ERABU_QML}
-    SOURCES Picker.cpp PickerFlow.cpp Picker.h FileActions.cpp FileActions.h CompressActions.cpp CompressActions.h
+    SOURCES Picker.cpp PickerFlow.cpp Picker.h FileActions.cpp FileActions.h ArchiveBrowser.cpp ArchiveBrowser.h
+        ArchiveMenu.cpp ArchiveMenu.h ArchiveTasks.cpp ArchiveTasks.h Vault.cpp Vault.h CompressActions.cpp CompressActions.h
 )
 
 target_include_directories(hx-erabu PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(hx-erabu PRIVATE ERABU_VERSION="${PROJECT_VERSION}")
 target_compile_options(hx-erabu PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra>)
-target_link_libraries(hx-erabu PRIVATE Erabu::Core Qt6::DBus Qt6::Quick Qt6::QuickControls2)
+target_link_libraries(hx-erabu PRIVATE Erabu::Core Qt6::Concurrent Qt6::DBus Qt6::Quick Qt6::QuickControls2)
 hxui_link(hx-erabu)
 
 include(GNUInstallDirs)
@@ -49,9 +52,10 @@ if(ERABU_BUILD_TESTS)
     add_test(NAME tst_app COMMAND tst_app)
 
     # Picker's Pick and Browse roles (accept answers the portal vs opens the file), without QML
-    add_executable(tst_browse tests/tst_browse.cpp Picker.cpp PickerFlow.cpp Picker.h Session.h)
+    add_executable(tst_browse tests/tst_browse.cpp Picker.cpp PickerFlow.cpp Picker.h Session.h
+        ArchiveBrowser.cpp ArchiveBrowser.h ArchiveTasks.cpp ArchiveTasks.h)
     target_include_directories(tst_browse PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(tst_browse PRIVATE Erabu::Core Qt6::Quick Qt6::Test)
+    target_link_libraries(tst_browse PRIVATE Erabu::Core Qt6::Concurrent Qt6::Quick Qt6::Test)
     set_target_properties(tst_browse PROPERTIES AUTOMOC ON)
     add_test(NAME tst_browse COMMAND tst_browse)
     set_tests_properties(tst_browse PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
@@ -63,6 +67,23 @@ if(ERABU_BUILD_TESTS)
     set_target_properties(tst_icons PROPERTIES AUTOMOC ON)
     add_test(NAME tst_icons COMMAND tst_icons)
     set_tests_properties(tst_icons PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+
+    # ArchiveTasks (extract progress, password and conflict questions) against a scripted engine job
+    add_executable(tst_extract tests/tst_extract.cpp ArchiveTasks.cpp ArchiveTasks.h)
+    target_include_directories(tst_extract PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(tst_extract PRIVATE Erabu::Core Qt6::Qml Qt6::Test)
+    set_target_properties(tst_extract PROPERTIES AUTOMOC ON)
+    add_test(NAME tst_extract COMMAND tst_extract)
+
+    # browsing into archives and extracting from the menu, on the real engine (a zip the test writes)
+    add_executable(tst_archivebrowse tests/tst_archivebrowse.cpp Picker.cpp PickerFlow.cpp Picker.h Session.h
+        ArchiveBrowser.cpp ArchiveBrowser.h ArchiveMenu.cpp ArchiveMenu.h ArchiveTasks.cpp ArchiveTasks.h EngineTask.cpp EngineTask.h
+        FileActions.cpp FileActions.h)
+    target_include_directories(tst_archivebrowse PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(tst_archivebrowse PRIVATE Erabu::Core Qt6::Concurrent Qt6::DBus Qt6::Quick Qt6::Test)
+    set_target_properties(tst_archivebrowse PROPERTIES AUTOMOC ON)
+    add_test(NAME tst_archivebrowse COMMAND tst_archivebrowse)
+    set_tests_properties(tst_archivebrowse PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
 
     # compressing from the file manager: Compressor's menu rows and task rows on FileActions, and qml/CompressDialog.qml
     # alone (ERABU_SHOT_DIR=dir saves the dialog in light and dark)
@@ -91,4 +112,10 @@ if(ERABU_BUILD_TESTS)
     set_target_properties(tst_fileactions PROPERTIES AUTOMOC ON)
     add_test(NAME tst_fileactions COMMAND tst_fileactions)
     set_tests_properties(tst_fileactions PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+
+    # the app itself, through QML: the UI loads, every HxErabu singleton QML resolves is main()'s instance and the
+    # context menu QML builds for an archive has the archive rows (a QML-built FileActions once had none)
+    add_test(NAME tst_selftest COMMAND hx-erabu --self-test)
+    set_tests_properties(tst_selftest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60
+        PASS_REGULAR_EXPRESSION "ui ok .* qml ok")
 endif()

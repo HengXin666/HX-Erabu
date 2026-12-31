@@ -45,6 +45,26 @@ Rectangle {
             elide: Text.ElideRight
         }
 
+        RowLayout {
+            // inside an archive: a quiet line on its password state ("已用记住的密码解锁") and what it really is
+            visible: Picker.browsing && Picker.archive.active && (Picker.archive.status !== "" || Picker.archive.description !== "")
+            spacing: Theme.space1
+            Icon {
+                visible: Picker.archive.encrypted
+                name: Picker.archive.locked ? "lock" : "lock-open"
+                size: 13
+                color: Picker.archive.locked ? Theme.warning : Theme.success
+            }
+            Text {
+                objectName: "archiveStatus"
+                text: [Picker.archive.status, Picker.archive.description].filter(x => x).join(" · ")
+                color: Theme.mutedForeground
+                font.pixelSize: Theme.fontSmall
+                elide: Text.ElideRight
+                Layout.maximumWidth: 520
+            }
+        }
+
         Repeater {
             model: Picker.choices
             delegate: RowLayout {

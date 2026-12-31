@@ -1,0 +1,16 @@
+# Dolphin service menu (KIO) for videos and pictures: one row that looks for an archive hidden in the file (a 7z behind
+# a playable mp4, a rar after a jpg) and extracts it into "<name>/"; nothing found → a small window says so and
+# closes. The players, the image viewers and Ark keep their places. `hx-erabu --install-integration` copies it to
+# ~/.local/share/kio/servicemenus with Exec pointing at the running binary or AppImage
+[Desktop Entry]
+Type=Service
+MimeType=video/*;image/*;
+Actions=findHidden;
+X-KDE-Priority=TopLevel
+Icon=hx-erabu
+
+[Desktop Action findHidden]
+Name=HX-Erabu: find and extract a hidden archive
+Name[zh_CN]=HX-Erabu: 查找并解压藏着的压缩包
+Icon=hx-erabu
+Exec=hx-erabu extract --gui --find-hidden %F

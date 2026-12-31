@@ -70,7 +70,10 @@ class FileActions : public QObject
 public:
     using Launcher = std::function<bool(const QStringList &argv, const QString &workingDir)>;
 
-    explicit FileActions(QObject *parent = nullptr);
+    // no default for parent on purpose: QML builds a singleton with a public default constructor itself and only
+    // calls create() when there is none, so a default here gave QML its own FileActions without main()'s archive
+    // rows (tst_qmlsingletons checks that QML gets the instances main() sets)
+    explicit FileActions(QObject *parent);
     ~FileActions() override;
     static void setInstance(FileActions *a);
     static FileActions *instance();
@@ -81,6 +84,13 @@ public:
     // how programs start (default QProcess::startDetached; tests record instead)
     void setLauncher(Launcher l) { m_launch = std::move(l); }
     void setMimeApps(std::unique_ptr<MimeApps> apps) { m_apps = std::move(apps); }
+    // which folders are inside an archive (MenuContext::inArchive) and which paths there are folders; the archive
+    // feature sets them
+    void setArchiveView(std::function<bool(const QString &folder)> inArchive, std::function<bool(const QString &path)> isDir)
+    {
+        m_inArchive = std::move(inArchive);
+        m_archiveDir = std::move(isDir);
+    }
     // where the user's commands are kept (default $XDG_CONFIG_HOME/hx-erabu/commands.json)
     void setCommandsFile(const QString &file);
 
@@ -180,6 +190,8 @@ private:
     MimeApps &apps() const;
 
     MenuRegistry m_registry;
+    std::function<bool(const QString &)> m_inArchive;
+    std::function<bool(const QString &)> m_archiveDir;
     MenuContext m_last;
     Launcher m_launch;
     mutable std::unique_ptr<MimeApps> m_apps;

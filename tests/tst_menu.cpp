@@ -177,6 +177,30 @@ private slots:
         QVERIFY(!find(f.registry.build(context(d.path(), {zip})), QStringLiteral("archive.extractHere")));
     }
 
+    void insideAnArchive()
+    {
+        QTemporaryDir d;
+        Fixture f;
+        f.registry.add({.id = QStringLiteral("archive.extractSelected"), .text = QStringLiteral("解压选中的"), .group = MenuGroup::Archive,
+                        .targets = kAnyItem, .run = [](const MenuContext &, const QString &) {},
+                        .label = [](const MenuContext &c) { return QStringLiteral("解压选中的 %1 项").arg(c.items.size()); },
+                        .where = MenuWhere::InArchive});
+        const QString zip = d.filePath(QStringLiteral("a.zip"));
+        const MenuItemInfo inner{zip + QStringLiteral("/CG/a.png"), QStringLiteral("image/png"), false};
+        MenuContext c = context(zip + QStringLiteral("/CG"), {inner});
+        c.inArchive = true;
+        // the items are not files: only open and the archive's own rows
+        QCOMPARE(ids(f.registry.build(c)), (QStringList{QStringLiteral("open"), QStringLiteral("-"), QStringLiteral("archive.extractSelected")}));
+        QCOMPARE(f.registry.build(c).last().text, QStringLiteral("解压选中的 1 项"));
+        QVERIFY(!f.registry.trigger(QStringLiteral("trash"), c));
+        MenuContext empty = context(zip, {});
+        empty.inArchive = true;
+        QCOMPARE(ids(f.registry.build(empty)), (QStringList{QStringLiteral("selectAll"), QStringLiteral("invertSelection"), QStringLiteral("-"),
+                                                            QStringLiteral("sortBy"), QStringLiteral("showHidden")}));
+        // and on disk the archive row stays out
+        QVERIFY(!find(f.registry.build(context(d.path(), {{zip, QStringLiteral("application/zip"), false}})), QStringLiteral("archive.extractSelected")));
+    }
+
     void customCommands()
     {
         QTemporaryDir d;

@@ -1,0 +1,28 @@
+# Dolphin service menu (KIO): extract or browse an archive with HX-Erabu. `hx-erabu --install-integration` copies it to
+# ~/.local/share/kio/servicemenus with every Exec pointing at the running binary or AppImage
+[Desktop Entry]
+Type=Service
+MimeType=application/zip;application/x-7z-compressed;application/vnd.rar;application/x-rar;application/x-tar;application/x-compressed-tar;application/x-bzip-compressed-tar;application/x-bzip2-compressed-tar;application/x-xz-compressed-tar;application/x-zstd-compressed-tar;application/x-lzma-compressed-tar;application/x-lz4-compressed-tar;application/x-lzip-compressed-tar;application/gzip;application/x-bzip2;application/x-xz;application/zstd;application/x-lzma;application/x-cpio;application/x-iso9660-image;application/x-cd-image;application/vnd.ms-cab-compressed;application/x-arj;application/x-lha;application/x-lzh-compressed;application/x-hx-erabu-volume;
+Actions=extractHere;extractSubdir;openFolder;
+X-KDE-Submenu=HX-Erabu
+X-KDE-Submenu[zh_CN]=HX-Erabu
+X-KDE-Priority=TopLevel
+Icon=hx-erabu
+
+[Desktop Action extractHere]
+Name=Extract here
+Name[zh_CN]=解压到这里
+Icon=archive-extract
+Exec=hx-erabu extract --gui --to here %F
+
+[Desktop Action extractSubdir]
+Name=Extract into a folder named after the archive
+Name[zh_CN]=解压到 "包名/"
+Icon=archive-extract
+Exec=hx-erabu extract --gui --to subdir %F
+
+[Desktop Action openFolder]
+Name=Open as folder in HX-Erabu
+Name[zh_CN]=用 HX-Erabu 打开为文件夹
+Icon=hx-erabu
+Exec=hx-erabu %f

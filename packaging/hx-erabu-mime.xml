@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Split archive volumes shared-mime-info has no glob for (it knows *.7z.001 and *.rar), so Dolphin offers
+     HX-Erabu's service menu on them too. Installed to ~/.local/share/mime/packages by the install-integration option -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-hx-erabu-volume">
+    <comment>Split archive volume</comment>
+    <comment xml:lang="zh_CN">分卷压缩包</comment>
+    <generic-icon name="package-x-generic"/>
+    <glob pattern="*.001" weight="40"/>
+    <glob pattern="*.z01" weight="40"/>
+    <glob pattern="*.r00" weight="40"/>
+  </mime-type>
+</mime-info>

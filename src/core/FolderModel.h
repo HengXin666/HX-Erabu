@@ -2,7 +2,8 @@
 // the view parameters to the worker thread and replays the worker's steps (FolderListing.h) as model signals.
 // Listing, statting, filtering (type filter, hidden files, noise rules, typed text), natural sorting and inotify
 // diffs all run on the worker; the GUI thread holds one immutable View and does O(changed rows) per update.
-// Setters return at once; the rows follow when the worker answers (settled() says the newest request is in)
+// Setters return at once; the rows follow when the worker answers (settled() says the newest request is in).
+// An archive's inside comes through the same model: showEntries hands the worker entries someone else listed
 #pragma once
 
 #include "FileFilter.h"
@@ -37,7 +38,8 @@ class FolderModel : public QAbstractListModel
 
 public:
     enum Role { NameRole = Qt::UserRole + 1, PathRole, UrlRole, IsDirRole, SizeRole, SizeTextRole, ModifiedRole,
-                ModifiedTextRole, MimeRole, IconRole, ThumbRole, DimRole, SourceRole, TitleRole, SubtitleRole, CompactRole };
+                ModifiedTextRole, MimeRole, IconRole, ThumbRole, DimRole, SourceRole, TitleRole, SubtitleRole, CompactRole,
+                PackedTextRole, RatioTextRole, LockedRole };
     Q_ENUM(Role)
 
     explicit FolderModel(QObject *parent = nullptr);
@@ -49,6 +51,10 @@ public:
 
     QString folder() const { return m_folder; }
     void setFolder(const QString &folder);
+    // a listing someone else makes (the inside of an archive): the worker filters and sorts it as a folder read
+    // from disk, with no disk reads and no watch. Called again with the same folder as more entries stream in or
+    // a lock comes off; folder must not exist on disk (it goes through the archive file)
+    void showEntries(const QString &folder, std::vector<Entry> entries, bool loading, const QString &error = {});
     bool showHidden() const { return m_params.showHidden; }
     void setShowHidden(bool on);
     bool showNoise() const { return m_params.showNoise; }
@@ -125,6 +131,7 @@ private:
     QString m_error;
     QSharedPointer<const IconTheme> m_theme;
     mutable QHash<QString, Lazy> m_lazy;
+    bool m_external = false; // the rows came from showEntries
 };
 
 } // namespace erabu
