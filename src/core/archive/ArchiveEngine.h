@@ -70,13 +70,6 @@ enum class VolumeScheme {
 };
 Q_ENUM_NS(VolumeScheme)
 
-struct VolumeSet {
-    VolumeScheme scheme = VolumeScheme::Single;
-    QStringList volumes;   // absolute paths in archive order, the first one first; present parts only
-    QStringList missing;   // expected names that are not on disk ("name.part3.rar"); non-empty = cannot extract all
-    qint64 totalBytes = 0; // sum of the present parts
-    bool complete() const { return missing.isEmpty(); }
-};
 
 // How the archive hides inside the file. The extension is never trusted: every kind below is found from the bytes.
 enum class Disguise {
@@ -89,16 +82,51 @@ enum class Disguise {
                    // unknown element; found by walking the container structure
     Embedded,      // found by the deep signature scan somewhere in the middle (no structure explains it)
     Sfx,           // an executable stub before the archive (self-extractor)
+    Obfuscated,    // bytes reversed / XORed / inverted / shifted by a share tool (whole file or its first bytes)
+    Repaired,      // the signature or first local header was changed or wiped, or zip entries carry a fake
+                   // encryption flag (伪加密); restored from the archive's own structure (header CRC, central dir)
 };
 Q_ENUM_NS(Disguise)
 
-// The archive's bytes as a view of the file: [offset, offset + length), with the first head.size() bytes replaced
-// by `head` (Apate). Backends read through this view; nothing is copied unless 7zz has to read a disguised archive,
-// then the view is materialized once to a temp file next to the destination.
+// Simple byte obfuscation share tools put on a whole archive or its first bytes, undone on the fly. Applied in this
+// order to the bytes of the payload range: reversed, then XOR with the key repeated, then minus `add`.
+struct Obfuscation {
+    bool reversed = false;     // the bytes are stored back to front (FileReverse-Tools, CTF "逆序")
+    QByteArray xorKey;         // XOR with this key repeated from the payload start (1-8 bytes; FF = 取反)
+    quint8 add = 0;            // every byte had `add` added ("逐字节加 N")
+    qint64 limit = -1;         // only the first `limit` bytes are changed (Header Flipper: 60, 1 MiB tools); -1 = all
+    bool none() const { return !reversed && xorKey.isEmpty() && add == 0; }
+};
+
+// The archive's bytes as a view of the file: [offset, offset + length), de-obfuscated, with the first head.size()
+// bytes replaced by `head` (Apate, a repaired signature or local header) and each patch laid over its position
+// (zip pseudo-encryption flags cleared). Backends read through this view; nothing is copied unless 7zz has to read a
+// disguised archive, then the view is materialized once to a temp file next to the destination.
+struct Patch {
+    qint64 at = 0;             // position in the view
+    QByteArray bytes;
+};
 struct Payload {
     qint64 offset = 0;
     qint64 length = -1;        // -1 = to the end of the file
-    QByteArray head;           // Apate: the restored original head; empty otherwise
+    QByteArray head;           // Apate: the restored original head; a repaired header; empty otherwise
+    Obfuscation obfuscation;
+    QList<Patch> patches;      // sorted by position, not overlapping
+    bool plain() const { return offset == 0 && length < 0 && head.isEmpty() && obfuscation.none() && patches.isEmpty(); }
+};
+
+struct VolumeSet {
+    VolumeScheme scheme = VolumeScheme::Single;
+    QStringList volumes;   // absolute paths in archive order, the first one first; present parts only
+    QStringList missing;   // expected names that are not on disk ("name.part3.rar"); non-empty = cannot extract all
+    qint64 totalBytes = 0; // sum of the present parts
+    // Each volume's own payload, in the order of `volumes`, when any volume is disguised (every part appended to a
+    // video, every part Apate-masked); empty when every volume is the plain archive bytes.
+    QList<Payload> parts;
+    // The names are not the scheme's own (a.mp4 + a.mp4.002, x.part1.mp4, x.7z.001删): 7zz gets links or copies
+    // under the scheme's names.
+    bool renamedParts = false;
+    bool complete() const { return missing.isEmpty(); }
 };
 
 enum class DetectDepth {
@@ -116,13 +144,27 @@ struct Detection {
     QString description;       // for the UI: "已识别: 伪装成视频的 7z (Apate, 原文件头已还原)"
     VolumeSet volumes;         // always filled; Single with the file itself for a one-part archive
     bool isArchive() const { return format != Format::Unknown; }
-    bool plainFile() const { return payload.offset == 0 && payload.length < 0 && payload.head.isEmpty(); }
+    qint64 scanEnd = -1;       // Deep: where the full scan stopped (file size = whole file); -1 = no full scan
+    bool plainFile() const { return payload.plain(); }
 };
 
-// Never throws; Format::Unknown when nothing archive-like is found. Quick is cheap enough for the UI thread on a
-// local disk; Deep reads the whole file and belongs on a worker (the CLI and extract() use Deep when Quick finds
-// nothing). Several candidates are verified in turn (the first one a backend can list wins).
+class Control;
+
+struct DetectOptions {
+    DetectDepth depth = DetectDepth::Quick;
+    Control *control = nullptr;                              // Deep: pause / cancel the full scan
+    std::function<void(qint64 done, qint64 total)> progress; // Deep: bytes of the full scan, ~10/s
+    qint64 scanFrom = 0;       // Deep: resume a full scan (a previous Detection::scanEnd)
+    qint64 scanLimit = -1;     // Deep: scan at most this many bytes, then stop with scanEnd < size (-1 = no limit)
+    bool volumes = true;       // look for sibling volumes (a few stat calls); the folder marker turns it off
+};
+
+// Never throws; Format::Unknown when nothing archive-like is found. Quick reads the head, the tail and the carrier's
+// structure (KiB, independent of the file size): cheap enough for the UI thread on a local disk. Deep adds a
+// streaming signature scan of the whole file (~disk speed) and 7zz's parser; run it on a worker (DetectJob), the CLI
+// and extract() use it when Quick finds nothing. Several candidates are verified in turn.
 Detection detect(const QString &path, DetectDepth depth = DetectDepth::Quick);
+Detection detect(const QString &path, const DetectOptions &options);
 
 // Detection for a name only (extension and volume pattern), for icons in a folder listing without opening the file
 Format guessFromName(const QString &fileName);
@@ -448,8 +490,76 @@ private:
     std::unique_ptr<Private> d;
 };
 
+// Deep detection off the UI thread: Quick first (finished at once when it already knows), then the full scan on a
+// low-priority worker. progress() ~10/s; cancel() stops the scan, finished() then carries scanEnd < size.
+class DetectJob : public QObject {
+    Q_OBJECT
+public:
+    explicit DetectJob(QString path, QObject *parent = nullptr);
+    DetectJob(QString path, DetectOptions options, QObject *parent = nullptr); // options.depth is forced to Deep
+    ~DetectJob() override; // cancels and waits
+    void start();
+    void cancel();
+
+Q_SIGNALS:
+    void progress(qint64 done, qint64 total);
+    void finished(const erabu::archive::Detection &detection);
+
+private:
+    struct Private;
+    std::unique_ptr<Private> d;
+};
+
+// ---- "this file holds an archive" marks for a file manager (docs/archive-marker.md) ---------------------------
+// Cheap and asynchronous: one low-priority worker runs a bounded Quick detection (head, tail and container structure,
+// no volume lookup, no full scan) for each requested file and reports the files that hold an archive under another
+// face (a video, an image, a renamed or obfuscated file). Results are cached by path + size + mtime, so re-listing
+// a folder costs nothing; a folder change drops what is still queued. Listing never waits on it.
+
+struct ArchiveMark {
+    QString path;
+    Format format = Format::Unknown;
+    Disguise disguise = Disguise::None;
+    QString carrierMime;        // what the file pretends to be (video/mp4); empty for renamed/obfuscated
+    QString description;        // Detection::description, for a tooltip
+    bool volume = false;        // looks like a part of a multi-volume set (the full set is known after detect())
+};
+
+class ArchiveMarker : public QObject {
+    Q_OBJECT
+public:
+    explicit ArchiveMarker(QObject *parent = nullptr);
+    ~ArchiveMarker() override; // drops the queue and waits for the file in flight
+
+    // Queue files (any order; duplicates and cached files are skipped). Directories, files under 64 bytes and plain
+    // archives whose name already says so (guessFromName) are skipped: their icon comes from the name.
+    void request(const QStringList &paths);
+    // Forget everything queued (the view changed folder); results of the file in flight are still delivered
+    void clearQueue();
+    // Synchronous cache lookup (no I/O but one stat): nullopt = not checked yet or changed since; a value with
+    // format Unknown = checked, holds no archive
+    std::optional<ArchiveMark> cached(const QString &path) const;
+    int pending() const;
+
+    // Bytes scanned per carrier region (mp4 box, the bytes after a video, ...) besides the head/tail/structure
+    // checks, which always run (default 1 MiB; detect() Quick uses 64 MiB)
+    void setScanBudget(qint64 bytes);
+
+Q_SIGNALS:
+    // Batched (at most ~10 batches/s), only files that hold an archive; on the marker's thread
+    void marked(const QList<erabu::archive::ArchiveMark> &marks);
+    // Every requested file is checked (cache hits included)
+    void idle();
+
+private:
+    struct Private;
+    std::unique_ptr<Private> d;
+};
+
 } // namespace erabu::archive
 
+Q_DECLARE_METATYPE(erabu::archive::Detection)
+Q_DECLARE_METATYPE(erabu::archive::ArchiveMark)
 Q_DECLARE_METATYPE(erabu::archive::SniffResult)
 Q_DECLARE_METATYPE(erabu::archive::Entry)
 Q_DECLARE_METATYPE(erabu::archive::PasswordPrompt)

@@ -63,7 +63,7 @@ SniffResult sniffWithProgress(const Detection &d, const QList<Candidate> &cands,
                 return Status::IoError;
             file = carved;
         } else {
-            file = d.volumes.scheme == VolumeScheme::ZipSplit ? d.volumes.volumes.constLast() : d.volumes.volumes.value(0, d.path);
+            file = openPath(d);
         }
         return Status::Ok;
     };
@@ -173,8 +173,7 @@ SniffResult sniffWithProgress(const Detection &d, const QList<Candidate> &cands,
     doneCv.notify_one();
     if (watcher.joinable())
         watcher.join();
-    if (!carved.isEmpty())
-        QFile::remove(carved);
+    dropMaterialized(carved);
 
     res.tried = tried.load();
     res.cheapRejected = cheapRejected.load();

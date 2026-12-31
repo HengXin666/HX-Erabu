@@ -20,6 +20,7 @@
 #include <QtEndian>
 
 #include <fcntl.h>
+#include <functional>
 #include <thread>
 #include <unistd.h>
 
@@ -100,6 +101,7 @@ QByteArray rawZip(const QList<QPair<QByteArray, QByteArray>> &items)
 }
 
 // rippod/apate one-click: the whole mask over the head, the original head reversed at the end, then the mask size
+// (an original shorter than the mask: [mask][original reversed][mask size])
 QByteArray apate(const QByteArray &original, const QByteArray &mask)
 {
     QByteArray head = original.left(mask.size());
@@ -107,6 +109,62 @@ QByteArray apate(const QByteArray &original, const QByteArray &mask)
     QByteArray len(4, 0);
     qToLittleEndian<qint32>(qint32(mask.size()), len.data());
     return mask + original.mid(mask.size()) + head + len;
+}
+
+quint32 crc32Of(const QByteArray &data)
+{
+    quint32 c = 0xFFFFFFFF;
+    for (char ch : data) {
+        c ^= quint8(ch);
+        for (int k = 0; k < 8; ++k)
+            c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+    }
+    return ~c;
+}
+
+// offset of the first top-level mp4 box of this type, -1 when absent
+qint64 boxAt(const QByteArray &mp4, const char *type)
+{
+    for (qint64 pos = 0; pos + 8 <= mp4.size();) {
+        const quint32 size = qFromBigEndian<quint32>(mp4.constData() + pos);
+        if (mp4.mid(pos + 4, 4) == type)
+            return pos;
+        if (size < 8)
+            return -1;
+        pos += size;
+    }
+    return -1;
+}
+
+// add delta to every stco/co64 chunk offset in moov (what a tool must do after inserting bytes before the media)
+bool shiftChunkOffsets(QByteArray &mp4, qint64 delta)
+{
+    int changed = 0;
+    std::function<void(qint64, qint64)> walk = [&](qint64 from, qint64 to) {
+        for (qint64 pos = from; pos + 8 <= to;) {
+            const quint32 size = qFromBigEndian<quint32>(mp4.constData() + pos);
+            const QByteArray type = mp4.mid(pos + 4, 4);
+            if (size < 8 || pos + size > to)
+                return;
+            if (type == "moov" || type == "trak" || type == "mdia" || type == "minf" || type == "stbl") {
+                walk(pos + 8, pos + size);
+            } else if (type == "stco" || type == "co64") {
+                const quint32 n = qFromBigEndian<quint32>(mp4.constData() + pos + 12);
+                const int w = type == "stco" ? 4 : 8;
+                for (quint32 i = 0; i < n; ++i) {
+                    char *e = mp4.data() + pos + 16 + qint64(i) * w;
+                    if (w == 4)
+                        qToBigEndian<quint32>(quint32(qFromBigEndian<quint32>(e) + delta), e);
+                    else
+                        qToBigEndian<quint64>(quint64(qFromBigEndian<quint64>(e) + delta), e);
+                }
+                ++changed;
+            }
+            pos += size;
+        }
+    };
+    walk(0, mp4.size());
+    return changed > 0;
 }
 
 QStringList files(const QString &root)
@@ -170,6 +228,23 @@ class TstArchive : public QObject {
         if (!run(sz, args, payload))
             return {};
         return path(name);
+    }
+
+    // a 7z of the payload (plus 230 KiB of noise) split into `volume`-sized parts: name.7z.001 ...
+    QStringList split7z(const QString &dir, const QString &volume, const QString &password)
+    {
+        QDir(dir).removeRecursively();
+        QDir().mkpath(dir);
+        writeFile(payload + QStringLiteral("/sub/noise.bin"), randomBytes(230 * 1024, 17));
+        const bool ok = run(sz, {QStringLiteral("a"), QStringLiteral("-bso0"), QStringLiteral("-bsp0"), QStringLiteral("-mx0"), QStringLiteral("-v") + volume,
+                                 QStringLiteral("-p") + password, dir + QStringLiteral("/game.7z"), QStringLiteral("a.txt"), QStringLiteral("sub")}, payload);
+        QFile::remove(payload + QStringLiteral("/sub/noise.bin"));
+        if (!ok)
+            return {};
+        QStringList out;
+        for (const QString &n : QDir(dir).entryList({QStringLiteral("game.7z.*")}, QDir::Files, QDir::Name))
+            out.append(dir + QLatin1Char('/') + n);
+        return out;
     }
 
     bool playable(const QString &file)
@@ -508,6 +583,469 @@ private Q_SLOTS:
         const Detection dx = detect(g, DetectDepth::Deep);
         QCOMPARE(dx.format, Format::Xz);
         QCOMPARE(dx.payload.offset, 100000);
+    }
+
+    // ---- volume sets that wear a disguise (#29) ------------------------------------------------------------------
+
+    void disguisedVolumes_data()
+    {
+        QTest::addColumn<QString>("how");
+        QTest::newRow("renamed a.mp4 + a.mp4.002") << QStringLiteral("renamed");
+        QTest::newRow("tail scribbled x.7z.001删") << QStringLiteral("scribbled");
+        QTest::newRow("each part after a video") << QStringLiteral("appended");
+        QTest::newRow("each part Apate") << QStringLiteral("apate");
+    }
+    void disguisedVolumes()
+    {
+        QFETCH(QString, how);
+        if (sz.isEmpty() || mp4.isEmpty())
+            QSKIP("needs 7zz and ffmpeg");
+        const QString dir = path(QStringLiteral("dv-") + how);
+        const QStringList vols = split7z(dir, QStringLiteral("64k"), QStringLiteral("PW-dv"));
+        QVERIFY(vols.size() >= 3);
+        QStringList names;
+        for (int i = 0; i < vols.size(); ++i) {
+            QString name;
+            QByteArray bytes = readFile(vols[i]);
+            if (how == QLatin1String("renamed")) {
+                name = i == 0 ? QStringLiteral("a.mp4") : QStringLiteral("a.mp4.%1").arg(i + 1, 3, 10, QLatin1Char('0'));
+            } else if (how == QLatin1String("scribbled")) {
+                name = QFileInfo(vols[i]).fileName() + QStringLiteral("删");
+            } else if (how == QLatin1String("appended")) {
+                name = QStringLiteral("clip.part%1.mp4").arg(i + 1);
+                bytes = readFile(mp4) + bytes;
+            } else {
+                name = QStringLiteral("clip.part%1.mp4").arg(i + 1);
+                bytes = apate(bytes, readFile(mp4));
+            }
+            QFile::remove(vols[i]);
+            writeFile(dir + QLatin1Char('/') + name, bytes);
+            names.append(dir + QLatin1Char('/') + name);
+            if (how == QLatin1String("appended") || how == QLatin1String("apate"))
+                QVERIFY2(playable(names.last()), "every part plays as the video");
+        }
+        for (const QString &from : {names.constFirst(), names.constLast()}) { // any part finds the whole set
+            const Detection d = detect(from);
+            QVERIFY2(d.isArchive(), qPrintable(from + QStringLiteral(": ") + d.description));
+            QCOMPARE(d.format, Format::SevenZip);
+            QCOMPARE(d.volumes.volumes, names);
+            QVERIFY(d.volumes.complete());
+            QVERIFY(d.volumes.renamedParts);
+            extractsPayload(d, QStringLiteral("PW-dv"), QStringLiteral("dv-%1-%2").arg(how).arg(from == names.constFirst()));
+        }
+        // a part in the middle is gone: reported by name
+        QVERIFY(QFile::rename(names[1], dir + QStringLiteral("/moved")));
+        const Detection gap = detect(names.constFirst());
+        QCOMPARE(gap.volumes.missing, QStringList{QFileInfo(names[1]).fileName()});
+        ExtractOptions opt;
+        opt.destination = path(QStringLiteral("out-dv-gap-") + how);
+        QCOMPARE(extract(gap, opt, {}).status, Status::MissingVolumes);
+        QVERIFY(QFile::rename(dir + QStringLiteral("/moved"), names[1]));
+        // the last part is gone: the 7z length says one more is needed
+        QVERIFY(QFile::rename(names.constLast(), dir + QStringLiteral("/moved")));
+        const Detection shortSet = detect(names.constFirst());
+        QCOMPARE(shortSet.volumes.missing, QStringList{QFileInfo(names.constLast()).fileName()});
+        QVERIFY(QFile::rename(dir + QStringLiteral("/moved"), names.constLast()));
+    }
+
+    void rarVolumesApate()
+    {
+        if (!rarDecode || mp4.isEmpty())
+            QSKIP("needs 7zz with RAR and ffmpeg");
+        const QString dir = path(QStringLiteral("rar-apate"));
+        QStringList names;
+        for (int i = 1; i <= 3; ++i) {
+            const QByteArray part = readFile(QStringLiteral(ERABU_FIXTURES "/rar/rar5-vols.part%1.rar").arg(i));
+            names.append(dir + QStringLiteral("/vols.part%1.mp4").arg(i));
+            writeFile(names.last(), apate(part, readFile(mp4)));
+            QVERIFY(playable(names.last()));
+        }
+        const Detection d = detect(names[1]);
+        QCOMPARE(d.format, Format::Rar5);
+        QCOMPARE(d.disguise, Disguise::Apate);
+        QCOMPARE(d.volumes.volumes, names);
+        QCOMPARE(d.volumes.parts.size(), 3);
+        ExtractOptions opt;
+        opt.destination = path(QStringLiteral("out-rar-apate"));
+        const Result r = extract(d, opt, {});
+        QVERIFY2(r.ok(), qPrintable(r.message));
+        QVERIFY(files(opt.destination).contains(QStringLiteral("vols/bigfile.txt")));
+        QVERIFY(QDir(opt.destination).entryList({QStringLiteral(".hx-erabu-*")}, QDir::AllEntries | QDir::Hidden).isEmpty());
+    }
+
+    // ---- byte obfuscation and repaired heads ---------------------------------------------------------------------
+
+    void obfuscation_data()
+    {
+        QTest::addColumn<QString>("type");
+        QTest::addColumn<QString>("how");
+        QTest::addColumn<int>("limit");
+        QTest::newRow("7z reversed") << QStringLiteral("7z") << QStringLiteral("reverse") << -1;
+        QTest::newRow("7z NOT 60 B (Header Flipper)") << QStringLiteral("7z") << QStringLiteral("ff") << 60;
+        QTest::newRow("7z XOR 5A 1 MiB (文件破坏器)") << QStringLiteral("7z") << QStringLiteral("5a") << 1024 * 1024;
+        QTest::newRow("7z XOR 12 34 whole") << QStringLiteral("7z") << QStringLiteral("1234") << -1;
+        QTest::newRow("7z +3 whole") << QStringLiteral("7z") << QStringLiteral("add3") << -1;
+        QTest::newRow("zip NOT whole") << QStringLiteral("zip") << QStringLiteral("ff") << -1;
+        QTest::newRow("zip XOR 5A 1 MiB") << QStringLiteral("zip") << QStringLiteral("5a") << 1024 * 1024;
+        QTest::newRow("zip NOT 60 B") << QStringLiteral("zip") << QStringLiteral("ff") << 60;
+        QTest::newRow("zip reversed") << QStringLiteral("zip") << QStringLiteral("reverse") << -1;
+        QTest::newRow("rar5 NOT 60 B") << QStringLiteral("rar5") << QStringLiteral("ff") << 60;
+        QTest::newRow("rar5 XOR 5A whole") << QStringLiteral("rar5") << QStringLiteral("5a") << -1;
+    }
+    void obfuscation()
+    {
+        QFETCH(QString, type);
+        QFETCH(QString, how);
+        QFETCH(int, limit);
+        if (sz.isEmpty() || (type == QLatin1String("rar5") && !rarDecode))
+            QSKIP("needs 7zz (with RAR)");
+        QByteArray original;
+        if (type == QLatin1String("rar5")) {
+            original = readFile(QStringLiteral(ERABU_FIXTURES "/rar/rar5-psw.rar"));
+        } else {
+            // bigger than 1 MiB and several entries, so the obfuscated range is proven by the structure
+            writeFile(payload + QStringLiteral("/sub/big.bin"), randomBytes(1536 * 1024, 5));
+            original = readFile(make(QStringLiteral("obf.") + type, {QStringLiteral("-t") + type, QStringLiteral("-mx0"), QStringLiteral("-pPW-obf")}));
+            QFile::remove(payload + QStringLiteral("/sub/big.bin"));
+        }
+        QByteArray bytes = original;
+        const qint64 n = limit < 0 ? bytes.size() : std::min<qint64>(limit, bytes.size());
+        if (how == QLatin1String("reverse")) {
+            std::reverse(bytes.begin(), bytes.end());
+        } else if (how == QLatin1String("add3")) {
+            for (qint64 i = 0; i < n; ++i)
+                bytes[i] = char(quint8(bytes[i]) + 3);
+        } else {
+            const QByteArray k = QByteArray::fromHex(how.toLatin1());
+            for (qint64 i = 0; i < n; ++i)
+                bytes[i] = char(bytes[i] ^ k[i % k.size()]);
+        }
+        const QString f = path(QStringLiteral("obf-%1-%2-%3.bin").arg(type, how).arg(limit));
+        writeFile(f, bytes);
+        const Detection d = detect(f);
+        QVERIFY2(d.isArchive(), qPrintable(f));
+        QCOMPARE(d.disguise, Disguise::Obfuscated);
+        QCOMPARE(d.payload.obfuscation.limit, how == QLatin1String("reverse") ? qint64(-1) : qint64(limit));
+        if (type == QLatin1String("rar5")) {
+            QCOMPARE(d.format, Format::Rar5);
+            ExtractOptions opt;
+            opt.open.password = key("password");
+            opt.destination = path(QStringLiteral("out-obf-rar-") + how);
+            const Result r = extract(d, opt, {});
+            QVERIFY2(r.ok(), qPrintable(r.message));
+            QCOMPARE(files(opt.destination), (QStringList{QStringLiteral("stest1.txt"), QStringLiteral("stest2.txt")}));
+        } else {
+            QCOMPARE(d.format, type == QLatin1String("zip") ? Format::Zip : Format::SevenZip);
+            extractsPayload(d, QStringLiteral("PW-obf"), QStringLiteral("obf-%1-%2-%3").arg(type, how).arg(limit));
+        }
+    }
+
+    void wipedHeader_data()
+    {
+        QTest::addColumn<QString>("type");
+        QTest::newRow("7z signature zeroed") << QStringLiteral("7z");
+        QTest::newRow("zip local header wiped") << QStringLiteral("zip");
+        QTest::newRow("zip signature changed") << QStringLiteral("zipsig");
+        QTest::newRow("rar5 signature zeroed") << QStringLiteral("rar5");
+        QTest::newRow("rar4 signature changed") << QStringLiteral("rar4");
+    }
+    void wipedHeader()
+    {
+        QFETCH(QString, type);
+        if (sz.isEmpty() || (type.startsWith(QLatin1String("rar")) && !rarDecode))
+            QSKIP("needs 7zz (with RAR)");
+        QByteArray bytes;
+        if (type == QLatin1String("rar5")) {
+            bytes = readFile(QStringLiteral(ERABU_FIXTURES "/rar/rar5-psw.rar"));
+            bytes.replace(0, 8, QByteArray(8, '\0'));
+        } else if (type == QLatin1String("rar4")) {
+            bytes = readFile(QStringLiteral(ERABU_FIXTURES "/rar/rar3-comment-psw.rar"));
+            bytes.replace(0, 7, QByteArray("RAR!\x1A\x07\x00", 7).toLower());
+        } else {
+            const bool zip = type.startsWith(QLatin1String("zip"));
+            bytes = readFile(make(QStringLiteral("wiped.") + (zip ? QStringLiteral("zip") : QStringLiteral("7z")),
+                                  {zip ? QStringLiteral("-tzip") : QStringLiteral("-t7z"), QStringLiteral("-pPW-wipe")}));
+            if (type == QLatin1String("zip")) // the whole first local header incl. its name
+                bytes.replace(0, 30 + qFromLittleEndian<quint16>(bytes.constData() + 26), QByteArray(30 + qFromLittleEndian<quint16>(bytes.constData() + 26), '\0'));
+            else
+                bytes.replace(0, zip ? 4 : 6, zip ? QByteArray("ZIP!") : QByteArray(6, '\0'));
+        }
+        const QString f = path(QStringLiteral("wiped-") + type);
+        writeFile(f, bytes);
+        const Detection d = detect(f);
+        QVERIFY2(d.isArchive(), qPrintable(f));
+        QCOMPARE(d.disguise, Disguise::Repaired);
+        ExtractOptions opt;
+        opt.open.password = type.startsWith(QLatin1String("rar")) ? key("password") : key("PW-wipe");
+        opt.destination = path(QStringLiteral("out-wiped-") + type);
+        const Result r = extract(d, opt, {});
+        QVERIFY2(r.ok(), qPrintable(r.message));
+        if (type.startsWith(QLatin1String("rar")))
+            QVERIFY(files(opt.destination).size() >= 2);
+        else
+            QCOMPARE(readFile(opt.destination + QStringLiteral("/a.txt")), QByteArray("hello archive\n"));
+    }
+
+    void zipPseudoEncryption_data()
+    {
+        QTest::addColumn<QString>("method");
+        QTest::newRow("deflate") << QStringLiteral("-mm=Deflate");
+        QTest::newRow("stored") << QStringLiteral("-mx0");
+    }
+    void zipPseudoEncryption()
+    {
+        QFETCH(QString, method);
+        if (sz.isEmpty())
+            QSKIP("no 7zz");
+        QByteArray bytes = readFile(make(QStringLiteral("pseudo.zip"), {QStringLiteral("-tzip"), method}));
+        // set the encryption bit in every local header and directory entry (坏坏包 "加密标记切换", CTF 伪加密)
+        for (qsizetype i = 0; (i = bytes.indexOf(QByteArray("PK\x03\x04", 4), i)) >= 0; i += 4)
+            bytes[i + 6] = char(bytes[i + 6] | 1);
+        for (qsizetype i = 0; (i = bytes.indexOf(QByteArray("PK\x01\x02", 4), i)) >= 0; i += 4)
+            bytes[i + 8] = char(bytes[i + 8] | 1);
+        const QString f = path(QStringLiteral("pseudo.zip"));
+        writeFile(f, bytes);
+        const Detection d = detect(f);
+        QCOMPARE(d.format, Format::Zip);
+        QCOMPARE(d.disguise, Disguise::Repaired);
+        QVERIFY(d.description.contains(QStringLiteral("伪加密")));
+        QCOMPARE(probeEncryption(d)->data, false);
+        extractsPayload(d, {}, QStringLiteral("pseudo") + method);
+    }
+
+    // ---- archives inside the carrier's structure ----------------------------------------------------------------
+
+    void insideMp4_data()
+    {
+        QTest::addColumn<QString>("how");
+        QTest::newRow("mdat tail after the media") << QStringLiteral("mdattail");
+        QTest::newRow("mdat head, chunk offsets shifted") << QStringLiteral("mdathead");
+        QTest::newRow("隐写者 mp4: free box after the video") << QStringLiteral("steg-mp4");
+        QTest::newRow("隐写者 zarchiver: free box after ftyp, offsets shifted") << QStringLiteral("steg-zarchiver");
+        QTest::newRow("隐写者 mkv: zip + random attachment") << QStringLiteral("steg-mkv");
+    }
+    void insideMp4()
+    {
+        QFETCH(QString, how);
+        if (sz.isEmpty() || mp4.isEmpty())
+            QSKIP("needs 7zz and ffmpeg");
+        const bool zip = how.startsWith(QLatin1String("steg"));
+        const QString archive = make(QStringLiteral("inside.") + (zip ? QStringLiteral("zip") : QStringLiteral("7z")),
+                                     {zip ? QStringLiteral("-tzip") : QStringLiteral("-t7z"), QStringLiteral("-pPW-in")});
+        const QByteArray data = readFile(archive);
+        QByteArray video = readFile(mp4);
+        const QString f = path(QStringLiteral("inside-") + how + (how == QLatin1String("steg-mkv") ? QStringLiteral(".mkv") : QStringLiteral(".mp4")));
+        const qint64 mdat = boxAt(video, "mdat");
+        QVERIFY(mdat > 0 && boxAt(video, "moov") > mdat); // ffmpeg's default layout: ftyp free mdat moov
+        const quint32 mdatSize = qFromBigEndian<quint32>(video.constData() + mdat);
+        auto box = [](const char *type, const QByteArray &body) {
+            QByteArray b(4, 0);
+            qToBigEndian<quint32>(quint32(8 + body.size()), b.data());
+            return b + QByteArray(type) + body;
+        };
+        if (how == QLatin1String("mdattail")) {
+            video.insert(mdat + mdatSize, data);
+            qToBigEndian<quint32>(mdatSize + quint32(data.size()), video.data() + mdat);
+        } else if (how == QLatin1String("mdathead")) {
+            video.insert(mdat + 8, data);
+            qToBigEndian<quint32>(mdatSize + quint32(data.size()), video.data() + mdat);
+            QVERIFY(shiftChunkOffsets(video, data.size()));
+        } else if (how == QLatin1String("steg-mp4")) {
+            video += box("free", randomBytes(200, 21) + data);
+        } else if (how == QLatin1String("steg-zarchiver")) {
+            const QByteArray free = box("free", randomBytes(100, 22) + data);
+            const qint64 ftypEnd = qFromBigEndian<quint32>(video.constData());
+            video.insert(ftypEnd, free);
+            QVERIFY(shiftChunkOffsets(video, free.size()));
+        }
+        if (how == QLatin1String("steg-mkv")) {
+            const QString junk = path(QStringLiteral("junk.bin"));
+            writeFile(junk, randomBytes(8192, 23));
+            QVERIFY(run(ffmpeg, {QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-i"), mp4, QStringLiteral("-attach"), archive,
+                                 QStringLiteral("-attach"), junk, QStringLiteral("-metadata:s:t:0"), QStringLiteral("mimetype=application/zip"),
+                                 QStringLiteral("-metadata:s:t:1"), QStringLiteral("mimetype=application/octet-stream"), QStringLiteral("-c"),
+                                 QStringLiteral("copy"), QStringLiteral("-y"), f}));
+        } else {
+            writeFile(f, video);
+        }
+        QVERIFY2(playable(f), "the video still plays");
+        const Detection d = detect(f);
+        QVERIFY2(d.isArchive(), qPrintable(f));
+        QCOMPARE(d.format, zip ? Format::Zip : Format::SevenZip);
+        QVERIFY(d.disguise == Disguise::ContainerBox || d.disguise == Disguise::Appended);
+        if (how.startsWith(QLatin1String("mdat")))
+            QVERIFY2(d.description.contains(QStringLiteral("mdat")), qPrintable(d.description));
+        extractsPayload(d, QStringLiteral("PW-in"), QStringLiteral("inside-") + how);
+    }
+
+    void insideImage_data()
+    {
+        QTest::addColumn<QString>("how");
+        QTest::newRow("png private chunk") << QStringLiteral("png");
+        QTest::newRow("jpeg COM segment") << QStringLiteral("jpg");
+    }
+    void insideImage()
+    {
+        QFETCH(QString, how);
+        if (sz.isEmpty() || mp4.isEmpty())
+            QSKIP("needs 7zz and ffmpeg");
+        const QString image = path(QStringLiteral("still.") + how);
+        QVERIFY(run(ffmpeg, {QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-i"), mp4, QStringLiteral("-frames:v"), QStringLiteral("1"),
+                             QStringLiteral("-y"), image}));
+        QByteArray bytes = readFile(image);
+        const QByteArray data = readFile(make(QStringLiteral("img.zip"), {QStringLiteral("-tzip"), QStringLiteral("-pPW-img")}));
+        if (how == QLatin1String("png")) {
+            QByteArray chunk(4, 0);
+            qToBigEndian<quint32>(quint32(data.size()), chunk.data());
+            const QByteArray typed = QByteArray("prVt") + data;
+            QByteArray crc(4, 0);
+            qToBigEndian<quint32>(crc32Of(typed), crc.data());
+            bytes.insert(33, chunk + typed + crc); // after IHDR (8 + 25)
+        } else {
+            QVERIFY(data.size() < 65000);
+            QByteArray seg("\xFF\xFE", 2);
+            seg.append(char((data.size() + 2) >> 8)).append(char((data.size() + 2) & 0xFF));
+            bytes.insert(2, seg + data);
+        }
+        const QString f = path(QStringLiteral("inside.") + how);
+        writeFile(f, bytes);
+        QVERIFY2(playable(f), "the image still decodes");
+        const Detection d = detect(f);
+        QVERIFY2(d.isArchive(), qPrintable(f));
+        QCOMPARE(d.disguise, Disguise::ContainerBox);
+        QVERIFY2(d.description.contains(how == QLatin1String("png") ? QStringLiteral("png prVt") : QStringLiteral("jpeg COM")), qPrintable(d.description));
+        extractsPayload(d, QStringLiteral("PW-img"), QStringLiteral("img-") + how);
+    }
+
+    void apateWithJunk()
+    {
+        if (sz.isEmpty() || mp4.isEmpty())
+            QSKIP("needs 7zz and ffmpeg");
+        writeFile(payload + QStringLiteral("/sub/big.bin"), randomBytes(64 * 1024, 4));
+        const QByteArray original = readFile(make(QStringLiteral("junk.7z"), {QStringLiteral("-t7z"), QStringLiteral("-mx0")}));
+        QFile::remove(payload + QStringLiteral("/sub/big.bin"));
+        const QString f = path(QStringLiteral("apate-junk.mp4"));
+        writeFile(f, apate(original, readFile(mp4)) + randomBytes(37, 8)); // AntiHash / "echo 0 >>" after Apate
+        QVERIFY(playable(f));
+        const Detection d = detect(f);
+        QCOMPARE(d.disguise, Disguise::Apate);
+        QVERIFY(d.description.contains(QStringLiteral("37")));
+        extractsPayload(d, {}, QStringLiteral("apate-junk"));
+        // the mask longer than the archive: [mask][archive reversed][length]
+        const QByteArray small = readFile(make(QStringLiteral("small.zip"), {QStringLiteral("-tzip")}));
+        QVERIFY(small.size() < readFile(mp4).size());
+        QByteArray rev = small;
+        std::reverse(rev.begin(), rev.end());
+        QByteArray len(4, 0);
+        qToLittleEndian<qint32>(qint32(readFile(mp4).size()), len.data());
+        const QString g = path(QStringLiteral("apate-small.mp4"));
+        writeFile(g, readFile(mp4) + rev + len);
+        QVERIFY(playable(g));
+        const Detection ds = detect(g);
+        QCOMPARE(ds.disguise, Disguise::Apate);
+        extractsPayload(ds, {}, QStringLiteral("apate-small"));
+    }
+
+    // ---- background detection and the folder marker --------------------------------------------------------------
+
+    void detectJob()
+    {
+        if (sz.isEmpty())
+            QSKIP("no 7zz");
+        // found by the full scan, with progress
+        const QString archive = make(QStringLiteral("job.7z"), {QStringLiteral("-t7z")});
+        const QString f = path(QStringLiteral("job.dat"));
+        writeFile(f, randomBytes(20 * 1024 * 1024, 31) + readFile(archive) + randomBytes(1000, 32));
+        {
+            DetectJob job(f);
+            QSignalSpy done(&job, &DetectJob::finished);
+            QSignalSpy prog(&job, &DetectJob::progress);
+            job.start();
+            QVERIFY(done.wait(60000));
+            const auto d = done.first().first().value<Detection>();
+            QCOMPARE(d.disguise, Disguise::Embedded);
+            QCOMPARE(d.payload.offset, 20 * 1024 * 1024);
+            QVERIFY(!prog.isEmpty());
+        }
+        // cancelled: finished with scanEnd short of the size; a resumed scan can pick up there
+        const QString big = path(QStringLiteral("sparse.bin"));
+        {
+            QFile s(big);
+            QVERIFY(s.open(QIODevice::WriteOnly));
+            QVERIFY(s.resize(qint64(8) * 1024 * 1024 * 1024));
+        }
+        DetectJob job(big);
+        QSignalSpy done(&job, &DetectJob::finished);
+        connect(&job, &DetectJob::progress, &job, [&](qint64 doneBytes, qint64 total) {
+            QVERIFY(total == QFileInfo(big).size());
+            if (doneBytes > 0)
+                job.cancel();
+        });
+        job.start();
+        QVERIFY(done.wait(60000));
+        const auto d = done.first().first().value<Detection>();
+        QVERIFY(!d.isArchive());
+        QVERIFY2(d.scanEnd >= 0 && d.scanEnd < QFileInfo(big).size(), qPrintable(QString::number(d.scanEnd)));
+        QFile::remove(big);
+        // a bounded Deep detection stops at scanLimit
+        DetectOptions o;
+        o.depth = DetectDepth::Deep;
+        o.scanLimit = 4 * 1024 * 1024;
+        QCOMPARE(detect(f, o).scanEnd, 4 * 1024 * 1024);
+        o.scanFrom = 16 * 1024 * 1024;
+        o.scanLimit = -1;
+        QCOMPARE(detect(f, o).payload.offset, 20 * 1024 * 1024);
+    }
+
+    void archiveMarker()
+    {
+        if (sz.isEmpty() || mp4.isEmpty())
+            QSKIP("needs 7zz and ffmpeg");
+        const QString dir = path(QStringLiteral("marker"));
+        const QString seed = dir + QStringLiteral("/seed.mp4");
+        writeFile(seed, readFile(mp4) + readFile(make(QStringLiteral("mark.7z"), {QStringLiteral("-t7z")})));
+        const QString plainVideo = dir + QStringLiteral("/plain.mp4");
+        writeFile(plainVideo, readFile(mp4));
+        const QString renamed = dir + QStringLiteral("/notes.txt");
+        writeFile(renamed, readFile(make(QStringLiteral("mark.zip"), {QStringLiteral("-tzip")})));
+        const QString named = dir + QStringLiteral("/real.7z");
+        writeFile(named, readFile(path(QStringLiteral("mark.7z"))));
+        const QString text = dir + QStringLiteral("/readme.md");
+        writeFile(text, QByteArray(4096, 'x'));
+
+        ArchiveMarker marker;
+        QSignalSpy marked(&marker, &ArchiveMarker::marked);
+        QSignalSpy idle(&marker, &ArchiveMarker::idle);
+        marker.request({seed, plainVideo, renamed, named, text, dir});
+        QTRY_VERIFY_WITH_TIMEOUT(!idle.isEmpty() && marker.pending() == 0, 20000);
+        QTRY_VERIFY_WITH_TIMEOUT(!marked.isEmpty(), 5000);
+        QHash<QString, ArchiveMark> got;
+        for (const auto &args : marked)
+            for (const ArchiveMark &m : args.first().value<QList<ArchiveMark>>())
+                got.insert(m.path, m);
+        QCOMPARE(got.size(), 2);
+        QCOMPARE(got.value(seed).format, Format::SevenZip);
+        QCOMPARE(got.value(seed).disguise, Disguise::Appended);
+        QCOMPARE(got.value(seed).carrierMime, QStringLiteral("video/mp4"));
+        QCOMPARE(got.value(renamed).disguise, Disguise::Renamed);
+        QVERIFY(marker.cached(plainVideo).has_value());
+        QCOMPARE(marker.cached(plainVideo)->format, Format::Unknown);
+        QVERIFY(!marker.cached(named).has_value()); // the name already says so: not checked
+        // again: from the cache
+        marked.clear();
+        idle.clear();
+        QElapsedTimer t;
+        t.start();
+        marker.request({seed, plainVideo, renamed});
+        QTRY_VERIFY_WITH_TIMEOUT(!idle.isEmpty(), 5000);
+        QCOMPARE(marker.pending(), 0);
+        int again = 0;
+        for (const auto &args : marked)
+            again += int(args.first().value<QList<ArchiveMark>>().size());
+        QCOMPARE(again, 2);
+        // a changed file is checked again
+        writeFile(seed, readFile(mp4));
+        QVERIFY(!marker.cached(seed).has_value() || marker.cached(seed)->format == Format::Unknown);
     }
 
     // ---- names ------------------------------------------------------------------------------------------------

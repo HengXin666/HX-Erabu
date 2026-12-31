@@ -3,6 +3,8 @@
 // records, RAR4 flags, the 7z header (plain or AES-encoded). Falls back to a header-only libarchive pass.
 #include "Internal.h"
 
+#include <QStandardPaths>
+
 #include <QFileInfo>
 
 #include <archive.h>
@@ -425,7 +427,10 @@ Probe probe(const Detection &d)
         QString smallest;
         qint64 smallestSize = -1;
         int idx = 0, smallestIdx = -1;
-        const QString file = d.volumes.scheme == VolumeScheme::ZipSplit ? d.volumes.volumes.constLast() : d.volumes.volumes.value(0, d.path);
+        QString carved;
+        if (needsMaterialize(d))
+            carved = materialize(d, QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/hx-erabu/carve"), nullptr);
+        const QString file = carved.isEmpty() ? openPath(d) : carved;
         const ListOutcome o = sz::list(file, QString(), {}, d.format, [&](Entry &&e) {
             if (e.encrypted) {
                 any = true;
@@ -438,6 +443,7 @@ Probe probe(const Detection &d)
             ++idx;
             return true;
         }, nullptr);
+        dropMaterialized(carved);
         if (o.status == Status::NeedPassword) {
             q.known = true;
             q.enc.headers = q.enc.data = true;
