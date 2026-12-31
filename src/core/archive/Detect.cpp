@@ -761,7 +761,8 @@ QList<Region> mp4Regions(Reader &r)
             size = quint64(r.size() - pos);
         }
         const bool printable = std::all_of(type.cbegin(), type.cend(), [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' || c == '\xA9'; });
-        if (!printable || size < quint64(hdr) || qint64(size) > r.size() - pos)
+        // compared unsigned: a 64-bit largesize of 2^63 or more is negative as qint64 and would pass
+        if (!printable || size < quint64(hdr) || size > quint64(r.size() - pos))
             break; // garbage where a box should be: data appended
         top.append({type, pos, pos + hdr, pos + qint64(size)});
         pos += qint64(size);
@@ -908,7 +909,7 @@ QList<Region> imageRegions(Reader &r, const QString &mime)
     return out;
 }
 
-QList<Region> carrierRegions(Reader &r, const QString &carrier)
+QList<Region> carrierRegionsUnchecked(Reader &r, const QString &carrier)
 {
     if (carrier == QLatin1String("video/mp4") || carrier == QLatin1String("video/quicktime"))
         return mp4Regions(r);
@@ -919,6 +920,14 @@ QList<Region> carrierRegions(Reader &r, const QString &carrier)
     if (carrier == QLatin1String("application/x-executable"))
         return {{0, std::min<qint64>(r.size(), 16 * 1024 * 1024), QStringLiteral("自解压"), true}};
     return {};
+}
+
+// the carrier's regions, without any that is empty or outside the file (a hostile box size must not reach a scan)
+QList<Region> carrierRegions(Reader &r, const QString &carrier)
+{
+    QList<Region> out = carrierRegionsUnchecked(r, carrier);
+    out.removeIf([size = r.size()](const Region &g) { return g.from < 0 || g.to <= g.from || g.to > size; });
+    return out;
 }
 
 // Where the carrier's own bytes end (the start of appended data), -1 when unknown
