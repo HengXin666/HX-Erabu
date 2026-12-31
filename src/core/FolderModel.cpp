@@ -89,6 +89,11 @@ QVariant FolderModel::data(const QModelIndex &index, int role) const
     case SubtitleRole: return e->isDir ? QString() : sizeText(e->size);
     case DimRole: return e->hidden || e->noise;
     case CompactRole: return !e->thumbable;
+    case PackedTextRole: return e->isDir || e->packedSize < 0 ? QString() : sizeText(e->packedSize);
+    case RatioTextRole:
+        return e->isDir || e->packedSize < 0 || e->size <= 0 ? QString()
+                                                              : QString::number(qRound(100.0 * double(e->packedSize) / double(e->size))) + u'%';
+    case LockedRole: return e->locked;
     default: return {};
     }
 }
@@ -100,7 +105,8 @@ QHash<int, QByteArray> FolderModel::roleNames() const
             {ModifiedRole, "modified"}, {ModifiedTextRole, "modifiedText"}, {MimeRole, "mime"},
             {IconRole, "icon"},         {ThumbRole, "thumb"},     {DimRole, "dim"},
             {SourceRole, "source"},     {TitleRole, "title"},     {SubtitleRole, "subtitle"},
-            {CompactRole, "compact"}};
+            {CompactRole, "compact"},   {PackedTextRole, "packedText"}, {RatioTextRole, "ratioText"},
+            {LockedRole, "locked"}};
 }
 
 QList<Entry> FolderModel::list(const QString &folder, const IconTheme *theme, const HideRules &rules, QString *error)
@@ -124,7 +130,6 @@ QList<Entry> FolderModel::list(const QString &folder, const IconTheme *theme, co
         if (infos.isEmpty() && !dir.isReadable() && error)
             *error = QStringLiteral("denied");
     }
-    static const QMimeDatabase db;
     out.reserve(infos.size());
     for (const QFileInfo &fi : infos) {
         Entry e;
@@ -135,28 +140,65 @@ QList<Entry> FolderModel::list(const QString &folder, const IconTheme *theme, co
         e.modified = fi.lastModified();
         e.hidden = e.name.startsWith(QLatin1Char('.'));
         e.noise = rules.hides(e.name);
-        if (e.isDir) {
-            e.mime = QStringLiteral("inode/directory");
-            const QString svg = theme ? theme->folderIcon(e.name) : QString();
-            e.icon = svg.isEmpty() ? themeIconUrl(QStringLiteral("folder")) : QUrl::fromLocalFile(svg).toString();
-        } else {
-            const QMimeType mt = db.mimeTypeForFile(fi, QMimeDatabase::MatchExtension);
-            e.mime = mt.name();
-            const QString svg = theme ? theme->fileIcon(e.name) : QString();
-            e.icon = svg.isEmpty() ? themeIconUrl(mt.iconName()) : QUrl::fromLocalFile(svg).toString();
-            // a thumbnail only where one can be shown: images Qt decodes, else a cached thumbnail (videos, PDFs)
-            e.thumbable = decodableMimes().contains(e.mime) || !thumbnailFile(e.path).isEmpty();
-        }
+        describe(e, theme);
+        // a thumbnail only where one can be shown: images Qt decodes, else a cached thumbnail (videos, PDFs)
+        e.thumbable = !e.isDir && (decodableMimes().contains(e.mime) || !thumbnailFile(e.path).isEmpty());
         out.append(std::move(e));
     }
     return out;
 }
 
+void FolderModel::describe(Entry &e, const IconTheme *theme)
+{
+    static const QMimeDatabase db;
+    if (e.isDir) {
+        e.mime = QStringLiteral("inode/directory");
+        const QString svg = theme ? theme->folderIcon(e.name) : QString();
+        e.icon = svg.isEmpty() ? themeIconUrl(QStringLiteral("folder")) : QUrl::fromLocalFile(svg).toString();
+        return;
+    }
+    const QMimeType mt = db.mimeTypeForFile(e.name, QMimeDatabase::MatchExtension);
+    e.mime = mt.name();
+    const QString svg = theme ? theme->fileIcon(e.name) : QString();
+    e.icon = svg.isEmpty() ? themeIconUrl(mt.iconName()) : QUrl::fromLocalFile(svg).toString();
+}
+
+void FolderModel::showEntries(const QString &folder, const QList<Entry> &entries, bool loading, const QString &error)
+{
+    if (folder != m_folder || !m_external) {
+        if (!m_watcher.directories().isEmpty())
+            m_watcher.removePaths(m_watcher.directories());
+        if (!m_watcher.files().isEmpty())
+            m_watcher.removePaths(m_watcher.files());
+        m_relist.stop();
+        ++m_generation; // a disk listing still running for the old folder is dropped
+        m_external = true;
+        m_folder = folder;
+        m_text.clear();
+        emit filterTextChanged();
+        emit folderChanged();
+        beginResetModel();
+        m_all.clear();
+        m_rows.clear();
+        endResetModel();
+    }
+    m_all = entries;
+    m_error = error;
+    const bool was = m_loading;
+    m_loading = loading;
+    apply(false);
+    if (was != loading)
+        emit loadingChanged();
+    if (!loading)
+        emit listed();
+}
+
 void FolderModel::setFolder(const QString &folder)
 {
     const QString clean = folder.isEmpty() || folder == QLatin1String(kRecentFolder) ? folder : QDir::cleanPath(folder);
-    if (clean == m_folder)
+    if (clean == m_folder && !m_external)
         return;
+    m_external = false;
     if (!m_watcher.directories().isEmpty())
         m_watcher.removePaths(m_watcher.directories());
     m_folder = clean;
@@ -181,7 +223,7 @@ void FolderModel::reload()
 
 void FolderModel::startListing()
 {
-    if (m_folder.isEmpty())
+    if (m_folder.isEmpty() || m_external)
         return;
     const quint64 gen = ++m_generation;
     if (!m_loading) {
@@ -299,7 +341,7 @@ void FolderModel::apply(bool forceReset)
     for (qsizetype i = 0; i < next.size(); ++i) {
         if (i < m_rows.size() && m_rows[i].path == next[i].path) {
             const Entry &o = m_rows[i];
-            if (o.size != next[i].size || o.modified != next[i].modified || o.icon != next[i].icon) {
+            if (o.size != next[i].size || o.modified != next[i].modified || o.icon != next[i].icon || o.locked != next[i].locked) {
                 m_rows[i] = next[i];
                 emit dataChanged(index(static_cast<int>(i)), index(static_cast<int>(i)));
             }

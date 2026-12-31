@@ -1,5 +1,6 @@
 // The files of one folder for the list and the grid: listed off the GUI thread, kept live by inotify,
-// filtered (type filter, hidden files, noise rules, typed text) and naturally sorted
+// filtered (type filter, hidden files, noise rules, typed text) and naturally sorted. An archive's inside is shown
+// through the same model from entries the archive browser hands it (showEntries)
 #pragma once
 
 #include "FileFilter.h"
@@ -31,6 +32,8 @@ struct Entry
     bool hidden = false;
     bool noise = false;
     bool thumbable = false;
+    qint64 packedSize = -1; // inside an archive: compressed size, -1 unknown
+    bool locked = false;    // inside an archive: encrypted and no password known yet
 };
 
 class FolderModel : public QAbstractListModel
@@ -50,7 +53,8 @@ class FolderModel : public QAbstractListModel
 
 public:
     enum Role { NameRole = Qt::UserRole + 1, PathRole, UrlRole, IsDirRole, SizeRole, SizeTextRole, ModifiedRole,
-                ModifiedTextRole, MimeRole, IconRole, ThumbRole, DimRole, SourceRole, TitleRole, SubtitleRole, CompactRole };
+                ModifiedTextRole, MimeRole, IconRole, ThumbRole, DimRole, SourceRole, TitleRole, SubtitleRole, CompactRole,
+                PackedTextRole, RatioTextRole, LockedRole };
     Q_ENUM(Role)
 
     explicit FolderModel(QObject *parent = nullptr);
@@ -62,6 +66,9 @@ public:
 
     QString folder() const { return m_folder; }
     void setFolder(const QString &folder);
+    // a listing someone else makes (the inside of an archive): shown under the same filters and sort, no
+    // watcher, no disk listing. Called again with the same folder as more entries stream in
+    void showEntries(const QString &folder, const QList<Entry> &entries, bool loading, const QString &error = {});
     bool showHidden() const { return m_showHidden; }
     void setShowHidden(bool on);
     bool showNoise() const { return m_showNoise; }
@@ -88,6 +95,8 @@ public:
     static void setDecodableMimes(const QStringList &mimes);
     // lists a folder synchronously (the worker body; public for tests)
     static QList<Entry> list(const QString &folder, const IconTheme *theme, const HideRules &rules, QString *error);
+    // mime and icon of a file or folder by its name (what list() does per entry, without touching the disk)
+    static void describe(Entry &e, const IconTheme *theme);
 
 signals:
     void folderChanged();
@@ -124,6 +133,7 @@ private:
     bool m_loading = false;
     QString m_error;
     quint64 m_generation = 0;
+    bool m_external = false;
     QFileSystemWatcher m_watcher;
     QTimer m_relist;
 };

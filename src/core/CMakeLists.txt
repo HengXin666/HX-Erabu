@@ -1,5 +1,6 @@
 # erabucore: request parsing, filters, KDE file readers, folder listing, desktop integration files; Qt Core only, unit tested
 add_library(erabucore STATIC
+    ArchiveIndex.cpp ArchiveIndex.h
     DesktopFiles.cpp DesktopFiles.h
     FileFilter.cpp FileFilter.h
     FolderModel.cpp FolderModel.h
