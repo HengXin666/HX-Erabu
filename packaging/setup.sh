@@ -2,7 +2,8 @@
 # Installs, routes and removes HX-Erabu for the current user. Every file is written beside its target and
 # renamed over it; the portal routing always keeps KDE as the next choice.
 #   setup.sh install [HX-Erabu-<ver>-x86_64.AppImage]   AppImage, D-Bus service, systemd units, portal file,
-#                                                       hx-pick, this script as ~/.local/bin/hx-erabu-setup;
+#                                                       hx-pick, this script as ~/.local/bin/hx-erabu-setup, the
+#                                                       desktop integration (archive types, Dolphin's extract menu);
 #                                                       then routes FileChooser to hx-erabu (see route) once the
 #                                                       session bus lists the backend as activatable
 #   setup.sh route hxerabu|kde   FileChooser=hxerabu;kde or back to kde in ~/.config/xdg-desktop-portal/
@@ -150,12 +151,15 @@ EOT
 exec "${APPIMAGE}" pick "\$@"
 EOT
     put "${BIN_DIR}/hx-erabu-setup" 0755 < "${BASH_SOURCE[0]}"
+    log "desktop integration (archive types, Dolphin service menu)"
+    "${APPIMAGE}" --install-integration >/dev/null || echo "warning: --install-integration failed; Dolphin's extract menu is missing" >&2
     [[ "${NO_RESTART:-0}" == 1 ]] || systemctl --user daemon-reload
     route hxerabu
     echo "installed; undo with: hx-erabu-setup uninstall"
 }
 
 uninstall_all() {
+    [[ -x "${APPIMAGE}" ]] && "${APPIMAGE}" --uninstall-integration >/dev/null 2>&1 || true
     NO_RESTART=1 route kde
     systemctl --user stop hx-erabu.service 2>/dev/null || true
     if [[ -f "${CREATED_MARK}" ]]; then
@@ -165,7 +169,7 @@ uninstall_all() {
         "${BIN_DIR}/hx-pick" "${APPIMAGE}"
     systemctl --user reset-failed hx-erabu.service 2>/dev/null || true
     restart_portal
-    rm -f "${BIN_DIR}/hx-erabu-setup"
+    rm -f "${BIN_DIR}/hx-erabu-setup" "${STATE_DIR}/integration-declined"
     rmdir "${STATE_DIR}" 2>/dev/null || true
     echo "removed; the file chooser is KDE's again"
 }
