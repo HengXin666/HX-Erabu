@@ -290,7 +290,9 @@ AppWindow {
             spaceSelects: !Picker.browsing
             Keys.onSpacePressed: event => { if (Picker.browsing) win.peekCurrent(); else event.accepted = false; }
             dragData: rows => ({ "text/uri-list": rows.map(i => Picker.files.get(i).url.toString()).join("\r\n") })
-            onSortRequested: (key, asc) => Picker.sortBy(key, asc)
+            // a column picked anew starts as Arke's starts_ascending (crates/core/src/sort.rs:50-57): name and type A to Z,
+            // dates and sizes newest / largest first; a click on the sorted column flips it
+            onSortRequested: (key, asc) => Picker.sortBy(key, key === Picker.files.sortKey ? asc : key === "name" || key === "type")
             onActivated: i => win.activate(i)
             renamable: !Picker.folder.startsWith("recent:") && !Picker.archive.active
             folderRole: "isDir"
