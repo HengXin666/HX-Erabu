@@ -252,8 +252,9 @@ struct ZipKeys {
     }
     quint8 stream() const
     {
-        const quint16 t = quint16(k2 | 2);
-        return quint8((t * (t ^ 1)) >> 8);
+        // quint16 * quint16 promotes to int and 0xFFFF * 0xFFFE overflows it (UBSan); the product fits in 32 unsigned bits
+        const quint32 t = (k2 | 2u) & 0xFFFFu;
+        return quint8((t * (t ^ 1u)) >> 8);
     }
 };
 
