@@ -166,7 +166,7 @@ Item {
                 break;
             case "sortBy":
                 if (arg === "ascending" || arg === "descending") Picker.sortBy(Picker.files.sortKey, arg === "ascending");
-                else Picker.sortBy(arg, arg === Picker.files.sortKey ? Picker.files.ascending : arg === "name");
+                else Picker.sortBy(arg, arg === Picker.files.sortKey ? Picker.files.ascending : arg === "name" || arg === "type");
                 break;
             case "showHidden":
                 Picker.showHidden = !Picker.showHidden;
