@@ -162,8 +162,10 @@ void addArchiveActions(erabu::FileActions &actions, ArchiveService &archives)
   kind of (text types include `text/plain`; `application/octet-stream` never counts), every `mimeapps.list`'s
   `[Default Applications]`, then their `[Added Associations]`, then `mimeinfo.cache` (desktop-specific lists first,
   config then data dirs), never a removed one; entries with `NoDisplay=true` or hidden from `$XDG_CURRENT_DESKTOP` by
-  `OnlyShowIn` / `NotShowIn` are left out unless a `mimeapps.list` names them the default. A data dir without a
-  `mimeinfo.cache` counts its own desktop files' `MimeType=`. `commandLines()` expands `%f %F %u %U %i %c %k`.
+  `OnlyShowIn` / `NotShowIn` are left out unless a `mimeapps.list` names them the default. Not in Arke (which reads only `mimeinfo.cache`, apps.rs:133-137,
+  and drops entries without `Name=`, apps.rs:352): a data dir without a `mimeinfo.cache` counts its own desktop
+  files' `MimeType=`, so programs in a never-indexed `~/.local/share/applications` still show (#42); an entry without
+  `Name=` shows its id. `commandLines()` expands `%f %F %u %U %i %c %k`.
   选择其他应用 asks the OpenURI portal with `ask=true` (KDE's own chooser, as Arke's `open_with_chooser.rs`).
 - Parity with Arke, line by line: the table in issue #42.
 - Terminal: kdeglobals `[General] TerminalService` / `TerminalApplication`, else konsole and common terminals.
