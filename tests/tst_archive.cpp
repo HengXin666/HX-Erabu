@@ -274,6 +274,8 @@ class TstArchive : public QObject {
         ExtractOptions opt;
         opt.open.password = key("right-7z");
         opt.destination = path(QStringLiteral("out-inproc"));
+        // 200000 identical lines pack ~4000x, past the default bomb ratio (2000); this checks decoding, not the limit
+        opt.maxRatio = 0;
         QDir(opt.destination).removeRecursively();
         const Result r = extract(d, opt, {});
         QVERIFY2(r.ok(), qPrintable(r.message));
