@@ -27,6 +27,8 @@
 #include <climits>
 #include <malloc.h>
 #include <unistd.h>
+#include <utility>
+#include <vector>
 
 namespace erabu {
 
@@ -181,9 +183,10 @@ ListProfile profileList(const QString &folder, const IconTheme *theme, const QSe
 
 // hx-erabu bench --list DIR [--runs N]: the picker's folder model on DIR, in this process, N rounds. Per round:
 // first_ms (setFolder until a view could show a row), ready_ms (until listed), block_ms (longest main thread
-// block in between), sort_size_ms / sort_name_ms (sortBy on the GUI thread, the whole block), leave_ms
-// (setFolder away, freeing the rows), list_ms (the worker body alone), natsort_ms (stable_sort by
-// naturalCompare of the names alone), the steps of the worker body, and RSS once listed, before and after
+// block in between), sort_size_ms / sort_name_ms (sortBy until the rows are in the new order: the worker sorts),
+// sort_block_ms (the longest main thread block over both sorts), leave_ms
+// (setFolder away, freeing the rows), list_ms (the worker body alone), natsort_ms (natural sort keys of the names
+// and a stable_sort by them), the steps of the worker body, and RSS once listed, before and after
 // malloc_trim, malloc's bytes in use, and the peak so far (round 1: the opening's own peak). Then the median of every column
 int runListBench(const QString &folder, int runs)
 {
@@ -205,7 +208,8 @@ int runListBench(const QString &folder, int runs)
     const uint pid = uint(getpid());
     StallProbe probe;
     const QStringList cols = {QStringLiteral("first_ms"),     QStringLiteral("ready_ms"),     QStringLiteral("block_ms"),
-                              QStringLiteral("sort_size_ms"), QStringLiteral("sort_name_ms"), QStringLiteral("leave_ms"),
+                              QStringLiteral("sort_size_ms"), QStringLiteral("sort_name_ms"), QStringLiteral("sort_block_ms"),
+                              QStringLiteral("leave_ms"),
                               QStringLiteral("list_ms"),      QStringLiteral("natsort_ms"),   QStringLiteral("dirent_ms"),
                               QStringLiteral("stat_ms"),      QStringLiteral("rules_ms"),     QStringLiteral("mime_ms"),
                               QStringLiteral("icon_ms"),      QStringLiteral("thumb_ms"),     QStringLiteral("rss_kb"),
@@ -242,12 +246,24 @@ int runListBench(const QString &folder, int runs)
         malloc_trim(0); // what is left is the model's live data, not freed memory the allocator kept
         v[QStringLiteral("rss_trim_kb")] = statusKb(pid, "VmRSS:");
         rows = model.rowCount();
+        // sortBy returns at once; the new order is in when the model has settled
+        auto sorted = [&model] {
+            if (model.isSettled())
+                return;
+            QEventLoop wait;
+            QObject::connect(&model, &FolderModel::settled, &wait, &QEventLoop::quit);
+            wait.exec();
+        };
+        probe.reset();
         clock.restart();
         model.sortBy(QStringLiteral("size"), true);
+        sorted();
         v[QStringLiteral("sort_size_ms")] = msSince(clock);
         clock.restart();
         model.sortBy(QStringLiteral("name"), true);
+        sorted();
         v[QStringLiteral("sort_name_ms")] = msSince(clock);
+        v[QStringLiteral("sort_block_ms")] = probe.maxMs();
         clock.restart();
         model.setFolder(QStringLiteral("/"));
         v[QStringLiteral("leave_ms")] = msSince(clock);
@@ -262,8 +278,13 @@ int runListBench(const QString &folder, int runs)
         for (const Entry &e : std::as_const(entries))
             names.append(e.name);
         entries.clear();
+        // the natural order as the worker sorts: a collation key per name, then flat compares of the keys
         clock.restart();
-        std::stable_sort(names.begin(), names.end(), [](const QString &a, const QString &b) { return naturalCompare(a, b) < 0; });
+        std::vector<std::pair<QString, QString>> keyed;
+        keyed.reserve(size_t(names.size()));
+        for (const QString &n : std::as_const(names))
+            keyed.emplace_back(naturalSortKey(n), n);
+        std::stable_sort(keyed.begin(), keyed.end());
         v[QStringLiteral("natsort_ms")] = msSince(clock);
         const ListProfile p = profileList(folder, theme.data(), decodable);
         v[QStringLiteral("dirent_ms")] = p.dirent;

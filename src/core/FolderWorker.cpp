@@ -7,9 +7,12 @@
 #include <QSocketNotifier>
 #include <QTimer>
 
+#include <atomic>
+
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/inotify.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace erabu {
@@ -18,12 +21,19 @@ namespace {
 
 DIR *asDir(void *p) { return static_cast<DIR *>(p); }
 
+std::atomic<bool> g_inotify{true};
+
 bool sortsByStat(const ViewParams &p)
 {
     return p.sortKey == QLatin1String("size") || p.sortKey == QLatin1String("modified");
 }
 
 } // namespace
+
+void FolderWorker::setInotifyAvailable(bool on)
+{
+    g_inotify.store(on, std::memory_order_relaxed);
+}
 
 FolderWorker::FolderWorker(Sink sink) : m_sink(std::move(sink))
 {
@@ -292,16 +302,39 @@ void FolderWorker::finishRelist()
 
 void FolderWorker::watch()
 {
-    if (m_ino < 0) {
-        m_ino = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
-        if (m_ino < 0)
-            return;
-        m_notifier = new QSocketNotifier(m_ino, QSocketNotifier::Read, this);
-        connect(m_notifier, &QSocketNotifier::activated, this, &FolderWorker::onInotify);
+    if (!m_fsTimer) {
         m_fsTimer = new QTimer(this);
         m_fsTimer->setSingleShot(true);
         m_fsTimer->setInterval(kFsDelayMs);
         connect(m_fsTimer, &QTimer::timeout, this, &FolderWorker::applyFsChanges);
+    }
+    if (watchKernel()) {
+        if (m_pollTimer)
+            m_pollTimer->stop();
+        return;
+    }
+    // No inotify for this folder. Seen on the owner's machine: inotify_init1 failed with EMFILE while other programs
+    // held most of the user's 1024 instances, and the model then never followed the disk. Poll instead
+    m_stamp = stampNow();
+    if (!m_pollTimer) {
+        m_pollTimer = new QTimer(this);
+        m_pollTimer->setInterval(kPollMs);
+        connect(m_pollTimer, &QTimer::timeout, this, &FolderWorker::poll);
+    }
+    m_pollTimer->start();
+}
+
+// an inotify watch on the folder (recent:///: on the folder of the recent file); false when there is none
+bool FolderWorker::watchKernel()
+{
+    if (m_ino < 0) {
+        if (!g_inotify.load(std::memory_order_relaxed))
+            return false;
+        m_ino = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+        if (m_ino < 0)
+            return false;
+        m_notifier = new QSocketNotifier(m_ino, QSocketNotifier::Read, this);
+        connect(m_notifier, &QSocketNotifier::activated, this, &FolderWorker::onInotify);
     }
     QString path = m_folder;
     uint32_t mask = IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO | IN_ATTRIB | IN_CLOSE_WRITE | IN_DELETE_SELF
@@ -313,6 +346,7 @@ void FolderWorker::watch()
         mask = IN_CREATE | IN_CLOSE_WRITE | IN_MOVED_TO | IN_DELETE | IN_ONLYDIR;
     }
     m_wd = inotify_add_watch(m_ino, QFile::encodeName(path).constData(), mask);
+    return m_wd >= 0;
 }
 
 void FolderWorker::unwatch()
@@ -323,8 +357,52 @@ void FolderWorker::unwatch()
     m_watchName.clear();
     m_pendingNames.clear();
     m_pendingRelist = false;
+    m_rewatch = false;
     if (m_fsTimer)
         m_fsTimer->stop();
+    if (m_pollTimer)
+        m_pollTimer->stop();
+}
+
+FolderWorker::Stamp FolderWorker::stampNow() const
+{
+    Stamp s;
+    struct statx sx;
+    const QByteArray path = QFile::encodeName(m_recent ? recentFile() : m_folder);
+    if (statx(AT_FDCWD, path.constData(), AT_STATX_DONT_SYNC, STATX_INO | STATX_MTIME | STATX_CTIME, &sx) != 0)
+        return s;
+    s.exists = true;
+    s.dev = (quint64(sx.stx_dev_major) << 32) | sx.stx_dev_minor;
+    s.ino = sx.stx_ino;
+    s.mtimeNs = qint64(sx.stx_mtime.tv_sec) * 1000000000 + sx.stx_mtime.tv_nsec;
+    s.ctimeNs = qint64(sx.stx_ctime.tv_sec) * 1000000000 + sx.stx_ctime.tv_nsec;
+    return s;
+}
+
+// one look at the folder while there is no inotify watch: a new date on the folder (a name added, removed or
+// renamed; the folder gone or back) re-reads it; else, in a small folder, any entry whose size or date moved
+void FolderWorker::poll()
+{
+    if (m_folder.isEmpty()) {
+        m_pollTimer->stop();
+        return;
+    }
+    const bool kernel = watchKernel(); // instances freed, or the folder exists again: inotify from here on
+    const Stamp now = stampNow();
+    if (!(now == m_stamp)) {
+        m_stamp = now;
+        m_pendingRelist = true;
+    } else if (!m_recent && m_phase == Phase::Idle && !m_relisting && m_items.size() <= size_t(kPollStatAll)) {
+        for (const Entry &e : m_items) {
+            Entry probe = e;
+            if (!statEntry(probe, (m_prefix + QFile::encodeName(e.name)).constData()) || !probe.sameData(e))
+                m_pendingNames.insert(e.name);
+        }
+    }
+    if (kernel)
+        m_pollTimer->stop();
+    if ((m_pendingRelist || !m_pendingNames.isEmpty()) && !m_fsTimer->isActive())
+        m_fsTimer->start();
 }
 
 void FolderWorker::onInotify()
@@ -345,6 +423,7 @@ void FolderWorker::onInotify()
                 continue; // a folder we left
             if (ev->mask & (IN_DELETE_SELF | IN_MOVE_SELF | IN_IGNORED | IN_UNMOUNT)) {
                 m_pendingRelist = true;
+                m_rewatch = true; // the watch is gone or follows the folder elsewhere
                 continue;
             }
             if (ev->len == 0)
@@ -387,6 +466,13 @@ void FolderWorker::applyFsChanges()
     if (m_pendingRelist) {
         m_pendingRelist = false;
         m_pendingNames.clear();
+        if (std::exchange(m_rewatch, false)) {
+            // watch the path again: polls while the folder is not there, so it is seen when it comes back
+            if (m_wd >= 0 && m_ino >= 0)
+                inotify_rm_watch(m_ino, m_wd);
+            m_wd = -1;
+            watch();
+        }
         startListing(m_published != nullptr);
         return;
     }

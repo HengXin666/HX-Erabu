@@ -100,6 +100,13 @@ QStringList viewNames(const View &v)
 }
 
 // replays steps on a plain list the way a view sees them and checks each step lands on the View it names
+void disk()
+{
+    QTest::addColumn<bool>("inotify");
+    QTest::newRow("inotify") << true;
+    QTest::newRow("polling") << false;
+}
+
 void checkReplay(const ViewPtr &from, const ViewPtr &to, const std::vector<qint32> &remap, int *signalSteps = nullptr)
 {
     QStringList rows = from ? viewNames(*from) : QStringList{};
@@ -388,8 +395,14 @@ private slots:
         QVERIFY(names(m).size() < 2000);
     }
 
+    void cleanup() { FolderWorker::setInotifyAvailable(true); }
+
+    // with inotify, and polling as when inotify_init1 fails (EMFILE: the user's instances used up)
+    void followsTheDiskByName_data() { disk(); }
     void followsTheDiskByName()
     {
+        QFETCH(bool, inotify);
+        FolderWorker::setInotifyAvailable(inotify);
         QTemporaryDir d;
         QDir dir(d.path());
         for (int i = 0; i < 500; ++i)
@@ -440,8 +453,11 @@ private slots:
         QVERIFY(listed.count() <= 3);
     }
 
+    void emptiedAndDeletedFolder_data() { disk(); }
     void emptiedAndDeletedFolder()
     {
+        QFETCH(bool, inotify);
+        FolderWorker::setInotifyAvailable(inotify);
         QTemporaryDir d;
         const QString sub = QDir(d.path()).filePath(QStringLiteral("sub"));
         QDir().mkdir(sub);
@@ -453,6 +469,13 @@ private slots:
         QVERIFY(QDir(sub).removeRecursively());
         QTRY_COMPARE_WITH_TIMEOUT(m.error(), QStringLiteral("not-found"), 3000);
         QCOMPARE(m.rowCount(), 0);
+        // the folder comes back under the same name: seen again, and followed from then on
+        QDir().mkdir(sub);
+        touch(QDir(sub).filePath(QStringLiteral("b")));
+        QTRY_COMPARE_WITH_TIMEOUT(m.rowCount(), 1, 3000);
+        QCOMPARE(m.error(), QString());
+        touch(QDir(sub).filePath(QStringLiteral("c")));
+        QTRY_COMPARE_WITH_TIMEOUT(m.rowCount(), 2, 3000);
     }
 
     void missingAndDeniedFolder()

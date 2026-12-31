@@ -1,6 +1,8 @@
 // The worker side of FolderModel: one per model, living in the model's own thread, the single owner of the folder's
 // mutable state. It reads the directory in chunks (readdir, then one statx per entry), filters and sorts, follows
 // the folder with inotify, and publishes immutable Views with the steps to reach them (see FolderListing.h).
+// Without inotify (the user's 1024 instances used up, a watch refused, the folder not there yet) it polls the
+// folder once a second instead and tries inotify again on each poll.
 // Every public slot is called through a queued invocation from the GUI thread; nothing here is shared.
 #pragma once
 
@@ -33,6 +35,11 @@ public:
     static constexpr int kStatPaceMs = 150;     // size and date fill-ins
     static constexpr int kFsDelayMs = 50;       // inotify events are coalesced this long
     static constexpr int kFsRelistAbove = 2000; // more changed names than this: list again
+    static constexpr int kPollMs = 1000;        // no inotify: look at the folder this often
+    static constexpr int kPollStatAll = 2048;   // ... and stat every entry (sizes, dates) up to this many
+
+    // tests: act as if inotify_init1 failed (EMFILE), as when the user's inotify instances are used up
+    static void setInotifyAvailable(bool on);
 
     explicit FolderWorker(Sink sink);
     ~FolderWorker() override;
@@ -55,6 +62,8 @@ private:
     void closeDir();
     void watch();
     void unwatch();
+    bool watchKernel();
+    void poll();
     void onInotify();
     void applyFsChanges();
     void ensureIndex();
@@ -98,6 +107,19 @@ private:
     QTimer *m_fsTimer = nullptr;
     QSet<QString> m_pendingNames;
     bool m_pendingRelist = false;
+    bool m_rewatch = false; // the watched folder itself went away: watch again after the re-read
+
+    // polling, while there is no inotify watch
+    struct Stamp
+    {
+        bool exists = false;
+        quint64 dev = 0, ino = 0;
+        qint64 mtimeNs = 0, ctimeNs = 0;
+        bool operator==(const Stamp &) const = default;
+    };
+    Stamp stampNow() const;
+    QTimer *m_pollTimer = nullptr;
+    Stamp m_stamp;
 };
 
 } // namespace erabu

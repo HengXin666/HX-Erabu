@@ -70,6 +70,10 @@ public:
     Q_INVOKABLE void sortBy(const QString &key, bool ascending);
     Q_INVOKABLE QVariantMap get(int row) const;
     Q_INVOKABLE int indexOfName(const QString &name) const;
+    // the names of rows, and the rows of names (-1 dropped, in row order): views keep their selection by name
+    // across aboutToReorder() / reordered(), since a sort switch or a file added on disk moves rows
+    Q_INVOKABLE QStringList namesOf(const QVariantList &rows) const;
+    Q_INVOKABLE QVariantList rowsOfNames(const QStringList &names) const;
     Q_INVOKABLE void reload();
     const Entry *entry(int row) const;
     QString pathOf(int row) const;
@@ -90,6 +94,9 @@ signals:
     void loadingChanged();
     void listed();
     void settled();
+    // around an update that inserts, removes or moves rows (not a reset: that is a new folder)
+    void aboutToReorder();
+    void reordered();
 
 private:
     // what a visible row needs and a sort does not: worked out on first use, kept per path

@@ -10,6 +10,7 @@
 #include <QMimeDatabase>
 #include <QUrl>
 
+#include <algorithm>
 #include <utility>
 
 namespace erabu {
@@ -230,6 +231,11 @@ void FolderModel::applyUpdate(Update u)
     }
     if (u.changedNames)
         m_lazy.clear();
+    const bool moves = std::any_of(u.steps.cbegin(), u.steps.cend(), [](const Step &s) {
+        return s.kind == Step::Insert || s.kind == Step::Remove || s.kind == Step::Layout;
+    });
+    if (moves)
+        emit aboutToReorder();
     for (Step &s : u.steps) {
         garbage.push_back(m_view);
         switch (s.kind) {
@@ -262,6 +268,8 @@ void FolderModel::applyUpdate(Update u)
         }
     }
     release(std::move(garbage));
+    if (moves)
+        emit reordered();
     if (rowCount() != before || hiddenCount() != hiddenBefore)
         emit countChanged();
     if (u.loading != m_loading || u.error != m_error) {
@@ -351,6 +359,30 @@ int FolderModel::indexOfName(const QString &name) const
             return i;
     }
     return -1;
+}
+
+QStringList FolderModel::namesOf(const QVariantList &rows) const
+{
+    QStringList out;
+    out.reserve(rows.size());
+    for (const QVariant &r : rows) {
+        if (const Entry *e = entry(r.toInt()))
+            out << e->name;
+    }
+    return out;
+}
+
+QVariantList FolderModel::rowsOfNames(const QStringList &names) const
+{
+    QVariantList out;
+    if (names.isEmpty())
+        return out;
+    QSet<QString> want(names.cbegin(), names.cend());
+    for (int i = 0; i < rowCount() && !want.isEmpty(); ++i) {
+        if (want.remove(m_view->at(i).name))
+            out << i;
+    }
+    return out;
 }
 
 } // namespace erabu
