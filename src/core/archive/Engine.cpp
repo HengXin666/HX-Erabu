@@ -23,7 +23,6 @@ using namespace detail;
 namespace detail {
 SniffResult sniffWithProgress(const Detection &d, const QList<Candidate> &cands, Control *control, int threads,
                               const std::function<void(int, int)> &onProgress);
-QString openPath(const Detection &d);
 } // namespace detail
 
 void Control::resume()
@@ -80,8 +79,8 @@ struct SzFile {
     bool temp = false;
     ~SzFile()
     {
-        if (temp && !path.isEmpty())
-            QFile::remove(path);
+        if (temp)
+            dropMaterialized(path);
     }
 };
 

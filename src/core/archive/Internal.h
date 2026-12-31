@@ -14,11 +14,13 @@ namespace erabu::archive::detail {
 
 // ---- bytes ------------------------------------------------------------------------------------------------------
 
-// Random access over a Detection's payload: the file range, with the Apate head overlaid, or the concatenation of a
-// numbered split (name.zip.001, .002, ...). Not thread safe; each reader opens its own.
+// Random access over a Detection's payload: the file range de-obfuscated with its head and patches overlaid, or the
+// concatenation of a numbered split (name.zip.001, .002, ...), each part with its own payload. Not thread safe; each
+// reader opens its own.
 class View {
 public:
     explicit View(const Detection &d);
+    View(const QString &path, const Payload &payload); // one file
     bool open();
     qint64 size() const { return size_; }
     qint64 read(qint64 pos, char *buf, qint64 n);
@@ -27,19 +29,28 @@ public:
 private:
     struct Part {
         QString path;
-        qint64 offset; // in the file
-        qint64 length; // in the view
+        Payload payload;
+        qint64 length = 0; // in the view
         std::unique_ptr<QFile> file;
     };
+    qint64 readPart(Part &p, qint64 within, char *buf, qint64 n);
+    void addPart(const QString &path, const Payload &payload);
     std::vector<Part> parts_;
-    QByteArray head_;
     qint64 size_ = 0;
 };
 
-// Does 7zz have to see a different file than d.volumes.volumes[0]? (disguised payload)
+// The file 7zz and the volume logic open first: the .zip of a .z01 split, else the first volume
+QString openPath(const Detection &d);
+// Does 7zz have to see other files than d.volumes.volumes? (a disguised payload, volumes under foreign names)
 bool needsMaterialize(const Detection &d);
-// Write the view to a temp file in dir (same filesystem as the destination when possible); empty on failure
+// Files 7zz can open under their own names in dir (same filesystem as the destination when possible): one file for
+// a single archive or a numbered split (concatenated), a folder of links/copies named name.partN.rar / name.z01 ...
+// for RAR and zip volume sets. Returns the path to open; empty on failure. Remove it with dropMaterialized().
 QString materialize(const Detection &d, const QString &dir, Control *control);
+void dropMaterialized(const QString &path);
+
+// detect() with the region scan of Quick bounded to `regionBudget` bytes per region (the folder marker)
+Detection detectImpl(const QString &path, const DetectOptions &options, qint64 regionBudget);
 
 quint32 crc32(const char *data, qint64 n, quint32 crc = 0);
 QByteArray pbkdf2Sha1(const QByteArray &password, const QByteArray &salt, int iterations, int length);
