@@ -48,6 +48,7 @@ class Picker : public PickerHost
     Q_PROPERTY(bool canBack READ canBack NOTIFY folderChanged)
     Q_PROPERTY(bool canForward READ canForward NOTIFY folderChanged)
     Q_PROPERTY(QString view READ view WRITE setView NOTIFY viewChanged)
+    Q_PROPERTY(int iconSize READ iconSize NOTIFY viewChanged)
     Q_PROPERTY(erabu::FolderModel *files READ files CONSTANT)
     Q_PROPERTY(erabu::ArchiveBrowser *archive READ archive CONSTANT)
     Q_PROPERTY(QAbstractItemModel *tree READ tree NOTIFY treeChanged)
@@ -99,6 +100,9 @@ public:
     bool canForward() const { return m_pos + 1 < m_history.size(); }
     QString view() const { return m_view.view; }
     void setView(const QString &v);
+    int iconSize() const { return m_view.icon; }
+    // Icons at this size (Ctrl+Shift+1-4, Ctrl+wheel), remembered for the folder with its view
+    Q_INVOKABLE void showIcons(int size);
     FolderModel *files() { return &m_files; }
     ArchiveBrowser *archive() { return &m_archive; }
     QAbstractItemModel *tree() const;

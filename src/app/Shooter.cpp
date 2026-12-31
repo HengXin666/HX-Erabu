@@ -25,6 +25,9 @@ struct Shot
     bool preview;
     bool browse = false; // the standalone window (Picker::browse) instead of a portal request
     const char *ui = nullptr; // FileUi.shot(ui) before the grab: "menu", "rename" or "commands"
+    // a view key pressed before the grab (Ctrl+Shift+<digit>, as Arke binds the views) and the icon size it must give
+    int viewKey = 0;
+    int expectIcon = 0;
 };
 
 const Shot kShots[] = {
@@ -37,6 +40,8 @@ const Shot kShots[] = {
     {"browse-menu", PickMode::Open, "list", false, false, true, "menu"},
     {"browse-rename", PickMode::Open, "list", false, false, true, "rename"},
     {"browse-commands", PickMode::Open, "list", false, false, true, "commands"},
+    {"browse-icons-xl", PickMode::Open, "list", false, false, true, nullptr, Qt::Key_1, 192},
+    {"browse-icons-small", PickMode::Open, "list", false, false, true, nullptr, Qt::Key_4, 48},
 };
 
 QVariant plainFilter(const QString &name, const QStringList &globs)
@@ -133,6 +138,17 @@ void Shooter::shoot(int i)
         QTimer::singleShot(700, this, [this, i, s] {
             if (s.preview || s.mode == PickMode::Save)
                 QMetaObject::invokeMethod(m_window, "selectForShot", Q_ARG(QVariant, 3));
+            if (s.viewKey) {
+                const auto mods = Qt::ControlModifier | Qt::ShiftModifier;
+                QKeyEvent press(QEvent::KeyPress, s.viewKey, mods);
+                QKeyEvent release(QEvent::KeyRelease, s.viewKey, mods);
+                QCoreApplication::sendEvent(m_window, &press);
+                QCoreApplication::sendEvent(m_window, &release);
+                if (m_picker->view() != QLatin1String("grid") || m_picker->iconSize() != s.expectIcon) {
+                    qWarning() << "shot" << s.name << "view key gave" << m_picker->view() << m_picker->iconSize();
+                    ++m_failures;
+                }
+            }
             if (s.ui) {
                 QMetaObject::invokeMethod(m_window, "shotUi", Q_ARG(QVariant, QString::fromLatin1(s.ui)));
                 if (qstrcmp(s.ui, "menu") == 0) // open 打开方式, as a Right key on the highlighted row does
@@ -143,7 +159,7 @@ void Shooter::shoot(int i)
                         QCoreApplication::sendEvent(m_window, &release);
                     });
             }
-            QTimer::singleShot(s.ui ? 900 : 250, this, [this, i, s] {
+            QTimer::singleShot(s.ui || s.viewKey ? 900 : 250, this, [this, i, s] {
                 const QImage img = m_window->grabWindow();
                 auto *engine = qmlEngine(m_window);
                 qInfo() << "shot" << s.name << "folder" << m_picker->folder() << "rows" << m_picker->files()->rowCount()
