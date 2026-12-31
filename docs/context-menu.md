@@ -66,6 +66,24 @@ void addArchiveActions(erabu::FileActions &actions, ArchiveService &archives)
 - An action without `run` comes back to QML as `viewRequested(id, paths, child)`.
 - Replacing a built-in: `add()` with the same id replaces it; `remove(id)` hides it.
 
+## Compressing (`src/app/CompressActions.*`, `qml/CompressDialog.qml`, `src/core/archive/ArchiveWriter.*`)
+
+- Rows in `MenuGroup::Archive` for any selection in a writable folder: 压缩为 zip, 压缩为 7z (only when 7zz is
+  there), 压缩到… (the dialog: name, format, password, 加密文件名 for 7z, 记入密码本, keep both / overwrite when the
+  name is taken). The quick rows name the archive after the selection (one item: its name without extension;
+  several: the folder) and keep both when that name is taken (`name (2).zip`).
+- Each archive is an `archive::CompressJob` shown as a row of FileActions' task panel through
+  `FileActions::addTask / updateTask / finishTask`: 暂停 and 取消 there reach the job; a finished one reloads the
+  folder and selects the archive. Other features can put their jobs in the panel the same way.
+- The writer: zip (libarchive; AES-256 with a password, UTF-8 name flag, zip64), 7z (7zz child process; the
+  password on its stdin, `-mhe=on` for hidden names), tar.zst and tar.gz (libarchive). It writes into a hidden
+  `.hx-erabu-part-*` folder beside the output and renames the finished archive into place, so a cancel or an error
+  leaves nothing. Command line: `hx-erabu compress <文件...> -o <包> [--format zip|7z|tar.zst|tar.gz]
+  [--password-file F|-] [--ask-password] [--encrypt-names] [--level N] [--overwrite|--skip]`; the exit code is
+  the archive `Status`.
+- An encrypted zip (WinZip AES-256 through libarchive) encrypts file contents only: entry names and symlink
+  targets stay in the clear. The dialog says so when zip has a password; 7z with 加密文件名 hides both.
+
 ## File operations (`src/core/FileJob.*`, `src/core/Trash.*`)
 
 - Kinds: `Copy`, `Move`, `Trash`, `Delete`, `Rename`, `Mkdir`, `Touch`, `Undo`. Each `FileJob` runs on its own
