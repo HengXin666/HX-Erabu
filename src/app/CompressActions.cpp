@@ -38,7 +38,8 @@ Compressor::Compressor(FileActions &actions, QObject *parent) : QObject(parent),
             start(std::move(opt));
         };
     };
-    const auto writable = [](const MenuContext &c) { return c.folderWritable && !c.folder.isEmpty(); };
+    // a real folder only: recent:/// says folderWritable for its items' own folders, but has no place to put an archive
+    const auto writable = [](const MenuContext &c) { return c.folderWritable && c.folder.startsWith(QLatin1Char('/')); };
     actions.registry().add({
         .id = QStringLiteral("archive.compressZip"),
         .text = tr("压缩为 zip"),

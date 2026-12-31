@@ -1,7 +1,7 @@
 // Compressing from the file manager: the menu rows Compressor adds to FileActions, a quick "压缩为 zip" that lands
 // in the folder as a task row (then "name (2).zip"), cancel and pause from the task panel, the dialog's request with
 // 记入密码本, and qml/CompressDialog.qml on its own (format switches, the request it sends). ERABU_SHOT_DIR set: the
-// dialog is also saved as compress-dialog-{light,dark}.png (offscreen).
+// dialog is also saved as compress-dialog-{light,dark}.png (7z) and compress-dialog-zip-{light,dark}.png (offscreen).
 #include "CompressActions.h"
 #include "FileActions.h"
 
@@ -198,7 +198,7 @@ private slots:
             import ")" + QUrl::fromLocalFile(QStringLiteral(ERABU_QML_DIR)).toString().toUtf8() + R"("
             B.ApplicationWindow {
                 id: root
-                width: 760; height: 620; visible: true
+                width: 760; height: 720; visible: true
                 color: Theme.background
                 property var sent: null
                 function setMode(m) { Theme.mode = m }
@@ -253,6 +253,21 @@ private slots:
         shoot(QStringLiteral("light"));
         QVERIFY(QMetaObject::invokeMethod(win.get(), "setMode", Q_ARG(QVariant, QStringLiteral("dark"))));
         shoot(QStringLiteral("dark"));
+        QObject *zipNote = find("zipNote");
+        QVERIFY(zipNote);
+        QCOMPARE(zipNote->property("visible").toBool(), !sevenZip);
+
+        // zip with a password: the note that names and link targets stay readable, and sub.zip is taken
+        for (int i = 0; i < usable.size(); ++i)
+            if (usable.at(i).toMap().value(QStringLiteral("id")).toString() == QLatin1String("zip"))
+                QVERIFY(QMetaObject::invokeMethod(format, "select", Q_ARG(QVariant, i)));
+        QVERIFY(dlg->property("encrypted").toBool());
+        QVERIFY(zipNote->property("visible").toBool());
+        QVERIFY(dlg->property("taken").toBool());
+        QVERIFY(QMetaObject::invokeMethod(win.get(), "setMode", Q_ARG(QVariant, QStringLiteral("light"))));
+        shoot(QStringLiteral("zip-light"));
+        QVERIFY(QMetaObject::invokeMethod(win.get(), "setMode", Q_ARG(QVariant, QStringLiteral("dark"))));
+        shoot(QStringLiteral("zip-dark"));
 
         // tar.zst: no password, so the request carries none even with text left in the field
         for (int i = 0; i < usable.size(); ++i)

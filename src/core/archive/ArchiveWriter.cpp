@@ -402,11 +402,22 @@ Result writeSevenZip(const CompressOptions &opt, const Walk &w, const QString &f
         }
         const bool more = p.waitForReadyRead(200) || p.bytesAvailable() > 0;
         pending += p.readAll();
-        qsizetype nl;
-        while ((nl = pending.indexOf('\n')) >= 0 || (nl = pending.indexOf('\r')) >= 0) {
-            QByteArray line = pending.left(nl);
+        // 7zz redraws its progress line with backspaces (to a pipe too), so \b ends a line like \n and \r do
+        while (true) {
+            qsizetype nl = -1;
+            for (qsizetype i = 0; i < pending.size(); ++i) {
+                const char c = pending.at(i);
+                if (c == '\n' || c == '\r' || c == '\b') {
+                    nl = i;
+                    break;
+                }
+            }
+            if (nl < 0)
+                break;
+            const QByteArray line = pending.left(nl);
             pending.remove(0, nl + 1);
-            line.replace('\b', "");
+            if (line.trimmed().isEmpty())
+                continue;
             const QString s = QString::fromUtf8(line);
             if (output.size() < 64 * 1024)
                 output += s + QLatin1Char('\n');
