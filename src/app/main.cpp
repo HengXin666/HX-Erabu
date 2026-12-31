@@ -4,6 +4,8 @@
 //   hx-erabu --portal              resident org.freedesktop.impl.portal.FileChooser backend (systemd starts it)
 //   hx-erabu pick ... / hx-pick    kdialog-style command line, answered by the running service
 //   hx-erabu extract ARCHIVE [-o DIR] [--password-file F] [--encoding E] [-r]   unpack any archive (ExtractCli.cpp)
+//   hx-erabu compress FILE... -o ARCHIVE [--format zip|7z|tar.zst|tar.gz] [--password-file F] [--encrypt-names]
+//                                  make an archive (CompressCli.cpp)
 //   hx-erabu bench --soak N        open/close latency and memory of the running service (--idle S, --via-portal)
 //   hx-erabu --shot DIR            render the picker for a set of requests to PNGs and quit (--theme, --folder)
 //   hx-erabu --self-test           load the UI without a window and quit (CI smoke test)
@@ -15,6 +17,8 @@
 // --portal options: --test-hooks (TestAccept, TestHang over D-Bus), --bus-name NAME (a second instance for tests)
 // Under systemd WatchdogSec= the service pings the watchdog from its event loop (Watchdog.h)
 #include "Bench.h"
+#include "CompressActions.h"
+#include "CompressCli.h"
 #include "DBusPlain.h"
 #include "ArchiveCache.h"
 #include "ArchiveMenu.h"
@@ -154,6 +158,11 @@ int main(int argc, char *argv[])
             args.removeFirst();
         return first == QLatin1String("bench") ? erabu::runBench(args) : erabu::runPickCli(args);
     }
+    if (first == QLatin1String("compress")) {
+        QCoreApplication app(argc, argv);
+        QCoreApplication::setApplicationName(QStringLiteral("hx-erabu"));
+        return erabu::runCompressCli(app.arguments().mid(2));
+    }
     if (first == QLatin1String("extract")) {
         for (int i = 2; i < argc; ++i)
             if (qstrcmp(argv[i], "--gui") == 0)
@@ -234,13 +243,16 @@ int main(int argc, char *argv[])
     };
     erabu::Vault vault(nullptr);
     erabu::Vault::setInstance(&vault);
+    // 压缩为 zip / 7z / 压缩到… in the context menu, their jobs in the task panel
+    erabu::Compressor compressor(actions);
+    erabu::Compressor::setInstance(&compressor);
     QQmlApplicationEngine engine;
     QQuickWindow *window = loadUi(engine);
     picker.setWindow(window);
     picker.setUiAvailable(window != nullptr);
 
     if (p.isSet(selfTest)) {
-        const QString qml = selfTestQml(engine, {{"Picker", &picker}, {"FileActions", &actions}, {"ArchiveTasks", &tasks}, {"Vault", &vault}});
+        const QString qml = selfTestQml(engine, {{"Picker", &picker}, {"FileActions", &actions}, {"ArchiveTasks", &tasks}, {"Vault", &vault}, {"Compressor", &compressor}});
         QTextStream(stdout) << "hx-erabu " << ERABU_VERSION << " ui " << (window ? "ok" : "FAILED") << " places "
                             << picker.places().size() << " qml " << (qml.isEmpty() ? QStringLiteral("ok") : qml) << "\n";
         return window && qml.isEmpty() ? 0 : 1;

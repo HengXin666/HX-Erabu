@@ -611,6 +611,10 @@ void FileActions::cancelJob(int row)
         r->job->cancel();
         return;
     }
+    if (const auto t = m_tasks.constFind(id); t != m_tasks.cend()) {
+        t->cancel();
+        return;
+    }
     m_jobs.remove(id); // a finished row: dismiss
     emit jobsChanged();
 }
@@ -623,7 +627,57 @@ void FileActions::pauseJob(int row, bool paused)
         r->job->setPaused(paused);
         r->row.state = paused ? QStringLiteral("paused") : QStringLiteral("running");
         m_jobs.update(r->row);
+    } else if (const auto t = m_tasks.constFind(m_jobs.at(row).id); t != m_tasks.cend()) {
+        t->pause(paused);
+        JobsModel::Row r = m_jobs.at(row);
+        r.state = paused ? QStringLiteral("paused") : QStringLiteral("running");
+        m_jobs.update(r);
     }
+}
+
+quint64 FileActions::addTask(const QString &title, const QString &icon, TaskControl control)
+{
+    const quint64 id = m_nextId++;
+    m_tasks.insert(id, std::move(control));
+    JobsModel::Row row;
+    row.id = id;
+    row.title = title;
+    row.iconName = icon;
+    m_jobs.add(row);
+    emit jobsChanged();
+    return id;
+}
+
+void FileActions::updateTask(quint64 id, double progress, const QString &detail)
+{
+    const int i = m_jobs.indexOf(id);
+    if (i < 0 || !m_tasks.contains(id))
+        return;
+    JobsModel::Row r = m_jobs.at(i);
+    r.progress = progress;
+    r.detail = detail;
+    m_jobs.update(r);
+}
+
+void FileActions::finishTask(quint64 id, bool ok, const QString &detail, const QStringList &folders, const QStringList &select)
+{
+    m_tasks.remove(id);
+    const int i = m_jobs.indexOf(id);
+    if (i >= 0) {
+        JobsModel::Row r = m_jobs.at(i);
+        r.state = ok ? QStringLiteral("done") : QStringLiteral("failed");
+        r.progress = 1;
+        r.detail = detail;
+        m_jobs.update(r);
+        if (ok)
+            QTimer::singleShot(6000, this, [this, id] {
+                m_jobs.remove(id);
+                emit jobsChanged();
+            });
+    }
+    emit jobsChanged();
+    if (!folders.isEmpty())
+        emit changed(folders, select, false);
 }
 
 void FileActions::undoJob(int row)

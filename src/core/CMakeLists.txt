@@ -1,4 +1,4 @@
-# erabucore: request parsing, filters, KDE file readers, folder listing, file jobs, trash, menus, open-with, desktop integration files, the archive engine; Qt Core (+ libarchive), unit tested
+# erabucore: request parsing, filters, KDE file readers, folder listing, file jobs, trash, menus, open-with, desktop integration files, the archive engine and writer; Qt Core (+ libarchive), unit tested
 add_library(erabucore STATIC
     ArchiveCache.cpp ArchiveCache.h
     ArchiveIndex.cpp ArchiveIndex.h
@@ -21,9 +21,9 @@ add_library(erabucore STATIC
     ThumbnailCache.cpp ThumbnailCache.h
     Trash.cpp Trash.h
     ViewStore.cpp ViewStore.h
-    archive/ArchiveEngine.h archive/Internal.h
+    archive/ArchiveEngine.h archive/ArchiveWriter.h archive/Internal.h
     archive/Codec.cpp archive/Detect.cpp archive/Engine.cpp archive/Jobs.cpp archive/Libarchive.cpp
-    archive/Crypto.cpp archive/Probe.cpp archive/SevenZip.cpp archive/SevenZipCheck.cpp archive/Sniff.cpp archive/Vault.cpp
+    archive/Crypto.cpp archive/Probe.cpp archive/SevenZip.cpp archive/SevenZipCheck.cpp archive/Sniff.cpp archive/Vault.cpp archive/ArchiveWriter.cpp
 )
 add_library(Erabu::Core ALIAS erabucore)
 target_include_directories(erabucore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/archive)

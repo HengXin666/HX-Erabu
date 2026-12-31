@@ -123,6 +123,17 @@ public:
 
     JobSpec lastSpec() const { return m_lastSpec; } // tests
 
+    // tasks of other features (compressing) in the same panel: its 暂停 / 取消 come back through these
+    struct TaskControl
+    {
+        std::function<void()> cancel;
+        std::function<void(bool paused)> pause;
+    };
+    quint64 addTask(const QString &title, const QString &icon, TaskControl control);
+    void updateTask(quint64 id, double progress, const QString &detail);
+    // the row ends done or failed (a done row leaves after a few seconds); folders reload with `select` selected
+    void finishTask(quint64 id, bool ok, const QString &detail, const QStringList &folders, const QStringList &select);
+
 signals:
     void undoChanged();
     void clipboardChanged();
@@ -155,6 +166,7 @@ private:
     mutable std::unique_ptr<MimeApps> m_apps;
     JobsModel m_jobs;
     QHash<quint64, Running *> m_running;
+    QHash<quint64, TaskControl> m_tasks;
     quint64 m_nextId = 1;
     struct Undo
     {

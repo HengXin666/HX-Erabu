@@ -1,6 +1,7 @@
 // The file manager's menus and dialogs around the folder view: the context menu (FileActions builds the entries,
 // HX-UI's Menu draws them), file-operation keys, the name-conflict question, delete confirmations, properties,
-// the task panel and toasts with 撤销. The view (DetailList or ThumbnailGrid) is given as `view`
+// the compress dialog (Compressor), the task panel and toasts with 撤销. The view (DetailList or ThumbnailGrid) is
+// given as `view`
 import QtQuick
 import QtQuick.Layouts
 import HxUi
@@ -266,6 +267,19 @@ Item {
             onResumeRequested: i => FileActions.pauseJob(i, false)
             onUndoRequested: i => FileActions.undoJob(i)
         }
+    }
+
+    CompressDialog {
+        id: compressDialog
+        formats: Compressor.formats
+        exists: (f, n) => Compressor.exists(f, n)
+        freeName: (f, n) => Compressor.freeName(f, n)
+        onCompressRequested: r => Compressor.compress(r)
+    }
+    Connections {
+        target: Compressor
+        function onDialogRequested(list, folder, name) { compressDialog.show(list, folder, name); }
+        function onMessage(text, kind) { toaster.show(text, kind, 6000); }
     }
 
     Toaster { id: toaster }

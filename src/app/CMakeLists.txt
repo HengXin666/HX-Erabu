@@ -2,6 +2,7 @@
 qt_add_executable(hx-erabu
     main.cpp
     Bench.cpp Bench.h
+    CompressCli.cpp CompressCli.h
     DBusPlain.cpp DBusPlain.h
     EngineTask.cpp EngineTask.h
     ExtractUi.cpp ExtractUi.h
@@ -28,7 +29,7 @@ qt_add_qml_module(hx-erabu
     VERSION 1.0
     QML_FILES ${ERABU_QML}
     SOURCES Picker.cpp PickerFlow.cpp Picker.h FileActions.cpp FileActions.h ArchiveBrowser.cpp ArchiveBrowser.h
-        ArchiveMenu.cpp ArchiveMenu.h ArchiveTasks.cpp ArchiveTasks.h Vault.cpp Vault.h
+        ArchiveMenu.cpp ArchiveMenu.h ArchiveTasks.cpp ArchiveTasks.h Vault.cpp Vault.h CompressActions.cpp CompressActions.h
 )
 
 target_include_directories(hx-erabu PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -83,6 +84,17 @@ if(ERABU_BUILD_TESTS)
     set_target_properties(tst_archivebrowse PROPERTIES AUTOMOC ON)
     add_test(NAME tst_archivebrowse COMMAND tst_archivebrowse)
     set_tests_properties(tst_archivebrowse PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+
+    # compressing from the file manager: Compressor's menu rows and task rows on FileActions, and qml/CompressDialog.qml
+    # alone (ERABU_SHOT_DIR=dir saves the dialog in light and dark)
+    add_executable(tst_compressui tests/tst_compressui.cpp CompressActions.cpp CompressActions.h FileActions.cpp FileActions.h)
+    target_include_directories(tst_compressui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_definitions(tst_compressui PRIVATE ERABU_QML_DIR="${PROJECT_SOURCE_DIR}/qml")
+    target_link_libraries(tst_compressui PRIVATE Erabu::Core Qt6::DBus Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test)
+    hxui_link(tst_compressui)
+    set_target_properties(tst_compressui PROPERTIES AUTOMOC ON)
+    add_test(NAME tst_compressui COMMAND tst_compressui)
+    set_tests_properties(tst_compressui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;HX_ERABU_VAULT_FILE=1;HXUI_REDUCED_MOTION=1" TIMEOUT 120)
 
     # qml/KeepSelection.qml on a real DetailList: the selection stays on its files while the rows move
     add_executable(tst_keepselection tests/tst_keepselection.cpp)
