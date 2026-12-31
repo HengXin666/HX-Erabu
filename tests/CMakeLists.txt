@@ -63,3 +63,4 @@ target_compile_definitions(tst_archive_hostile PRIVATE ERABU_FIXTURES="${CMAKE_C
 add_dependencies(tst_archive_hostile erabu-extract)
 add_test(NAME tst_archive_hostile COMMAND tst_archive_hostile)
 set_tests_properties(tst_archive_hostile PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;HX_ERABU_VAULT_FILE=1" TIMEOUT 300)
+add_subdirectory(fuzz)

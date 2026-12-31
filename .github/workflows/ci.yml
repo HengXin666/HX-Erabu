@@ -60,3 +60,43 @@ jobs:
           name: shots
           path: shots/
           if-no-files-found: warn
+
+  # The archive engine parses files from the internet: its libFuzzer targets (tests/fuzz) under ASan + UBSan, 60 s
+  # each from the seed and regression corpus. A find fails the job and uploads the input; fix it and copy the input
+  # into tests/fuzz/regress/ (replayed by ctest in the build job).
+  fuzz:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build clang libclang-rt-18-dev libarchive-dev liblzma-dev
+
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.8.3"
+          cache: true
+
+      - name: Configure
+        run: >
+          cmake -S . -B build-fuzz -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER=clang++
+          -DERABU_FUZZ=ON -DERABU_BUILD_APP=OFF
+
+      - name: Build
+        run: cmake --build build-fuzz --target fuzz_detect fuzz_codec fuzz_list fuzz_extract fuzz_7zcheck
+
+      - name: Fuzz 60 s per target
+        run: scripts/fuzz.sh build-fuzz 60 5
+        env:
+          QT_QPA_PLATFORM: offscreen
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: fuzz-findings
+          path: |
+            build-fuzz/fuzz-artifacts/
+            build-fuzz/fuzz-*.log
+          if-no-files-found: ignore

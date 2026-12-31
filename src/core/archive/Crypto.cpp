@@ -338,6 +338,9 @@ QByteArray sevenZipKey(const QString &password, const QByteArray &salt, int cycl
         pw16[2 * i] = char(c & 0xFF);
         pw16[2 * i + 1] = char(c >> 8);
     }
+#ifdef FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
+    cycles = std::min(cycles, 8); // fuzz builds only (ERABU_FUZZ): 2^24 rounds per input would leave no time to fuzz
+#endif
     return KdfCache::instance().get(cacheKey('7', salt, cycles, pw16), [&] { return deriveSevenZip(pw16, salt, cycles); });
 }
 
