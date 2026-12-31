@@ -4,6 +4,7 @@
 // Apate, MP4 box / Matroska attachment, 7zz -t#), name encodings, nesting, zip-slip and links, cancel/pause, the
 // password vault and parallel sniffing, and the CLI's exit codes.
 #include "ArchiveEngine.h"
+#include "Internal.h" // white-box: the crypto known answers and the KDF cache counters
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -18,7 +19,9 @@
 #include <QTest>
 #include <QtEndian>
 
+#include <fcntl.h>
 #include <thread>
+#include <unistd.h>
 
 using namespace erabu::archive;
 
@@ -116,6 +119,18 @@ QStringList files(const QString &root)
     return out;
 }
 
+// bytes this process has read through read()/pread() so far (/proc/self/io rchar)
+qint64 bytesRead()
+{
+    QFile io(QStringLiteral("/proc/self/io"));
+    if (!io.open(QIODevice::ReadOnly))
+        return -1;
+    for (const QByteArray &line : io.readAll().split('\n'))
+        if (line.startsWith("rchar:"))
+            return line.mid(6).trimmed().toLongLong();
+    return -1;
+}
+
 QList<Entry> listAll(const Detection &d, const OpenOptions &opt, Result *res = nullptr)
 {
     QList<Entry> all;
@@ -176,6 +191,19 @@ class TstArchive : public QObject {
         QCOMPARE(readFile(opt.destination + QStringLiteral("/a.txt")), QByteArray("hello archive\n"));
         QCOMPARE(readFile(opt.destination + QStringLiteral("/sub/b.bin")), readFile(payload + QStringLiteral("/sub/b.bin")));
         QVERIFY(!QDir(opt.destination).entryList({QStringLiteral(".hx-erabu-*")}, QDir::AllEntries | QDir::Hidden).size());
+    }
+
+    // a right password from the sniff extracts the same bytes 7zz would
+    void extractsNothingWrong(const Detection &d)
+    {
+        ExtractOptions opt;
+        opt.open.password = key("right-7z");
+        opt.destination = path(QStringLiteral("out-inproc"));
+        QDir(opt.destination).removeRecursively();
+        const Result r = extract(d, opt, {});
+        QVERIFY2(r.ok(), qPrintable(r.message));
+        QCOMPARE(readFile(opt.destination + QStringLiteral("/b-small.txt")), QByteArray("small\n"));
+        QCOMPARE(QFileInfo(opt.destination + QStringLiteral("/a-big.txt")).size(), qint64(17 * 200000));
     }
 
 private Q_SLOTS:
@@ -541,6 +569,54 @@ private Q_SLOTS:
         PasswordVault::instance().remove(QStringLiteral("PW-inner"));
     }
 
+    void nestedEncryptedInnerSniffed()
+    {
+        if (sz.isEmpty())
+            QSKIP("no 7zz");
+        // outer 7z (headers encrypted) → an encrypted zip and a data-encrypted 7z, each with its own password; all
+        // three passwords are only in the vault
+        PasswordVault &vault = PasswordVault::instance();
+        vault.add(QStringLiteral("PW-outer"));
+        vault.add(QStringLiteral("PW-zip-in"));
+        vault.add(QStringLiteral("PW-7z-in"));
+        const QString dir = path(QStringLiteral("nest2"));
+        QDir().mkpath(dir);
+        QFile::rename(make(QStringLiteral("n-in.zip"), {QStringLiteral("-tzip"), QStringLiteral("-pPW-zip-in")}), dir + QStringLiteral("/one.zip"));
+        QFile::rename(make(QStringLiteral("n-in.7z"), {QStringLiteral("-t7z"), QStringLiteral("-pPW-7z-in")}), dir + QStringLiteral("/two.7z"));
+        const QString outer = path(QStringLiteral("nest2.7z"));
+        QVERIFY(run(sz, {QStringLiteral("a"), QStringLiteral("-bso0"), QStringLiteral("-mhe=on"), QStringLiteral("-pPW-outer"), outer,
+                         QStringLiteral("one.zip"), QStringLiteral("two.7z")}, dir));
+        int asked = 0;
+        ExtractOptions opt;
+        opt.recursive = true;
+        opt.open.askPassword = [&](const PasswordPrompt &) -> std::optional<QString> {
+            ++asked;
+            return std::nullopt;
+        };
+        opt.destination = path(QStringLiteral("out-nest2"));
+        const Result r = extract(detect(outer), opt, {});
+        QVERIFY2(r.ok(), qPrintable(r.message));
+        QCOMPARE(asked, 0);
+        QCOMPARE(files(opt.destination), (QStringList{QStringLiteral("one/a.txt"), QStringLiteral("one/sub/b.bin"), QStringLiteral("two/a.txt"),
+                                                      QStringLiteral("two/sub/b.bin")}));
+
+        // an inner archive whose password nobody knows is asked about once, then left as it is
+        const QString dir3 = path(QStringLiteral("nest3"));
+        QDir().mkpath(dir3);
+        QFile::rename(make(QStringLiteral("n-unknown.7z"), {QStringLiteral("-t7z"), QStringLiteral("-mhe=on"), QStringLiteral("-pnobody-knows")}),
+                      dir3 + QStringLiteral("/locked.7z"));
+        const QString outer3 = path(QStringLiteral("nest3.zip"));
+        QVERIFY(run(sz, {QStringLiteral("a"), QStringLiteral("-bso0"), QStringLiteral("-tzip"), outer3, QStringLiteral("locked.7z")}, dir3));
+        opt.destination = path(QStringLiteral("out-nest3"));
+        const Result r3 = extract(detect(outer3), opt, {});
+        QCOMPARE(asked, 1);
+        QVERIFY(r3.message.contains(QStringLiteral("locked.7z")));
+        QCOMPARE(files(opt.destination), QStringList{QStringLiteral("locked.7z")});
+        vault.remove(QStringLiteral("PW-outer"));
+        vault.remove(QStringLiteral("PW-zip-in"));
+        vault.remove(QStringLiteral("PW-7z-in"));
+    }
+
     void zipSlipAndLinks()
     {
         const QString slip = path(QStringLiteral("slip.zip"));
@@ -596,6 +672,128 @@ private Q_SLOTS:
         opt.conflicts = ConflictPolicy::Overwrite;
         QVERIFY(extract(d, opt, {}).ok());
         QCOMPARE(readFile(opt.destination + QStringLiteral("/a.txt")), QByteArray("hello archive\n"));
+
+        // Ask: the question carries the entry and both sides' size and time
+        writeFile(opt.destination + QStringLiteral("/a.txt"), "mine");
+        QFile::remove(opt.destination + QStringLiteral("/sub/b.bin"));
+        writeFile(opt.destination + QStringLiteral("/sub/b.bin"), "x");
+        const QDateTime old = QDateTime::currentDateTime().addDays(-3);
+        {
+            QFile f(opt.destination + QStringLiteral("/a.txt"));
+            QVERIFY(f.open(QIODevice::Append));
+            QVERIFY(f.setFileTime(old, QFileDevice::FileModificationTime));
+        }
+        QList<Conflict> asked;
+        opt.conflicts = ConflictPolicy::Ask;
+        opt.resolve = [&](const Conflict &c) {
+            asked.append(c);
+            return ConflictAnswer::Skip;
+        };
+        QVERIFY(extract(d, opt, {}).ok());
+        QCOMPARE(asked.size(), 2);
+        std::sort(asked.begin(), asked.end(), [](const Conflict &a, const Conflict &b) { return a.entryPath < b.entryPath; });
+        QCOMPARE(asked[0].entryPath, QStringLiteral("a.txt"));
+        QCOMPARE(asked[0].target, QDir(opt.destination).canonicalPath() + QStringLiteral("/a.txt"));
+        QCOMPARE(asked[0].incomingSize, qint64(14));
+        QCOMPARE(asked[0].existingSize, qint64(4));
+        QVERIFY(qAbs(asked[0].existingModified.secsTo(old)) < 3);
+        QVERIFY(asked[0].incomingModified.isValid());
+        QVERIFY(!asked[0].incomingIsDir && !asked[0].existingIsDir);
+        QCOMPARE(asked[1].entryPath, QStringLiteral("sub/b.bin"));
+        QCOMPARE(asked[1].incomingSize, qint64(5000));
+        QCOMPARE(asked[1].existingSize, qint64(1));
+        QCOMPARE(readFile(opt.destination + QStringLiteral("/a.txt")), QByteArray("mine")); // skipped
+
+        // the job hands the same Conflict to the UI thread and waits for answerConflict()
+        ExtractOptions jo = opt;
+        jo.resolve = {};
+        ExtractJob job(d, jo);
+        QSignalSpy conflict(&job, &ExtractJob::conflict);
+        QSignalSpy done(&job, &ExtractJob::finished);
+        connect(&job, &ExtractJob::conflict, &job, [&](const Conflict &c) {
+            job.answerConflict(c.entryPath == QLatin1String("a.txt") ? ConflictAnswer::Overwrite : ConflictAnswer::Skip);
+        });
+        job.start();
+        QVERIFY(done.wait(20000));
+        QCOMPARE(conflict.size(), 2);
+        QVERIFY(done.at(0).at(0).value<Result>().ok());
+        QCOMPARE(readFile(opt.destination + QStringLiteral("/a.txt")), QByteArray("hello archive\n"));
+        QCOMPARE(readFile(opt.destination + QStringLiteral("/sub/b.bin")), QByteArray("x"));
+    }
+
+    // ---- stream-only formats are read once ---------------------------------------------------------------------
+
+    void streamSinglePass()
+    {
+        const QString tarTool = tool("tar");
+        if (tarTool.isEmpty())
+            QSKIP("no tar");
+        // 8 MiB that do not compress: a second read of the .tar.gz would show as another ~8 MiB read
+        const QString src = path(QStringLiteral("stream-src"));
+        writeFile(src + QStringLiteral("/big.bin"), randomBytes(8 << 20, 11));
+        writeFile(src + QStringLiteral("/note.txt"), "stream\n");
+        // a CP932 name, as old Japanese tools write it
+        const QByteArray sjis("\x83\x65\x83\x58\x83\x67.txt"); // テスト.txt
+        {
+            const int fd = ::open(QFile::encodeName(src).constData(), O_RDONLY);
+            QVERIFY(fd >= 0);
+            const int f = ::openat(fd, sjis.constData(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+            QVERIFY(f >= 0);
+            QCOMPARE(::write(f, "jp", 2), ssize_t(2));
+            ::close(f);
+            ::close(fd);
+        }
+        const QString tgz = path(QStringLiteral("stream.tar.gz"));
+        QVERIFY(run(tarTool, {QStringLiteral("-czf"), tgz, QStringLiteral(".")}, src));
+        const Detection d = detect(tgz);
+        QCOMPARE(d.format, Format::Gzip);
+        ExtractOptions opt;
+        opt.destination = path(QStringLiteral("out-stream"));
+        QList<Progress> seen;
+        const qint64 before = bytesRead();
+        const Result r = extract(d, opt, [&](const Progress &p) { seen.append(p); });
+        const qint64 read = bytesRead() - before;
+        QVERIFY2(r.ok(), qPrintable(r.message));
+        QCOMPARE(readFile(opt.destination + QStringLiteral("/big.bin")), readFile(src + QStringLiteral("/big.bin")));
+        QCOMPARE(readFile(opt.destination + QStringLiteral("/テスト.txt")), QByteArray("jp"));
+        const qint64 size = QFileInfo(tgz).size();
+        QVERIFY2(read < size + size / 2, qPrintable(QStringLiteral("read %1 bytes of a %2-byte archive").arg(read).arg(size)));
+        qInfo("STREAM read %lld bytes for a %lld-byte tar.gz", read, size);
+        // progress: compressed bytes read of the archive's size; the file count is not known in one pass
+        QVERIFY(!seen.isEmpty());
+        QCOMPARE(seen.constLast().totalBytes, size);
+        QVERIFY(seen.constLast().doneBytes > size / 2);
+        QCOMPARE(seen.constLast().totalFiles, -1);
+
+        // the bomb and unsafe checks still hold while writing: 64 MiB of zeros in a small .tar.gz
+        writeFile(src + QStringLiteral("/zeros.bin"), QByteArray(64 << 20, '\0'));
+        const QString bomb = path(QStringLiteral("bomb.tar.gz"));
+        QVERIFY(run(tarTool, {QStringLiteral("-czf"), bomb, QStringLiteral("zeros.bin")}, src));
+        ExtractOptions bo;
+        bo.destination = path(QStringLiteral("out-bomb"));
+        bo.maxRatio = 100;
+        QString why;
+        bo.confirmLimit = [&](const QString &w) {
+            why = w;
+            return false;
+        };
+        const Result br = extract(detect(bomb), bo, {});
+        QCOMPARE(br.status, Status::LimitExceeded);
+        QVERIFY(why.contains(QStringLiteral("倍")));
+        QVERIFY(QDir(bo.destination).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty());
+        bo.confirmLimit = [](const QString &) { return true; };
+        QVERIFY(extract(detect(bomb), bo, {}).ok());
+        QCOMPARE(QFileInfo(bo.destination + QStringLiteral("/zeros.bin")).size(), qint64(64 << 20));
+
+        const QString slip = path(QStringLiteral("slip.tar.gz"));
+        QVERIFY(run(tarTool, {QStringLiteral("-P"), QStringLiteral("--transform"), QStringLiteral("s,^note,../note,"), QStringLiteral("-czf"), slip,
+                              QStringLiteral("note.txt")}, src));
+        ExtractOptions so;
+        so.destination = path(QStringLiteral("slip-stream/out"));
+        const Result sr = extract(detect(slip), so, {});
+        QVERIFY2(sr.ok(), qPrintable(sr.message));
+        QCOMPARE(sr.skippedUnsafe, QStringList{QStringLiteral("../note.txt")});
+        QVERIFY(!QFileInfo::exists(path(QStringLiteral("slip-stream/note.txt"))));
     }
 
     void cancelAndPause()
@@ -689,6 +887,125 @@ private Q_SLOTS:
         QCOMPARE(none.status, Status::NeedPassword);
         QCOMPARE(none.tried, 100);
         qInfo("SNIFF %-7s 100 wrong candidates took %lld ms, %d dropped by the cheap check", qPrintable(type), qint64(t.elapsed()), none.cheapRejected);
+    }
+
+    void cryptoKnownAnswers()
+    {
+        using namespace erabu::archive::detail;
+        // SHA-256 (SHA-NI or portable, whichever this CPU/environment picks) against Qt's
+        for (const int n : {0, 3, 55, 56, 63, 64, 65, 1000, 1 << 20}) {
+            const QByteArray data = randomBytes(n, quint32(n));
+            QCOMPARE(sha256(data).toHex(), QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex());
+        }
+        // AES-256-CBC, NIST SP 800-38A F.2.6, decrypted in two calls to check the chaining across calls
+        QByteArray ct = QByteArray::fromHex("f58c4c04d6e5f1ba779eabfb5f7bfbd69cfc4e967edb808d679f777bc6702c7d"
+                                            "39f23369a9d9bacfa530e26304231461b2eb05e2c39be9fcda6c19078c6a9d1b");
+        Aes256Cbc aes(QByteArray::fromHex("603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4"),
+                      QByteArray::fromHex("000102030405060708090a0b0c0d0e0f"));
+        aes.decrypt(ct.data(), 16);
+        aes.decrypt(ct.data() + 16, 48);
+        QCOMPARE(ct.toHex(), QByteArray("6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51"
+                                        "30c81c46a35ce411e5fbc1191a0a52eff69f2445df4f9b17ad2b417be66c3710"));
+    }
+
+    void sevenZipInProcess_data()
+    {
+        QTest::addColumn<QStringList>("args");
+        QTest::addColumn<bool>("inProcess");
+        QTest::newRow("lzma2") << QStringList{} << true;
+        QTest::newRow("lzma2 -mhe") << QStringList{QStringLiteral("-mhe=on")} << true;
+        QTest::newRow("lzma") << QStringList{QStringLiteral("-m0=LZMA")} << true;
+        QTest::newRow("copy") << QStringList{QStringLiteral("-mx0")} << true;
+        QTest::newRow("bcj+lzma2") << QStringList{QStringLiteral("-m0=BCJ"), QStringLiteral("-m1=LZMA2")} << true;
+        QTest::newRow("delta+lzma2") << QStringList{QStringLiteral("-m0=Delta:4"), QStringLiteral("-m1=LZMA2")} << true;
+        QTest::newRow("not solid") << QStringList{QStringLiteral("-ms=off")} << true;
+        QTest::newRow("ppmd (7zz)") << QStringList{QStringLiteral("-m0=PPMd")} << false;
+        QTest::newRow("ppmd -mhe (header still in process)") << QStringList{QStringLiteral("-m0=PPMd"), QStringLiteral("-mhe=on")} << true;
+    }
+    void sevenZipInProcess()
+    {
+        QFETCH(QStringList, args);
+        QFETCH(bool, inProcess);
+        if (sz.isEmpty())
+            QSKIP("no 7zz");
+        using namespace erabu::archive::detail;
+        // the smallest file sits behind a bigger one in the solid block: only the bytes up to it are decoded
+        const QString dir = path(QStringLiteral("inproc"));
+        writeFile(dir + QStringLiteral("/a-big.txt"), QByteArray("game script line\n").repeated(200000));
+        writeFile(dir + QStringLiteral("/b-small.txt"), "small\n");
+        writeFile(dir + QStringLiteral("/c-empty.txt"), "");
+        const QString f = path(QStringLiteral("inproc-%1.7z").arg(QString::fromLatin1(QTest::currentDataTag()).replace(QLatin1Char(' '), QLatin1Char('_'))));
+        QFile::remove(f);
+        QVERIFY(run(sz, QStringList{QStringLiteral("a"), QStringLiteral("-bso0"), QStringLiteral("-t7z"), QStringLiteral("-pright-7z")} + args
+                            + QStringList{f, QStringLiteral("a-big.txt"), QStringLiteral("b-small.txt"), QStringLiteral("c-empty.txt")}, dir));
+        const Detection d = detect(f);
+        QVERIFY(probeEncryption(d)->data);
+        QList<Candidate> cands;
+        for (int i = 0; i < 24; ++i)
+            cands.append({i == 17 ? QStringLiteral("right-7z") : QStringLiteral("wrong-%1").arg(i), QStringLiteral("密码库")});
+        clearKdfCache();
+        const SniffResult r = sniff(d, cands);
+        QCOMPARE(r.status, Status::Ok);
+        QCOMPARE(r.password, QStringLiteral("right-7z"));
+        // in process = through the KDF cache; 7zz derives its own keys and never touches it
+        QCOMPARE(kdfStats().misses > 0, inProcess);
+        cands[17].password = QStringLiteral("still-wrong");
+        const SniffResult none = sniff(d, cands);
+        QCOMPARE(none.status, Status::NeedPassword);
+        QCOMPARE(none.tried, 24);
+        if (inProcess) {
+            // the second round derives nothing again: every wrong candidate's key comes from the cache
+            const KdfStats before = kdfStats();
+            const SniffResult again = sniff(d, cands);
+            QCOMPARE(again.status, Status::NeedPassword);
+            QCOMPARE(kdfStats().misses, before.misses);
+            QVERIFY(kdfStats().hits >= before.hits + 23);
+        }
+        extractsNothingWrong(d);
+    }
+
+    // a first file past the in-process limit in a solid block: the file list names it, survivors of the first-block
+    // check go to 7zz for that one file, and a name 7zz does not match is never taken as a pass
+    void sevenZipBigFirstFile()
+    {
+        if (sz.isEmpty())
+            QSKIP("no 7zz");
+        using namespace erabu::archive::detail;
+        const QString dir = path(QStringLiteral("bigfirst"));
+        QByteArray big;
+        big.reserve(20 << 20);
+        for (int i = 0; big.size() < (20 << 20); ++i)
+            big += "scenario line " + QByteArray::number(i * 7919 % 100003) + '\n';
+        writeFile(dir + QStringLiteral("/目录/a-first.bin"), big);
+        writeFile(dir + QStringLiteral("/目录/z-small.txt"), "small\n"); // after the big one in the solid block
+        writeFile(dir + QStringLiteral("/c-empty.txt"), "");
+        const QString f = path(QStringLiteral("bigfirst.7z"));
+        QFile::remove(f);
+        QVERIFY(run(sz, {QStringLiteral("a"), QStringLiteral("-bso0"), QStringLiteral("-t7z"), QStringLiteral("-pright-big"), f,
+                         QStringLiteral("c-empty.txt"), QStringLiteral("目录")}, dir));
+        const Detection d = detect(f);
+        View v(d);
+        QVERIFY(v.open());
+        const SevenZipCheck check = SevenZipCheck::prepare(v);
+        QCOMPARE(check.state, SevenZipCheck::Data);
+        QVERIFY(check.canVerify());
+        QVERIFY(check.decodeBytes() > 16u << 20);
+        QCOMPARE(check.targetName(), QStringLiteral("目录/a-first.bin"));
+        QCOMPARE(check.verify(v, QStringLiteral("right-big"), nullptr, 16u << 20), 3);
+        QCOMPARE(check.verify(v, QStringLiteral("right-big"), nullptr), 0);
+        QCOMPARE(sz::verify(f, QStringLiteral("right-big"), QStringLiteral("目录/a-first.bin"), nullptr), 0);
+        QCOMPARE(sz::verify(f, QStringLiteral("wrong-big"), QStringLiteral("目录/a-first.bin"), nullptr), 1);
+        QCOMPARE(sz::verify(f, QStringLiteral("right-big"), QStringLiteral("no/such-file"), nullptr), 2);
+        QList<Candidate> cands;
+        for (int i = 0; i < 24; ++i)
+            cands.append({i == 11 ? QStringLiteral("right-big") : QStringLiteral("wrong-%1").arg(i), QStringLiteral("密码库")});
+        const SniffResult r = sniff(d, cands);
+        QCOMPARE(r.status, Status::Ok);
+        QCOMPARE(r.password, QStringLiteral("right-big"));
+        cands[11].password = QStringLiteral("still-wrong");
+        const SniffResult none = sniff(d, cands);
+        QCOMPARE(none.status, Status::NeedPassword);
+        QCOMPARE(none.tried, 24);
     }
 
     void sniffCancelAndSwitch()

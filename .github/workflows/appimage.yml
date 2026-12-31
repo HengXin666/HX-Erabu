@@ -45,7 +45,7 @@ jobs:
             desktop-file-utils dbus libglib2.0-bin \
             libgl-dev libegl-dev libxkbcommon-dev libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
             libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 \
-            libwayland-client0 libwayland-cursor0 libwayland-egl1 libarchive-dev xz-utils zip
+            libwayland-client0 libwayland-cursor0 libwayland-egl1 libarchive-dev liblzma-dev xz-utils zip
 
       - uses: jurplel/install-qt-action@v4
         with:

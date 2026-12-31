@@ -25,3 +25,12 @@ set_tests_properties(tst_archive PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscre
 # QAbstractItemModelTester checks the GUI roles through QMetaType(QMetaType::QPixmap); without Qt Gui loaded that
 # warns "invalid type, type id: 4097" (Qt 6.8 to 6.12.1). With Gui the check runs instead of the warning
 target_link_libraries(tst_foldermodel PRIVATE Qt6::Gui)
+# the same crypto and 7z checks on the portable SHA-256 / AES code paths (no SHA-NI / AES-NI)
+add_test(NAME tst_archive_portable COMMAND tst_archive cryptoKnownAnswers sevenZipInProcess)
+set_tests_properties(tst_archive_portable PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;HX_ERABU_VAULT_FILE=1;HX_ERABU_NO_SHANI=1;HX_ERABU_NO_AESNI=1" TIMEOUT 300)
+
+# bench_sniff: sniff() wall time and CPU (incl. 7zz children) over 100 candidates per format; not a ctest
+add_executable(bench_sniff bench_sniff.cpp)
+target_link_libraries(bench_sniff PRIVATE erabucore)
+target_compile_definitions(bench_sniff PRIVATE ERABU_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")

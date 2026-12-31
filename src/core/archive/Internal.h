@@ -4,6 +4,7 @@
 #include "ArchiveEngine.h"
 
 #include <QFile>
+#include <QHash>
 #include <QProcess>
 #include <QTemporaryDir>
 
@@ -45,6 +46,33 @@ QByteArray pbkdf2Sha1(const QByteArray &password, const QByteArray &salt, int it
 // RAR5: the 8-byte password check value for lg2 count (KDF: PBKDF2-HMAC-SHA256, check from count+32 rounds)
 QByteArray rar5PasswordCheck(const QByteArray &password, const QByteArray &salt, int lg2Count);
 
+// ---- crypto (Crypto.cpp): SHA-NI / AES-NI when the CPU has them --------------------------------------------------
+
+QByteArray sha256(const QByteArray &data);
+void sha256Compress(quint32 state[8], const quint8 *blocks, size_t count); // count 64-byte blocks
+// 7z AES-256 key: SHA-256 over 2^cycles rounds of (salt, UTF-16LE password, round counter); from the KDF cache
+QByteArray sevenZipKey(const QString &password, const QByteArray &salt, int cycles);
+// Every other derived key or check value goes through the same cache, keyed by (kind, salt, rounds, password).
+// Memory only, never written anywhere; a bounded LRU shared by every archive and thread.
+QByteArray cachedKdf(char kind, const QByteArray &password, const QByteArray &salt, int rounds,
+                     const std::function<QByteArray()> &compute);
+struct KdfStats {
+    quint64 hits = 0;
+    quint64 misses = 0;
+};
+KdfStats kdfStats();
+void clearKdfCache();
+
+class Aes256Cbc {
+public:
+    Aes256Cbc(const QByteArray &key, const QByteArray &iv); // iv zero padded to 16 bytes
+    void decrypt(char *data, qint64 n);                    // in place, whole blocks; keeps the chain across calls
+
+private:
+    quint8 rk_[15][16];
+    quint8 iv_[16];
+};
+
 // ---- names -----------------------------------------------------------------------------------------------------
 
 // Picks the encoding for a set of raw names: UTF-8 when all valid, else the best of CP932 / GB18030 / BIG5
@@ -83,12 +111,39 @@ struct CheapCheck {
     bool pass(const QString &password) const;
 };
 
+// 7z without 7zz: which folder is encrypted and what proves a password (the CRC of the header with header
+// encryption, else of the encrypted folder's first file that ends earliest). Built once per archive.
+class SevenZipCheck {
+public:
+    enum State {
+        Unknown, // not parsed (damaged, or a header layout this parser does not take): ask libarchive/7zz
+        Plain,   // nothing encrypted
+        Headers, // the header is AES-encrypted
+        Data,    // only file data is
+    };
+    struct Plan;
+    static SevenZipCheck prepare(View &v);
+    State state = Unknown;
+    bool canVerify() const { return bool(plan_); } // false: a coder chain liblzma cannot decode (BCJ2, PPMd, ...)
+    // 0 the password is right, 1 wrong, 2 cannot tell (read error, cancelled), 3 the first decrypted block looks
+    // right but proving it means decoding more than `limit` bytes (a big first file in a solid block): the caller
+    // asks 7zz, whose decoder is faster, to test targetName()
+    int verify(View &v, const QString &password, Control *control, quint64 limit = ~0ull) const;
+    quint64 decodeBytes() const; // what a full verify decodes
+    QString targetName() const;  // the file whose CRC proves it; empty when the file list did not name it
+    bool targetIsHeader() const; // header encryption: a 7zz listing proves it
+
+private:
+    std::shared_ptr<const Plan> plan_;
+};
+
 struct Probe {
     Encryption enc;
     bool known = false;
     CheapCheck cheap;
     QString smallestEncrypted; // path of the smallest encrypted file entry (for a full check), empty if none
     int smallestIndex = -1;
+    SevenZipCheck sevenZip;
 };
 Probe probe(const Detection &d);
 
@@ -106,9 +161,16 @@ namespace la {
 bool canRead(const Detection &d);
 ListOutcome list(const Detection &d, const QString &password, const QByteArray &encoding,
                  const std::function<bool(Entry &&)> &onEntry, Control *control);
+// What a single-pass extract (nothing listed before) learns and checks on the way
+struct ExtractHooks {
+    std::function<Status(qint64 written)> written; // after each block written; not Ok stops with that status
+    QByteArray *encoding = nullptr;                // the name encoding used (decided by the first non-ASCII name)
+    QHash<QString, QString> *paths = nullptr;      // written relative path → the entry's path in the archive
+};
 // writes selected entries under staging (sanitized relative paths only); unsafe ones are reported in `unsafe`
 ListOutcome extract(const Detection &d, const QString &password, const QByteArray &encoding, const QSet<int> &selection,
-                    const QString &staging, const ProgressSink &progress, Control *control, QStringList *unsafe);
+                    const QString &staging, const ProgressSink &progress, Control *control, QStringList *unsafe,
+                    const ExtractHooks &hooks = {});
 std::unique_ptr<QIODevice> open(const Detection &d, int index, const QString &password, Result *result);
 bool verify(const Detection &d, const QString &password, int index); // decode one entry fully (CRC)
 } // namespace la

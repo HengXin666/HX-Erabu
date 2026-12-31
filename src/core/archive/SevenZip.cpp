@@ -457,8 +457,8 @@ int verify(const QString &file, const QString &password, const QString &entryPat
     if (!run.pump(control, {}))
         return 2;
     const Status s = run.status(password);
-    if (s == Status::Ok)
-        return 0;
+    if (s == Status::Ok) // a name that matched nothing tests nothing: 7zz still exits 0
+        return entryPath.isEmpty() || !run.output.contains(QLatin1String("No files to process")) ? 0 : 2;
     return s == Status::WrongPassword || s == Status::NeedPassword ? 1 : 2;
 }
 

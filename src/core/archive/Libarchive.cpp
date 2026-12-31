@@ -186,7 +186,8 @@ QString sanitize(QString p)
 } // namespace
 
 ListOutcome extract(const Detection &d, const QString &password, const QByteArray &encoding, const QSet<int> &selection,
-                    const QString &staging, const ProgressSink &progress, Control *control, QStringList *unsafe)
+                    const QString &staging, const ProgressSink &progress, Control *control, QStringList *unsafe,
+                    const ExtractHooks &hooks)
 {
     Reader r(d);
     ListOutcome o;
@@ -202,6 +203,13 @@ ListOutcome extract(const Detection &d, const QString &password, const QByteArra
     Progress pr;
     pr.totalBytes = r.view.size();
     QByteArray enc = encoding;
+    // no encoding given (single pass, nothing listed before): the first name that is not plain ASCII decides it
+    bool decided = !encoding.isEmpty() || !storesBytes(d.format);
+    qint64 written = 0;
+    auto finish = [&] {
+        if (hooks.encoding)
+            *hooks.encoding = enc;
+    };
     while ((rc = archive_read_next_header(r.a, &e)) == ARCHIVE_OK || rc == ARCHIVE_WARN) {
         if (control && !control->checkpoint()) {
             o.status = Status::Cancelled;
@@ -213,6 +221,11 @@ ListOutcome extract(const Detection &d, const QString &password, const QByteArra
             continue;
         }
         Entry x = toEntry(e, i, d);
+        if (!decided && !x.rawPath.isEmpty()
+            && std::any_of(x.rawPath.cbegin(), x.rawPath.cend(), [](char c) { return quint8(c) >= 0x80; })) {
+            enc = guessEncoding({x.rawPath});
+            decided = true;
+        }
         const QString name = x.rawPath.isEmpty() ? x.path : decode(x.rawPath, enc);
         const QString rel = sanitize(name);
         if (rel.isEmpty()) {
@@ -222,6 +235,8 @@ ListOutcome extract(const Detection &d, const QString &password, const QByteArra
             continue;
         }
         const QString target = root.filePath(rel);
+        if (hooks.paths)
+            hooks.paths->insert(rel, name);
         pr.current = rel;
         if (x.isDir) {
             QDir().mkpath(target);
@@ -267,6 +282,16 @@ ListOutcome extract(const Detection &d, const QString &password, const QByteArra
                 o.message = f.errorString();
                 return o;
             }
+            written += qint64(size);
+            if (hooks.written) {
+                const Status g = hooks.written(written);
+                if (g != Status::Ok) {
+                    f.close();
+                    f.remove();
+                    o.status = g;
+                    return o;
+                }
+            }
             pr.doneBytes = r.pos;
             if (progress)
                 progress(pr);
@@ -292,6 +317,7 @@ ListOutcome extract(const Detection &d, const QString &password, const QByteArra
         o.status = classify(r.error());
         o.message = r.error();
     }
+    finish();
     return o;
 }
 
