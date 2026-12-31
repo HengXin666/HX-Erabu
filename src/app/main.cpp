@@ -179,6 +179,7 @@ int main(int argc, char *argv[])
     erabu::Picker::setInstance(&picker);
     erabu::ArchiveTasks tasks(erabu::makeEngineTask);
     erabu::ArchiveTasks::setInstance(&tasks);
+    picker.archive()->setTasks(&tasks);
     erabu::Vault vault;
     erabu::Vault::setInstance(&vault);
     QQmlApplicationEngine engine;

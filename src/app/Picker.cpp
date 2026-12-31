@@ -56,6 +56,9 @@ Picker::Picker(const QString &viewStoreFile, QObject *parent)
 {
     m_theme = QSharedPointer<const IconTheme>::create(IconTheme::loadInstalled());
     m_files.setIconTheme(m_theme);
+    m_archive.setIconTheme(m_theme);
+    m_archive.setOpener([this](const QUrl &url) { return m_open && m_open(url); });
+    connect(&m_archive, &ArchiveBrowser::navigateRequested, this, &Picker::navigate);
     m_files.setShowHidden(kdeShowHidden());
     connect(&m_files, &FolderModel::folderChanged, this, &Picker::folderChanged);
     connect(&m_files, &FolderModel::showHiddenChanged, this, &Picker::showHiddenChanged);

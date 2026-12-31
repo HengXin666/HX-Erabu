@@ -57,6 +57,7 @@ class ArchiveTasks : public QAbstractListModel
     Q_PROPERTY(QVariantMap prompt READ prompt NOTIFY promptChanged)
     Q_PROPERTY(QString summary READ summary NOTIFY changed)
     Q_PROPERTY(double overallProgress READ overallProgress NOTIFY changed)
+    Q_PROPERTY(int count READ count NOTIFY changed)
     Q_PROPERTY(int running READ running NOTIFY changed)
     Q_PROPERTY(int failed READ failed NOTIFY changed)
 
@@ -77,6 +78,7 @@ public:
     QVariantMap prompt() const;
     QString summary() const;
     double overallProgress() const;
+    int count() const { return rowCount(); }
     int running() const; // not finished yet (running, paused or asking)
     int failed() const;
 

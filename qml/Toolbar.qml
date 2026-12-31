@@ -39,12 +39,31 @@ Rectangle {
         IconButton { iconName: "arrow-right"; tip: qsTr("前进 (Alt+→)"); enabled: Picker.canForward; onClicked: Picker.forward() }
         IconButton { iconName: "arrow-up"; tip: qsTr("上一级 (Alt+↑)"); enabled: !bar.inRecent && Picker.folder !== "/"; onClicked: Picker.up() }
         Item { width: Theme.space1 }
+        Icon {
+            // inside an encrypted archive: locked until a password is known, open once it is
+            visible: Picker.archive.active && Picker.archive.encrypted
+            name: Picker.archive.locked ? "lock" : "lock-open"
+            size: 16
+            color: Picker.archive.locked ? Theme.warning : Theme.success
+        }
         RowLayout {
             id: slot
             Layout.fillWidth: true
             spacing: Theme.space2
         }
         Item { width: Theme.space1 }
+        IconButton {
+            id: encButton
+            visible: Picker.archive.active && Picker.archive.encodingApplies
+            iconName: "languages"
+            tip: qsTr("文件名编码 (乱码时换一个)")
+            onClicked: encMenu.popup(encButton, 0, encButton.height)
+            Menu {
+                id: encMenu
+                model: Picker.archive.encodings.map(e => ({ id: e.id, text: e.text, checkable: true, checked: e.id === Picker.archive.encoding }))
+                onTriggered: id => Picker.archive.encoding = id
+            }
+        }
         SegmentedControl {
             size: "sm"
             model: [{ text: "", icon: "list" }, { text: "", icon: "layout-grid" }]
@@ -62,6 +81,12 @@ Rectangle {
             active: Picker.files.showNoise
             tip: Picker.files.showNoise ? qsTr("收起 node_modules 等缓存目录") : qsTr("显示 node_modules 等缓存目录")
             onClicked: Picker.files.showNoise = !Picker.files.showNoise
+        }
+        IconButton {
+            visible: Picker.browsing
+            iconName: "key"
+            tip: qsTr("解压密码库")
+            onClicked: win.openVault()
         }
         IconButton {
             iconName: "panel-right"

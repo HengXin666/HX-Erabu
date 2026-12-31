@@ -1,9 +1,11 @@
 // The picker window's state for QML (singleton Picker): the request being answered, the folder and its
 // history, places and devices, view settings; also the PickerHost the portal hands requests to.
 // One window, two roles: Pick answers a portal request (accept returns paths to the caller), Browse is the
-// standalone window `hx-erabu [PATH]` opens (accept opens files with their default app, nothing is returned)
+// standalone window `hx-erabu [PATH]` opens (accept opens files with their default app, nothing is returned);
+// browsing also walks into archives as folders (ArchiveBrowser)
 #pragma once
 
+#include "ArchiveBrowser.h"
 #include "FolderModel.h"
 #include "Session.h"
 #include "ViewStore.h"
@@ -47,6 +49,7 @@ class Picker : public PickerHost
     Q_PROPERTY(bool canForward READ canForward NOTIFY folderChanged)
     Q_PROPERTY(QString view READ view WRITE setView NOTIFY viewChanged)
     Q_PROPERTY(erabu::FolderModel *files READ files CONSTANT)
+    Q_PROPERTY(erabu::ArchiveBrowser *archive READ archive CONSTANT)
     Q_PROPERTY(QAbstractItemModel *tree READ tree NOTIFY treeChanged)
     Q_PROPERTY(QVariantList places READ places NOTIFY placesChanged)
     Q_PROPERTY(QVariantList devices READ devices NOTIFY devicesChanged)
@@ -97,6 +100,7 @@ public:
     QString view() const { return m_view.view; }
     void setView(const QString &v);
     FolderModel *files() { return &m_files; }
+    ArchiveBrowser *archive() { return &m_archive; }
     QAbstractItemModel *tree() const;
     QVariantList places() const { return m_places; }
     QVariantList devices() const { return m_devices; }
@@ -158,6 +162,7 @@ private:
     QString m_name;
     QList<Choice> m_choices;
     FolderModel m_files;
+    ArchiveBrowser m_archive{&m_files}; // browsing only: folders inside archives
     QFileSystemModel *m_tree = nullptr;
     QStringList m_history;
     qsizetype m_pos = -1;

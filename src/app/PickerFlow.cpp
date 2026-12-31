@@ -52,6 +52,11 @@ void Picker::browse(const QString &path)
         r.currentFolder = QDir::homePath();
     }
     start(Role::Browse, r);
+    // an archive given to the window (用 HX-Erabu 打开为文件夹) opens as a folder, a disguised one too
+    if (fi.isFile() && archive::detect(fi.absoluteFilePath()).isArchive()) {
+        m_archive.force(fi.absoluteFilePath());
+        navigate(fi.absoluteFilePath());
+    }
 }
 
 void Picker::start(Role role, const PickRequest &request)
@@ -138,6 +143,7 @@ void Picker::release()
         }
         m_window->hide();
     }
+    m_archive.leave();
     m_files.setFolder({});
     m_files.setFilterText({});
     delete m_tree;
@@ -164,7 +170,12 @@ void Picker::go(const QString &path, bool record)
     m_view = clean.startsWith(QLatin1String("recent:")) ? FolderView{QStringLiteral("modified"), false, QStringLiteral("list")}
                                                         : m_store.folderView(clean);
     m_files.sortBy(m_view.sort, m_view.ascending);
-    m_files.setFolder(clean);
+    if (m_role == Role::Browse && m_archive.handles(clean)) {
+        m_archive.show(clean);
+    } else {
+        m_archive.leave();
+        m_files.setFolder(clean);
+    }
     emit viewChanged();
     emit folderChanged();
 }
@@ -182,6 +193,10 @@ void Picker::navigate(const QString &path)
         p = QDir::homePath() + p.mid(1);
     if (p.startsWith(QLatin1String("file://")))
         p = QUrl(p).toLocalFile();
+    if (browsing() && m_archive.handles(QDir::cleanPath(p))) {
+        go(QDir::cleanPath(p), true); // into an archive, or a folder inside one
+        return;
+    }
     const QFileInfo fi(p);
     if (fi.isDir()) {
         go(fi.absoluteFilePath(), true);
@@ -328,14 +343,25 @@ QString Picker::accept(const QStringList &selected)
 
 QString Picker::openFiles(const QStringList &selected)
 {
-    if (selected.size() == 1 && QFileInfo(selected.constFirst()).isDir()) {
-        navigate(selected.constFirst());
-        return QStringLiteral("navigated");
+    if (selected.size() == 1) {
+        // a folder, a folder inside an archive, or an archive: walk in
+        const QString &one = selected.constFirst();
+        if (QFileInfo(one).isDir() || m_archive.isFolder(one) || (QFileInfo(one).isFile() && m_archive.handles(one))) {
+            navigate(one);
+            return QStringLiteral("navigated");
+        }
     }
     QStringList done;
+    QStringList inside; // files inside the open archive: extracted to the cache, then opened
     for (const QString &p : selected) {
-        if (!QFileInfo(p).isDir() && m_open && m_open(QUrl::fromLocalFile(p)))
+        if (m_archive.active() && p.startsWith(m_archive.archive() + u'/') && !QFileInfo::exists(p))
+            inside.append(p);
+        else if (!QFileInfo(p).isDir() && m_open && m_open(QUrl::fromLocalFile(p)))
             done.append(p);
+    }
+    if (!inside.isEmpty()) {
+        m_archive.open(inside);
+        done += inside;
     }
     if (done.isEmpty())
         return QStringLiteral("empty");

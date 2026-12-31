@@ -33,6 +33,17 @@ AppWindow {
             view.item.forceActiveFocus();
     }
     function selectForShot(i) { if (view.item) view.item.select(i, 0); }
+    // Space: Quick Look on the current file; inside an archive it is taken out to the cache first
+    function peekCurrent() {
+        const e = currentEntry;
+        if (!e || e.isDir)
+            return;
+        if (Picker.archive.active)
+            Picker.archive.preview(e.path);
+        else
+            peek.show(e.path, e.path, e.mime, e.sizeText);
+    }
+    function openVault() { vaultDialog.open(); }
     function activate(index) {
         const e = Picker.files.get(index);
         if (e.isDir)
@@ -85,6 +96,18 @@ AppWindow {
         function onFolderChanged() { places.revealFolder(); }
         function onReveal(name) { pendingReveal.name = name; pendingReveal.tryNow(); }
     }
+    Connections {
+        target: Picker.archive
+        function onPreviewReady(path, localFile) {
+            const i = Picker.files.indexOfName(path.slice(path.lastIndexOf("/") + 1));
+            const e = i >= 0 ? Picker.files.get(i) : null;
+            peek.show(path, localFile, e ? e.mime : "", e ? e.sizeText : "");
+        }
+        function onNotice(text) { win.toast(text, "error"); }
+        function onChooseDestination(archive) { destDialog.archive = archive; destDialog.open(); }
+        function onPromptChanged() { askDialog.sync(); }
+    }
+    Connections { target: ArchiveTasks; function onPromptChanged() { askDialog.sync(); } }
     QtObject {
         id: pendingReveal
         property string name: ""
@@ -158,6 +181,8 @@ AppWindow {
                     iconName: Picker.files.error !== "" ? "circle-alert" : (search.text !== "" ? "search" : "folder-open")
                     title: Picker.files.error === "denied" ? qsTr("没有权限读取这个文件夹")
                          : Picker.files.error === "not-found" ? qsTr("文件夹不存在")
+                         : Picker.files.error === "not-archive" ? qsTr("这不是能打开的压缩包")
+                         : Picker.files.error !== "" ? Picker.files.error
                          : search.text !== "" ? qsTr("没有匹配 “%1” 的文件").arg(search.text) : qsTr("空文件夹")
                     text: Picker.files.hiddenCount > 0 && !Picker.showHidden ? qsTr("%1 个隐藏项, Ctrl+H 显示").arg(Picker.files.hiddenCount) : ""
                 }
@@ -180,6 +205,22 @@ AppWindow {
                 Layout.fillHeight: true
                 entry: win.currentEntry
             }
+        }
+
+        Rectangle { visible: tasks.visible; Layout.fillWidth: true; height: 1; color: Theme.border }
+        TaskPanel {
+            id: tasks
+            visible: Picker.browsing && ArchiveTasks.count > 0
+            Layout.fillWidth: true
+            Layout.leftMargin: Theme.space2
+            Layout.rightMargin: Theme.space2
+            model: ArchiveTasks
+            summary: ArchiveTasks.summary
+            overallProgress: ArchiveTasks.running > 0 ? ArchiveTasks.overallProgress : -1
+            maxListHeight: 180
+            onPauseRequested: i => ArchiveTasks.pause(i)
+            onResumeRequested: i => ArchiveTasks.resume(i)
+            onCancelRequested: i => ArchiveTasks.cancel(i)
         }
 
         Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
@@ -219,8 +260,15 @@ AppWindow {
             sortKey: Picker.files.sortKey
             ascending: Picker.files.ascending
             multiSelect: Picker.multiple
-            columns: [{ role: "sizeText", title: qsTr("大小"), width: 96, align: "right", sortKey: "size" },
-                      { role: "modifiedText", title: qsTr("修改时间"), width: 148, sortKey: "modified" }]
+            columns: Picker.archive.active
+                ? [{ role: "sizeText", title: qsTr("大小"), width: 96, align: "right", sortKey: "size" },
+                   { role: "packedText", title: qsTr("压缩后"), width: 96, align: "right" },
+                   { role: "ratioText", title: qsTr("比例"), width: 64, align: "right" },
+                   { role: "modifiedText", title: qsTr("修改时间"), width: 148, sortKey: "modified" }]
+                : [{ role: "sizeText", title: qsTr("大小"), width: 96, align: "right", sortKey: "size" },
+                   { role: "modifiedText", title: qsTr("修改时间"), width: 148, sortKey: "modified" }]
+            spaceSelects: !Picker.browsing
+            Keys.onSpacePressed: event => { if (Picker.browsing) win.peekCurrent(); else event.accepted = false; }
             dragData: rows => ({ "text/uri-list": rows.map(i => Picker.files.get(i).url.toString()).join("\r\n") })
             onSortRequested: (key, asc) => Picker.sortBy(key, asc)
             onActivated: i => win.activate(i)
@@ -238,6 +286,8 @@ AppWindow {
             aspect: 1
             fillMode: Image.PreserveAspectFit
             multiSelect: Picker.multiple
+            spaceSelects: !Picker.browsing
+            Keys.onSpacePressed: event => { if (Picker.browsing) win.peekCurrent(); else event.accepted = false; }
             onActivated: i => win.activate(i)
             onCurrentIndexChanged: if (Picker.mode === "save" && currentIndex >= 0 && !Picker.files.get(currentIndex).isDir) Picker.currentName = Picker.files.get(currentIndex).name
         }
@@ -250,4 +300,104 @@ AppWindow {
         danger: true
         onAccepted: Picker.accept([])
     }
+
+    PreviewOverlay {
+        id: peek
+        property string path: ""
+        property string file: ""
+        property string mime: ""
+        readonly property bool isImage: mime.startsWith("image/")
+        readonly property bool isText: mime.startsWith("text/") || ["application/json", "application/xml", "application/x-shellscript", "application/javascript"].includes(mime)
+        function show(p, f, m, size) {
+            path = p; file = f; mime = m;
+            title = p.slice(p.lastIndexOf("/") + 1);
+            subtitle = size || "";
+            iconName = isImage ? "image" : "file-text";
+            textView.text = isText ? Picker.archive.readText(f) : "";
+            open();
+        }
+        contentPadding: !isImage
+        onOpenRequested: { close(); Picker.accept([path]); }
+        Image {
+            anchors.fill: parent
+            visible: peek.isImage
+            source: peek.isImage && peek.file !== "" ? "file://" + encodeURI(peek.file) : ""
+            fillMode: Image.PreserveAspectFit
+            asynchronous: true
+            autoTransform: true
+        }
+        Flickable {
+            anchors.fill: parent
+            visible: peek.isText
+            clip: true
+            contentHeight: textView.implicitHeight
+            boundsBehavior: Flickable.StopAtBounds
+            Text {
+                id: textView
+                width: parent.width
+                color: Theme.foreground
+                font.family: Theme.fontMono
+                font.pixelSize: Theme.fontSmall
+                wrapMode: Text.WrapAnywhere
+                textFormat: Text.PlainText
+            }
+        }
+        EmptyState {
+            anchors.centerIn: parent
+            visible: !peek.isImage && !peek.isText
+            iconName: "file"
+            title: qsTr("这种文件没有预览")
+            text: qsTr("按 打开 用它的程序打开")
+        }
+    }
+
+    // the question an archive is waiting on: a password when every remembered one failed (browsing or an
+    // extract task), or an existing file while extracting
+    Dialog {
+        id: askDialog
+        readonly property bool browsingAsks: Picker.archive.prompt.kind !== undefined
+        readonly property var prompt: browsingAsks ? Picker.archive.prompt : ArchiveTasks.prompt
+        property bool answering: false
+        title: prompt.kind === "conflict" ? qsTr("文件已存在") : qsTr("需要解压密码")
+        dialogWidth: 460
+        function sync() {
+            if (prompt.kind !== undefined && !opened) open();
+            else if (prompt.kind === undefined && opened) { answering = true; close(); answering = false; }
+        }
+        function answerPassword(pw) {
+            if (browsingAsks) Picker.archive.answerPassword(pw); else ArchiveTasks.answerPassword(pw);
+        }
+        onOpened: askPrompt.focusField()
+        // Esc or a click outside: give up this password / skip this file
+        onClosed: {
+            if (answering || prompt.kind === undefined) return;
+            if (prompt.kind === "conflict") ArchiveTasks.answerConflict("skip", false); else answerPassword("");
+        }
+        ArchivePrompt {
+            id: askPrompt
+            Layout.fillWidth: true
+            prompt: askDialog.prompt
+            onPasswordGiven: pw => askDialog.answerPassword(pw)
+            onConflictAnswered: (choice, forAll) => ArchiveTasks.answerConflict(choice, forAll)
+        }
+    }
+
+    Dialog {
+        id: destDialog
+        property string archive: ""
+        title: qsTr("解压到…")
+        text: archive.slice(archive.lastIndexOf("/") + 1)
+        onAboutToShow: dest.text = Picker.archive.active ? Picker.archive.archive.slice(0, Picker.archive.archive.lastIndexOf("/")) : Picker.folder
+        TextField {
+            id: dest
+            Layout.fillWidth: true
+            iconName: "folder-open"
+            onAccepted: go.clicked()
+        }
+        buttons: [Button { text: qsTr("取消"); kind: "ghost"; onClicked: destDialog.close() },
+                  Button { id: go; text: qsTr("解压"); kind: "primary"; enabled: dest.text !== ""
+                           onClicked: { Picker.archive.extractInto(destDialog.archive, dest.text); destDialog.close(); } }]
+    }
+
+    VaultDialog { id: vaultDialog }
 }

@@ -25,7 +25,7 @@ qt_add_qml_module(hx-erabu
     URI HxErabu
     VERSION 1.0
     QML_FILES ${ERABU_QML}
-    SOURCES Picker.cpp PickerFlow.cpp Picker.h ArchiveTasks.cpp ArchiveTasks.h Vault.cpp Vault.h
+    SOURCES Picker.cpp PickerFlow.cpp Picker.h ArchiveBrowser.cpp ArchiveBrowser.h ArchiveTasks.cpp ArchiveTasks.h Vault.cpp Vault.h
 )
 
 target_include_directories(hx-erabu PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -48,9 +48,10 @@ if(ERABU_BUILD_TESTS)
     add_test(NAME tst_app COMMAND tst_app)
 
     # Picker's Pick and Browse roles (accept answers the portal vs opens the file), without QML
-    add_executable(tst_browse tests/tst_browse.cpp Picker.cpp PickerFlow.cpp Picker.h Session.h)
+    add_executable(tst_browse tests/tst_browse.cpp Picker.cpp PickerFlow.cpp Picker.h Session.h
+        ArchiveBrowser.cpp ArchiveBrowser.h ArchiveTasks.cpp ArchiveTasks.h)
     target_include_directories(tst_browse PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(tst_browse PRIVATE Erabu::Core Qt6::Quick Qt6::Test)
+    target_link_libraries(tst_browse PRIVATE Erabu::Core Qt6::Concurrent Qt6::Quick Qt6::Test)
     set_target_properties(tst_browse PROPERTIES AUTOMOC ON)
     add_test(NAME tst_browse COMMAND tst_browse)
     set_tests_properties(tst_browse PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
