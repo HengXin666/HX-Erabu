@@ -1568,6 +1568,17 @@ std::optional<NamedSet> namedSet(const QString &path)
         }
         if (run.nameOf(run.number) != name)
             continue; // this padding does not reproduce the given name
+        if (run.width > 0 && run.unnumberedFirst.isEmpty() && QString::number(run.number).size() >= run.width) {
+            // the given name shows no padding (i10.zip): padding is only believed when no lower number sits beside it
+            // unpadded (i1.zip .. i9.zip beside i10.zip count 1, 2, .. 10, not i01 .. i09 missing)
+            NameRun plain = run;
+            plain.width = 0;
+            bool mixed = false;
+            for (int i = 1; i < run.number && !mixed; ++i)
+                mixed = QString::number(i).size() < run.width && exists(plain.nameOf(i)) && !exists(run.nameOf(i));
+            if (mixed)
+                continue;
+        }
         // a neighbour by the same pattern must exist (x.part2.mp4 beside x.part1.mp4 or x.part3.mp4)
         bool neighbour = false;
         for (int i = std::max(1, run.number - 3); i <= run.number + 3 && !neighbour; ++i)
@@ -1612,6 +1623,26 @@ private:
     bool ok_ = false;
 };
 
+// A file that is a whole archive by itself: a 7z whose length fits, a zip whose directory starts at byte 0.
+// Such a file is no part of a numbered split (independent i1.zip, i2.zip .. are not volumes of one set).
+bool standalone(const QString &path)
+{
+    FileReader r(path);
+    if (!r.ok() || r.size() == 0)
+        return false;
+    switch (magic(r.at(0, 0x9010))) {
+    case Format::SevenZip: {
+        const qint64 need = sevenZipLength(r, 0);
+        return need > 0 && need <= r.size();
+    }
+    case Format::Zip: {
+        const auto z = zipAtTail(r);
+        return z && z->offset == 0;
+    }
+    default: return false;
+    }
+}
+
 // A volume set from its files (archive order, volume 1 first) checked by bytes: the first part holds an archive
 // that does not fit in it (7z length, RAR volume flag, a zip without its directory), every other part is located on
 // its own (RAR) or as a continuation (7z/zip/other splits). nullopt when the bytes do not make a set.
@@ -1644,12 +1675,17 @@ std::optional<Detection> assemble(Detection d, const QStringList &volumes, QStri
         for (int i = 1; i < volumes.size(); ++i) {
             FileReader vr(volumes[i]);
             const Located li = locate(vr, volumes[i], DetectDepth::Quick, kQuickRegion, true);
+            if (li.ok() && (li.format == Format::Rar4 || li.format == Format::Rar5) && !li.volume)
+                return std::nullopt; // a whole RAR of its own, not a volume
             parts.append(li.ok() && (li.format == Format::Rar4 || li.format == Format::Rar5) ? li.payload : Payload{});
         }
     } else {
         vs.scheme = l.format == Format::Zip && l.volume ? VolumeScheme::ZipSplit : VolumeScheme::Numbered;
         if (named == VolumeScheme::ZipSplit)
             vs.scheme = VolumeScheme::ZipSplit;
+        if (vs.scheme == VolumeScheme::Numbered
+            && std::any_of(volumes.cbegin(), volumes.cend(), [](const QString &v) { return standalone(v); }))
+            return std::nullopt; // a member is a complete archive by itself, not a continuation
         for (int i = 1; i < volumes.size(); ++i) {
             const auto p = continuation(volumes[i], l, first);
             if (!p)
