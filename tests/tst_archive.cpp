@@ -1513,7 +1513,7 @@ private Q_SLOTS:
         QByteArray big;
         big.reserve(20 << 20);
         for (int i = 0; big.size() < (20 << 20); ++i)
-            big += "scenario line " + QByteArray::number(i * 7919 % 100003) + '\n';
+            big += "scenario line " + QByteArray::number(qint64(i) * 7919 % 100003) + '\n';
         writeFile(dir + QStringLiteral("/目录/a-first.bin"), big);
         writeFile(dir + QStringLiteral("/目录/z-small.txt"), "small\n"); // after the big one in the solid block
         writeFile(dir + QStringLiteral("/c-empty.txt"), "");
