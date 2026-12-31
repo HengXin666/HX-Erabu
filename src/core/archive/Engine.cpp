@@ -21,6 +21,31 @@ namespace erabu::archive {
 using namespace detail;
 
 namespace detail {
+
+QString safeRelative(const QString &path)
+{
+    QString p = path;
+    p.replace(QLatin1Char('\\'), QLatin1Char('/'));
+    if (p.startsWith(QLatin1Char('/')) || (p.size() > 1 && p.at(1) == QLatin1Char(':')))
+        return {};
+    QStringList out;
+    qsizetype bytes = 0;
+    for (const QString &part : p.split(QLatin1Char('/'), Qt::SkipEmptyParts)) {
+        if (part == QLatin1String("."))
+            continue;
+        if (part == QLatin1String(".."))
+            return {};
+        const qsizetype n = QFile::encodeName(part).size();
+        if (n > 255)
+            return {};
+        bytes += n + 1;
+        out.append(part);
+    }
+    if (bytes > 4000)
+        return {};
+    return out.join(QLatin1Char('/'));
+}
+
 SniffResult sniffWithProgress(const Detection &d, const QList<Candidate> &cands, Control *control, int threads,
                               const std::function<void(int, int)> &onProgress);
 } // namespace detail
@@ -94,22 +119,6 @@ std::unique_ptr<SzFile> szFile(const Detection &d, const QString &dir, Control *
         f->path = openPath(d);
     }
     return f;
-}
-
-QString sanitize(QString p)
-{
-    p.replace(QLatin1Char('\\'), QLatin1Char('/'));
-    if (p.startsWith(QLatin1Char('/')) || (p.size() > 1 && p.at(1) == QLatin1Char(':')))
-        return {};
-    QStringList out;
-    for (const QString &part : p.split(QLatin1Char('/'), Qt::SkipEmptyParts)) {
-        if (part == QLatin1String("."))
-            continue;
-        if (part == QLatin1String(".."))
-            return {};
-        out.append(part);
-    }
-    return out.join(QLatin1Char('/'));
 }
 
 // Formats that are one compressed stream: listing them decompresses everything, so extract reads them once
@@ -342,18 +351,69 @@ struct Commit {
     const QHash<QString, QString> *paths = nullptr; // staged relative path → entry path in the archive
     bool cancelled = false;
 
-    // a link stays when what it points at resolves inside the destination
-    bool linkInside(const QString &link, const QString &finalDir)
+    QStringList links = {};     // every link this commit placed, by its final path
+
+    // Where `link` really points: its target walked one name at a time through the real filesystem, following
+    // links on the way (also links placed by this archive, and ones already in the destination); names that do not
+    // exist are taken literally. Empty when it loops.
+    static QString resolveLink(const QString &link)
     {
-        const QByteArray target = QFile::symLinkTarget(link).isEmpty() ? QByteArray() : QByteArray();
+        const QByteArray target = readLink(link);
+        if (target.isEmpty())
+            return {};
+        QStringList todo = QFile::decodeName(target).split(QLatin1Char('/'), Qt::SkipEmptyParts);
+        QString at = target.startsWith('/') ? QString() : QFileInfo(link).absolutePath();
+        int hops = 0;
+        while (!todo.isEmpty()) {
+            const QString c = todo.takeFirst();
+            if (c == QLatin1String("."))
+                continue;
+            if (c == QLatin1String("..")) {
+                at = at.section(QLatin1Char('/'), 0, -2);
+                continue;
+            }
+            const QString next = at + QLatin1Char('/') + c;
+            struct stat st {};
+            if (lstat(QFile::encodeName(next).constData(), &st) == 0 && S_ISLNK(st.st_mode)) {
+                if (++hops > 40)
+                    return {};
+                const QByteArray t = readLink(next);
+                todo = QFile::decodeName(t).split(QLatin1Char('/'), Qt::SkipEmptyParts) + todo;
+                if (t.startsWith('/'))
+                    at.clear();
+                continue;
+            }
+            at = next;
+        }
+        return at.isEmpty() ? QStringLiteral("/") : at;
+    }
+
+    static QByteArray readLink(const QString &link)
+    {
         char buf[4096];
-        const ssize_t n = ::readlink(QFile::encodeName(link).constData(), buf, sizeof buf - 1);
-        if (n < 0)
-            return false;
-        const QString t = QFile::decodeName(QByteArray(buf, int(n)));
-        Q_UNUSED(target);
-        const QString resolved = QDir::cleanPath(QDir::isAbsolutePath(t) ? t : finalDir + QLatin1Char('/') + t);
-        return resolved == root || resolved.startsWith(root + QLatin1Char('/'));
+        const ssize_t n = ::readlink(QFile::encodeName(link).constData(), buf, sizeof buf);
+        return n > 0 && n < ssize_t(sizeof buf) ? QByteArray(buf, int(n)) : QByteArray();
+    }
+
+    bool inside(const QString &p) const { return p == root || p.startsWith(root + QLatin1Char('/')); }
+
+    // drop every placed link that resolves out of the destination; dropping one can change where another resolves,
+    // so repeat until nothing changes
+    void pruneLinks()
+    {
+        for (bool changed = true; changed;) {
+            changed = false;
+            for (qsizetype i = 0; i < links.size(); ++i) {
+                const QString resolved = resolveLink(links.at(i));
+                if (!resolved.isEmpty() && inside(resolved))
+                    continue;
+                unsafe->append(QDir(root).relativeFilePath(links.at(i)));
+                written->removeAll(links.at(i));
+                ::unlink(QFile::encodeName(links.at(i)).constData());
+                links.removeAt(i--);
+                changed = true;
+            }
+        }
     }
 
     void move(const QString &srcDir, const QString &dstDir, bool top)
@@ -366,11 +426,7 @@ struct Commit {
             const QString src = srcDir + QLatin1Char('/') + name;
             QString dst = dstDir + QLatin1Char('/') + name;
             QFileInfo si(src);
-            if (si.isSymLink() && !linkInside(src, dstDir)) {
-                unsafe->append(QDir(root).relativeFilePath(dst));
-                ::unlink(QFile::encodeName(src).constData());
-                continue;
-            }
+            const bool link = si.isSymLink(); // kept for now; pruneLinks() drops the ones that resolve out
             if (lexists(dst)) {
                 if (isRealDir(src) && isRealDir(dst)) {
                     move(src, dst, false);
@@ -414,6 +470,8 @@ struct Commit {
             if (::rename(QFile::encodeName(src).constData(), QFile::encodeName(dst).constData()) == 0) {
                 if (top)
                     written->append(dst);
+                if (link)
+                    links.append(dst);
             }
         }
     }
@@ -461,10 +519,19 @@ QStringList nestedArchives(const QStringList &written)
     return out;
 }
 
-Result extractOne(const Detection &d, const ExtractOptions &opt, const ProgressSink &progress, Control *control, int depth);
+// What one extract() may still write, across every nested level: the limits count everything the outermost archive
+// produces ("一路解到底" of a 42.zip-style bomb stays bounded), against the outermost archive's size
+struct Budget {
+    qint64 outerPacked = 1;
+    qint64 produced = 0;     // bytes of every level extracted so far
+    bool confirmed = false;  // the user said go on past a limit: no more limit questions in this extract
+};
+
+Result extractOne(const Detection &d, const ExtractOptions &opt, const ProgressSink &progress, Control *control, int depth,
+                  Budget &budget);
 
 void extractNested(const QStringList &written, const ExtractOptions &opt, const QString &parentPassword, const ProgressSink &progress,
-                   Control *control, int depth, Result &res)
+                   Control *control, int depth, Result &res, Budget &budget)
 {
     if (depth >= opt.maxDepth)
         return;
@@ -516,14 +583,16 @@ void extractNested(const QStringList &written, const ExtractOptions &opt, const 
             q.depth = depth + 1;
             if (progress)
                 progress(q);
-        }, control, depth + 1);
+        }, control, depth + 1, budget);
         if (r.ok()) {
             for (const QString &v : nd.volumes.volumes)
                 QFile::remove(v);
             QFile::remove(path);
             res.written.removeAll(path);
-        } else if (r.status == Status::Cancelled) {
-            res.status = Status::Cancelled;
+        } else if (r.status == Status::Cancelled || r.status == Status::LimitExceeded || r.status == Status::NoSpace) {
+            res.status = r.status; // a limit or the space counts for every level: stop here too
+            res.message = r.message;
+            res.skippedUnsafe += r.skippedUnsafe;
             return;
         } else {
             res.message += QStringLiteral("\n内层 %1: %2").arg(fi.fileName(), r.message);
@@ -532,7 +601,8 @@ void extractNested(const QStringList &written, const ExtractOptions &opt, const 
     }
 }
 
-Result extractOne(const Detection &d, const ExtractOptions &opt, const ProgressSink &progress, Control *control, int depth)
+Result extractOne(const Detection &d, const ExtractOptions &opt, const ProgressSink &progress, Control *control, int depth,
+                  Budget &budget)
 {
     Result res;
     if (!d.isArchive()) {
@@ -603,7 +673,7 @@ Result extractOne(const Detection &d, const ExtractOptions &opt, const ProgressS
         for (const Entry &e : entries) {
             if (!selection.isEmpty() && !selection.contains(e.index))
                 continue;
-            const QString rel = sanitize(e.path);
+            const QString rel = safeRelative(e.path);
             if (rel.isEmpty()) {
                 res.skippedUnsafe.append(e.path);
                 excludeNames.append(e.path);
@@ -624,13 +694,25 @@ Result extractOne(const Detection &d, const ExtractOptions &opt, const ProgressS
         res.message = QStringLiteral("无法创建目标目录 %1").arg(opt.destination);
         return res;
     }
-    const qint64 packed = std::max<qint64>(1, d.volumes.totalBytes);
-    auto limitFor = [&](qint64 bytes) {
+    // the limits count every nested level against the outermost archive's size (see Budget)
+    const qint64 packed = depth == 0 ? std::max<qint64>(1, d.volumes.totalBytes) : budget.outerPacked;
+    if (depth == 0)
+        budget.outerPacked = packed;
+    auto limitFor = [&](qint64 levelBytes) {
+        const qint64 bytes = budget.produced + levelBytes;
+        if (budget.confirmed)
+            return QString();
         if (opt.maxRatio > 0 && double(bytes) / double(packed) > opt.maxRatio)
             return QStringLiteral("解压后是压缩包的 %1 倍 (上限 %2 倍), 可能是压缩炸弹").arg(bytes / packed).arg(opt.maxRatio);
         if (opt.maxTotalBytes > 0 && bytes > opt.maxTotalBytes)
             return QStringLiteral("解压后 %1 MiB, 超过上限 %2 MiB").arg(bytes >> 20).arg(opt.maxTotalBytes >> 20);
         return QString();
+    };
+    auto confirm = [&](const QString &why) {
+        if (!(opt.confirmLimit && opt.confirmLimit(why)))
+            return false;
+        budget.confirmed = true;
+        return true;
     };
     if (!single) {
         // space and bomb checks before writing anything
@@ -641,7 +723,7 @@ Result extractOne(const Detection &d, const ExtractOptions &opt, const ProgressS
             return res;
         }
         const QString limit = limitFor(total);
-        if (!limit.isEmpty() && !(opt.confirmLimit && opt.confirmLimit(limit))) {
+        if (!limit.isEmpty() && !confirm(limit)) {
             res.status = Status::LimitExceeded;
             res.message = limit;
             return res;
@@ -667,35 +749,32 @@ Result extractOne(const Detection &d, const ExtractOptions &opt, const ProgressS
         if (progress)
             progress(q);
     };
-    // single pass: the same limits on the bytes actually written, and free space every 32 MiB
+    // the same limits on the bytes actually written, and free space every 32 MiB. A single pass asks here; after a
+    // listing the question was asked already, so going past a limit now means the headers lied about the sizes
     la::ExtractHooks hooks;
     QString guardMessage;
+    qint64 writtenHere = 0;
     if (single) {
-        constexpr qint64 kSpaceStep = 32ll << 20, kSpaceReserve = 64ll << 20;
         hooks.encoding = &enc;
         hooks.paths = &paths;
-        hooks.written = [&, confirmed = false, nextSpaceCheck = kSpaceStep](qint64 written) mutable {
-            if (!confirmed) {
-                const QString why = limitFor(written);
-                if (!why.isEmpty()) {
-                    if (!(opt.confirmLimit && opt.confirmLimit(why))) {
-                        guardMessage = why;
-                        return Status::LimitExceeded;
-                    }
-                    confirmed = true;
-                }
-            }
-            if (written >= nextSpaceCheck) {
-                nextSpaceCheck = written + kSpaceStep;
-                const QStorageInfo now(dest);
-                if (now.isValid() && now.bytesAvailable() < kSpaceReserve) {
-                    guardMessage = QStringLiteral("空间不够: 已写 %1 MiB, 只剩 %2 MiB").arg(written >> 20).arg(now.bytesAvailable() >> 20);
-                    return Status::NoSpace;
-                }
-            }
-            return Status::Ok;
-        };
     }
+    hooks.written = [&, nextSpaceCheck = qint64(32) << 20](qint64 written) mutable {
+        constexpr qint64 kSpaceStep = 32ll << 20, kSpaceReserve = 64ll << 20;
+        writtenHere = written;
+        if (const QString why = limitFor(written); !why.isEmpty() && (!single || !confirm(why))) {
+            guardMessage = single ? why : QStringLiteral("%1 (比包里声明的多)").arg(why);
+            return Status::LimitExceeded;
+        }
+        if (written >= nextSpaceCheck) {
+            nextSpaceCheck = written + kSpaceStep;
+            const QStorageInfo now(dest);
+            if (now.isValid() && now.bytesAvailable() < kSpaceReserve) {
+                guardMessage = QStringLiteral("空间不够: 已写 %1 MiB, 只剩 %2 MiB").arg(written >> 20).arg(now.bytesAvailable() >> 20);
+                return Status::NoSpace;
+            }
+        }
+        return Status::Ok;
+    };
     if (useSz) {
         auto file = szFile(d, staging.path(), control);
         o = sz::extract(file->path, pw, enc, d.format, includeNames, excludeNames, staging.path() + QStringLiteral("/out"), report, control);
@@ -709,6 +788,7 @@ Result extractOne(const Detection &d, const ExtractOptions &opt, const ProgressS
     }
     if (!guardMessage.isEmpty() && o.status != Status::Ok)
         o.message = guardMessage;
+    budget.produced += std::max(total, writtenHere);
     for (const QString &u : o.unsafe) // 7zz leaves a placeholder for a refused link
         if (!u.isEmpty())
             removeAny(staging.path() + QStringLiteral("/out/") + u);
@@ -723,12 +803,13 @@ Result extractOne(const Detection &d, const ExtractOptions &opt, const ProgressS
     }
     Commit c{dest, opt.conflicts, opt.resolve, &res.written, &res.skippedUnsafe, staging.path() + QStringLiteral("/out"), &paths};
     c.move(staging.path() + QStringLiteral("/out"), dest, true);
+    c.pruneLinks();
     if (c.cancelled) {
         res.status = Status::Cancelled;
         return res;
     }
     if (opt.recursive)
-        extractNested(res.written, opt, pw, progress, control, depth, res);
+        extractNested(res.written, opt, pw, progress, control, depth, res, budget);
     if (!res.skippedUnsafe.isEmpty() && res.message.isEmpty())
         res.message = QStringLiteral("%1 个条目会写到目标目录外, 已跳过").arg(res.skippedUnsafe.size());
     return res;
@@ -738,7 +819,8 @@ Result extractOne(const Detection &d, const ExtractOptions &opt, const ProgressS
 
 Result extract(const Detection &d, const ExtractOptions &opt, const ProgressSink &progress, Control *control)
 {
-    return extractOne(d, opt, progress, control, 0);
+    Budget budget;
+    return extractOne(d, opt, progress, control, 0, budget);
 }
 
 namespace {

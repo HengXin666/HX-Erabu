@@ -5,6 +5,7 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QRegularExpression>
 #include <QStandardPaths>
@@ -92,9 +93,19 @@ QByteArray codePage(const QByteArray &enc)
     return {};
 }
 
+// How long 7zz may say nothing before it counts as hung (a KDF or a huge solid block is quiet for seconds, not
+// minutes); HX_ERABU_7ZZ_STALL_MS overrides it
+int stallMs()
+{
+    bool ok = false;
+    const int env = qEnvironmentVariableIntValue("HX_ERABU_7ZZ_STALL_MS", &ok);
+    return ok && env > 0 ? env : 5 * 60 * 1000;
+}
+
 struct Run {
     QProcess p;
     QString output; // everything stdout+stderr said (kept short: used for error classification only)
+    bool stalled = false;
 
     bool start(const QStringList &args, const QString &password)
     {
@@ -120,6 +131,9 @@ struct Run {
     {
         QByteArray pending;
         bool keep = true;
+        QElapsedTimer quiet;
+        quiet.start();
+        const int limit = stallMs();
         while (true) {
             if (control && control->isCancelled()) {
                 p.kill();
@@ -130,10 +144,19 @@ struct Run {
                 ::kill(pid_t(p.processId()), SIGSTOP);
                 const bool go = control->checkpoint();
                 ::kill(pid_t(p.processId()), SIGCONT);
+                quiet.restart();
                 if (!go)
                     continue;
             }
             const bool more = p.waitForReadyRead(200) || p.bytesAvailable() > 0;
+            if (more)
+                quiet.restart();
+            else if (p.state() != QProcess::NotRunning && quiet.elapsed() > limit) {
+                stalled = true;
+                p.kill();
+                p.waitForFinished(5000);
+                return false;
+            }
             pending += p.readAll();
             qsizetype nl;
             while ((nl = pending.indexOf('\n')) >= 0 || (nl = pending.indexOf('\r')) >= 0) {
@@ -164,6 +187,8 @@ struct Run {
     Status status(const QString &password) const
     {
         const QString &o = output;
+        if (stalled || p.exitStatus() == QProcess::CrashExit)
+            return Status::IoError;
         if (p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0)
             return Status::Ok;
         if (o.contains(QLatin1String("Wrong password")) || o.contains(QLatin1String("Data Error in encrypted file"))
@@ -186,6 +211,10 @@ struct Run {
 
     QString errorLines() const
     {
+        if (stalled)
+            return QStringLiteral("7zz %1 秒没有反应, 已终止").arg(stallMs() / 1000);
+        if (p.exitStatus() == QProcess::CrashExit)
+            return QStringLiteral("7zz 异常退出");
         QStringList out;
         for (const QString &l : output.split(QLatin1Char('\n')))
             if (l.contains(QLatin1String("ERROR")) || l.contains(QLatin1String("Error")))
@@ -295,6 +324,11 @@ ListOutcome list(const QString &file, const QString &password, const QByteArray 
     o.status = run.status(password);
     if (o.status == Status::Ok && !inEntries && run.output.contains(QLatin1String("Enter password")))
         o.status = password.isEmpty() ? Status::NeedPassword : Status::WrongPassword;
+    if (o.status == Status::Ok && !inEntries) { // 7zz always prints the separator, even for an empty archive
+        o.status = Status::Corrupt;
+        o.message = QStringLiteral("7zz 没有给出列表");
+        return o;
+    }
     if (o.status != Status::Ok)
         o.message = run.errorLines();
     return o;
@@ -395,11 +429,15 @@ protected:
         QProcess &p = run_->p;
         if (p.bytesAvailable() == 0) {
             if (p.state() == QProcess::NotRunning)
-                return p.exitCode() == 0 ? 0 : -1;
-            p.waitForReadyRead(-1);
-            if (p.bytesAvailable() == 0) {
-                p.waitForFinished(-1);
-                return p.exitCode() == 0 ? 0 : -1;
+                return p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0 ? 0 : -1;
+            if (!p.waitForReadyRead(stallMs()) && p.bytesAvailable() == 0) {
+                if (p.state() != QProcess::NotRunning && !p.waitForFinished(1000)) {
+                    p.kill(); // hung: an error for the reader, not a block forever
+                    p.waitForFinished(5000);
+                    setErrorString(QStringLiteral("7zz 没有反应, 已终止"));
+                    return -1;
+                }
+                return p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0 ? 0 : -1;
             }
         }
         return p.read(data, max);

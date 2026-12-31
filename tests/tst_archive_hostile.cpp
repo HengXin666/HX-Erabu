@@ -3,7 +3,8 @@
 // that nothing appeared anywhere else under <case>, that the result is reported (not a crash, not a hang) and what
 // was skipped. Covers zip-slip variants, links (symbolic, hard, chained, written through), devices and FIFOs, long
 // names, duplicate entries, bombs (one entry, lying sizes, nested 42.zip-style), truncated and damaged archives, the
-// fuzz regression corpus, and a 7zz child that dies or stalls.
+// fuzz regression corpus, a 7zz child that dies or stalls, text that passes for an mtree manifest and the job's limit
+// question.
 #include "ArchiveEngine.h"
 
 #include <QDir>
@@ -14,6 +15,8 @@
 #include <QRandomGenerator>
 #include <QTemporaryDir>
 #include <QTest>
+
+#include <optional>
 
 #include <archive.h>
 #include <archive_entry.h>
@@ -55,6 +58,19 @@ QByteArray deflate(const QByteArray &data)
 {
     const QByteArray z = qCompress(data, 9);
     return z.mid(4 + 2, z.size() - 4 - 2 - 4);
+}
+
+// a .gz member: header (no name), raw deflate, crc32 and size
+QByteArray gzip(const QByteArray &data)
+{
+    QByteArray out("\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03", 10);
+    out += deflate(data);
+    const quint32 c = crc(data), n = quint32(data.size());
+    for (int i = 0; i < 4; ++i)
+        out += char((c >> (8 * i)) & 0xFF);
+    for (int i = 0; i < 4; ++i)
+        out += char((n >> (8 * i)) & 0xFF);
+    return out;
 }
 
 struct ZipItem {
@@ -510,6 +526,90 @@ private Q_SLOTS:
             total += QFileInfo(it.next()).size();
         QVERIFY2(total <= 2000 * outer.size() + 8 * 256 * 1024, qPrintable(QString::number(total)));
         checkContained(dir);
+    }
+
+    // the UI's ExtractJob has the CLI's limits by default and asks (limitReached) before going past one
+    void jobAsksBeforeLimit_data()
+    {
+        QTest::addColumn<int>("answer"); // -1: nothing connected, 0: no, 1: yes
+        QTest::newRow("unanswered") << -1;
+        QTest::newRow("no") << 0;
+        QTest::newRow("yes") << 1;
+    }
+
+    void jobAsksBeforeLimit()
+    {
+        QFETCH(int, answer);
+        QCOMPARE(ExtractOptions().maxRatio, ExtractOptions::kSafeMaxRatio);
+        QCOMPARE(ExtractOptions().maxTotalBytes, ExtractOptions::kSafeMaxTotalBytes);
+        QList<QPair<QByteArray, QByteArray>> leaves;
+        for (int i = 0; i < 8; ++i)
+            leaves.append({QByteArray("z") + QByteArray::number(i) + ".bin", QByteArray(256 * 1024, '\0')});
+        const QByteArray inner = zipOf(leaves, true);
+        QList<QPair<QByteArray, QByteArray>> inners;
+        for (int i = 0; i < 16; ++i)
+            inners.append({QByteArray("i") + QByteArray::number(i) + ".zip", inner});
+        const QString dir = stage(QStringLiteral("job-limit"), QStringLiteral("42.zip"), zipOf(inners, true));
+        ExtractOptions opt; // defaults: the safe limits
+        opt.destination = dir + QStringLiteral("/out");
+        opt.open.sniff = false;
+        opt.open.remember = false;
+        opt.recursive = true;
+        ExtractJob job(detect(dir + QStringLiteral("/in/42.zip"), DetectDepth::Deep), opt);
+        int asked = 0;
+        if (answer >= 0)
+            connect(&job, &ExtractJob::limitReached, &job, [&](const QString &why) {
+                ++asked;
+                QVERIFY(!why.isEmpty());
+                job.answerLimit(answer == 1);
+            });
+        std::optional<Result> done;
+        connect(&job, &ExtractJob::finished, &job, [&](const Result &r) { done = r; });
+        job.start();
+        QTRY_VERIFY_WITH_TIMEOUT(done.has_value(), 60000);
+        QCOMPARE(asked, answer >= 0 ? 1 : 0);
+        if (answer == 1) {
+            QVERIFY2(done->ok(), qPrintable(done->message));
+            QCOMPARE(tree(dir + QStringLiteral("/out")).filter(QStringLiteral(".bin")).size(), 16 * 8);
+        } else {
+            QCOMPARE(done->status, Status::LimitExceeded);
+        }
+        checkContained(dir);
+    }
+
+    // ---- text that looks like a manifest ---------------------------------------------------------------------
+
+    // plain text in a .gz whose first lines pass libarchive's mtree bid: one file, not "Can't parse line 7"
+    void textInGzip()
+    {
+        QByteArray text;
+        for (int i = 0; i < 6; ++i)
+            text += "file" + QByteArray::number(i) + " size=" + QByteArray::number(i) + " type=file mode=0644\n";
+        text += "and then a line of prose: no manifest after all\n";
+        const QString dir = stage(QStringLiteral("gztext"), QStringLiteral("notes.txt.gz"), gzip(text));
+        const Result r = extractCase(dir, QStringLiteral("notes.txt.gz"));
+        QVERIFY2(r.ok(), qPrintable(r.message));
+        const QStringList out = tree(dir + QStringLiteral("/out"));
+        QCOMPARE(out.size(), 1);
+        QCOMPARE(readFile(dir + QStringLiteral("/out/") + out.first()), text);
+        checkContained(dir);
+    }
+
+    // an mtree manifest names local files as entry data (contents=...): nothing of them may reach the destination
+    void mtreeReadsNoLocalFile()
+    {
+        const QString dir = tmp.filePath(QStringLiteral("mtree"));
+        const QString secret = dir + QStringLiteral("/secret.txt");
+        const QByteArray manifest = "#mtree\nleak type=file mode=0644 contents=" + QFile::encodeName(secret) + "\n";
+        stage(QStringLiteral("mtree"), QStringLiteral("m.mtree.gz"), gzip(manifest));
+        writeFile(secret, "TOP SECRET 1234");
+        extractCase(dir, QStringLiteral("m.mtree.gz"));
+        QDirIterator it(dir + QStringLiteral("/out"), QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            const QString f = it.next();
+            QVERIFY2(!readFile(f).contains("TOP SECRET"), qPrintable(f));
+        }
+        checkContained(dir, {QStringLiteral("secret.txt")});
     }
 
     // ---- damaged ----------------------------------------------------------------------------------------------

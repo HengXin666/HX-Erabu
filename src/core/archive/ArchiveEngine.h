@@ -249,9 +249,13 @@ struct ExtractOptions {
     bool recursive = false;        // "一路解到底": extract nested archives in place, then remove them
     int maxDepth = 8;              // nesting limit for recursive
     bool keepSymlinks = true;      // symlinks are recreated only when they stay inside destination
-    // safety limits (0 = off); a limit hit stops with Status::LimitExceeded unless confirmLimit returns true
-    qint64 maxTotalBytes = 0;      // default from limits(): 4x free space check is always on
-    double maxRatio = 0;           // unpacked / packed, e.g. 1000 for a zip bomb
+    // safety limits (0 = off), on by default (the same as hx-erabu extract without --force): a limit hit stops with
+    // Status::LimitExceeded unless confirmLimit returns true (ExtractJob asks through limitReached()). Both count
+    // every nested level of a recursive extract; the free space check is always on
+    static constexpr double kSafeMaxRatio = 2000;                  // unpacked / packed: a zip bomb is far above
+    static constexpr qint64 kSafeMaxTotalBytes = qint64(64) << 30; // 64 GiB unpacked in one extract
+    qint64 maxTotalBytes = kSafeMaxTotalBytes;
+    double maxRatio = kSafeMaxRatio;
     std::function<bool(const QString &why)> confirmLimit; // worker thread, may block
 };
 
@@ -458,11 +462,15 @@ public:
     void cancel();
     void answerPassword(std::optional<QString> password);
     void answerConflict(ConflictAnswer answer);
+    void answerLimit(bool goOn); // after limitReached(): true extracts past the limits
 
 Q_SIGNALS:
     void progress(const erabu::archive::Progress &p); // throttled to ~10/s
     void passwordRequested(const erabu::archive::PasswordPrompt &prompt);
     void conflict(const erabu::archive::Conflict &conflict); // when opt.conflicts == Ask; reply answerConflict()
+    // a safety limit (bomb ratio, total size) would be passed: the UI asks the user and calls answerLimit(). Used
+    // when opt.confirmLimit is not set; with nothing connected at start() the limit refuses (Status::LimitExceeded)
+    void limitReached(const QString &why);
     void finished(const erabu::archive::Result &result);
 
 private:

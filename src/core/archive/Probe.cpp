@@ -24,6 +24,8 @@ quint64 le64(const char *p) { return quint64(le32(p)) | quint64(le32(p + 4)) << 
 bool vint(const QByteArray &b, int &pos, quint64 &out)
 {
     out = 0;
+    if (pos < 0)
+        return false;
     for (int shift = 0; pos < b.size() && shift < 64; shift += 7) {
         const quint8 c = quint8(b[pos++]);
         out |= quint64(c & 0x7F) << shift;
@@ -150,8 +152,8 @@ Probe probeRar5(View &v)
             while (e < ex.size()) {
                 quint64 rsize = 0, rtype = 0;
                 const int rstart = e;
-                if (!vint(ex, e, rsize) || rsize == 0)
-                    break;
+                if (!vint(ex, e, rsize) || rsize == 0 || rsize > quint64(ex.size() - e))
+                    break; // a record past the extra area (a huge size wrapped the index negative)
                 const int rend = e + int(rsize);
                 vint(ex, e, rtype);
                 if (rtype == 1) {
@@ -181,6 +183,8 @@ Probe probeRar5(View &v)
             p.known = true;
         if (type == 5)
             break; // end of archive
+        if (dataSize > quint64(v.size()))
+            break;
         pos += i + qint64(size) + qint64(dataSize);
     }
     return p;
@@ -235,8 +239,7 @@ void probeLibarchive(const Detection &d, Probe &p)
     if (!v.open())
         return;
     struct archive *a = archive_read_new();
-    archive_read_support_format_all(a);
-    archive_read_support_filter_all(a);
+    la::supportFormats(a);
     struct Ctx {
         View *v;
         qint64 pos = 0;

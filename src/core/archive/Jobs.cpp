@@ -2,6 +2,7 @@
 #include "Internal.h"
 
 #include <QElapsedTimer>
+#include <QMetaMethod>
 #include <QMetaObject>
 #include <QMutex>
 #include <QPointer>
@@ -130,6 +131,7 @@ struct ExtractJob::Private {
     Control control;
     Answer<QString> password;
     Answer<int> conflict;
+    Answer<bool> limit;
     QSemaphore finished{0};
     bool started = false;
 };
@@ -166,6 +168,11 @@ void ExtractJob::start()
             const std::optional<int> a = p->conflict.wait(p->control);
             return a ? ConflictAnswer(*a) : ConflictAnswer::Cancel;
         };
+    if (!opt.confirmLimit && isSignalConnected(QMetaMethod::fromSignal(&ExtractJob::limitReached)))
+        opt.confirmLimit = [p, self](const QString &why) {
+            post(self.data(), [self, why] { if (self) Q_EMIT self->limitReached(why); });
+            return p->limit.wait(p->control).value_or(false);
+        };
     QThreadPool::globalInstance()->start([p, self, opt] {
         QElapsedTimer throttle;
         throttle.start();
@@ -185,6 +192,7 @@ void ExtractJob::resume() { d->control.resume(); }
 void ExtractJob::cancel() { d->control.cancel(); }
 void ExtractJob::answerPassword(std::optional<QString> password) { d->password.give(std::move(password)); }
 void ExtractJob::answerConflict(ConflictAnswer answer) { d->conflict.give(int(answer)); }
+void ExtractJob::answerLimit(bool goOn) { d->limit.give(goOn); }
 
 // ---- SniffJob ----------------------------------------------------------------------------------------------------
 
