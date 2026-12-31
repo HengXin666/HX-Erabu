@@ -13,7 +13,7 @@ struct FolderView
     QString sort = QStringLiteral("name"); // name | size | modified | type
     bool ascending = true;
     QString view = QStringLiteral("list"); // list | grid
-    // the Icons view's size, the edge of a tile's picture in px: Arke's IconSize (crates/app/src/explorer/icons.rs:157-185),
+    // the Icons view's size, the edge of a tile's picture in px: Arke's IconSize (crates/app/src/explorer/icons.rs:157-184),
     // 48 small, 64 medium, 88 large (the default), 192 extra large, up to 256
     int icon = 88;
     bool operator==(const FolderView &o) const
