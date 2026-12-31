@@ -29,6 +29,8 @@ Entry makeEntry(const QString &name, bool isDir, const HideRules &rules)
     Entry e;
     e.name = name;
     e.key = naturalSortKey(name);
+    if (e.key == name)
+        e.key = name; // a lower-case name without digits is its own key: share it
     e.isDir = isDir;
     e.hidden = name.startsWith(QLatin1Char('.'));
     e.noise = rules.hides(name);

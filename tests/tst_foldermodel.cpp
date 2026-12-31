@@ -7,6 +7,7 @@
 #include "NaturalSort.h"
 
 #include <QAbstractItemModelTester>
+#include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -455,6 +456,41 @@ private slots:
         QVERIFY(listed.count() <= 3);
     }
 
+    // polling, a folder above kPollStatAll: a file rewritten in place (the folder's own date does not move) is seen
+    // within a turn of the looks, and one written again shortly after on the next look
+    void pollingSeesRewritesInABigFolder()
+    {
+        FolderWorker::setInotifyAvailable(false);
+        QTemporaryDir d;
+        QDir dir(d.path());
+        const int n = FolderWorker::kPollStatAll + 1000;
+        const QDateTime old = QDateTime::currentDateTime().addYears(-3);
+        for (int i = 0; i < n; ++i) {
+            const QString path = dir.filePath(QStringLiteral("f%1").arg(i));
+            touch(path);
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::ReadWrite));
+            QVERIFY(f.setFileTime(old, QFileDevice::FileModificationTime));
+        }
+        FolderModel m;
+        m.setFolder(d.path());
+        QVERIFY(settle(m));
+        QCOMPARE(m.rowCount(), n);
+        QSignalSpy listed(&m, &FolderModel::listed);
+        const int looks = (n + FolderWorker::kPollStatAll - 1) / FolderWorker::kPollStatAll;
+        const int turn = looks * FolderWorker::kPollMs + 1500;
+        for (const QString &name : {QStringLiteral("f5"), QStringLiteral("f2900")}) {
+            const int row = m.indexOfName(name);
+            touch(dir.filePath(name), QByteArray(777, 'y'));
+            QTRY_COMPARE_WITH_TIMEOUT(m.data(m.index(row), FolderModel::SizeRole).toLongLong(), 777, turn);
+            touch(dir.filePath(name), QByteArray(4321, 'z'));
+            QTRY_COMPARE_WITH_TIMEOUT(m.data(m.index(row), FolderModel::SizeRole).toLongLong(), 4321,
+                                      FolderWorker::kPollMs + 1500);
+        }
+        QCOMPARE(m.rowCount(), n);
+        QVERIFY(listed.count() >= 4);
+    }
+
     void emptiedAndDeletedFolder_data() { disk(); }
     void emptiedAndDeletedFolder()
     {
@@ -584,5 +620,5 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(TstFolderModel)
+QTEST_MAIN(TstFolderModel)
 #include "tst_foldermodel.moc"
