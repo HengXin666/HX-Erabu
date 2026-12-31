@@ -133,14 +133,16 @@ void checkReplay(const ViewPtr &from, const ViewPtr &to, const std::vector<qint3
             ++n;
             break;
         case Step::Changed:
+            QCOMPARE(after.size(), rows.size());
+            for (int i = s.first; i <= s.last; ++i)
+                rows[i] = after[i];
             ++n;
             break;
         case Step::Swap: break;
         }
-        // precise steps keep every other row where it was: the list matches the View exactly; a bulk change
-        // (tail resize, then a layout change) only has to match at the end
-        if (steps.back().kind != Step::Layout && s.kind != Step::Reset)
-            QCOMPARE(rows, after);
+        // every step keeps the rows it does not name where they were (a tail resize before a layout change too):
+        // views and QAbstractItemModelTester read the neighbours of an insert or remove across it
+        QCOMPARE(rows, after);
     }
     QVERIFY(steps.back().after == to);
     QCOMPARE(rows, viewNames(*to));

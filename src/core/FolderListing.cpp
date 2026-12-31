@@ -328,10 +328,36 @@ std::vector<Step> planSteps(const ViewPtr &old, const ViewPtr &next, const std::
     // many scattered changes (a batch of a big listing, a new sort or filter): resize at the tail, then one
     // sort-hint layout change. QML's DelegateModel answers VerticalSortHint by rebinding the delegates it has,
     // so the view keeps its scroll position and does O(visible) work instead of a reset's O(rebuild)
-    if (n1 > n0)
-        out.push_back({Step::Insert, n0, n1 - 1, next});
-    else if (n1 < n0)
-        out.push_back({Step::Remove, n1, n0 - 1, next});
+    // The resize must leave every row it does not add or remove as it was (views and QAbstractItemModelTester rely
+    // on it); only the layout change may reorder them.
+    if (n1 < n0) {
+        // drop the tail of the old rows, still on the old store
+        out.push_back({Step::Remove, n1, n0 - 1,
+                       makeView(old->store, std::vector<quint32>(old->rows.cbegin(), old->rows.cbegin() + n1), next->hidden)});
+    } else if (n1 > n0) {
+        // the old rows in their old places, on the new store; a row whose entry is gone takes a new entry (one
+        // dataChanged), then the rest of the new entries go at the tail
+        std::vector<quint32> rows;
+        rows.reserve(size_t(n1));
+        int nextFree = 0;
+        auto takeFree = [&] {
+            while (hit[size_t(nextFree)])
+                ++nextFree;
+            hit[size_t(nextFree)] = 1;
+            return next->rows[size_t(nextFree++)];
+        };
+        bool filled = false;
+        for (int r = 0; r < n0; ++r) {
+            const int t = target[size_t(r)];
+            filled = filled || t < 0;
+            rows.push_back(t >= 0 ? next->rows[size_t(t)] : takeFree());
+        }
+        if (filled)
+            out.push_back({Step::Changed, 0, n0 - 1, makeView(next->store, rows, next->hidden)});
+        while (int(rows.size()) < n1)
+            rows.push_back(takeFree());
+        out.push_back({Step::Insert, n0, n1 - 1, makeView(next->store, std::move(rows), next->hidden)});
+    }
     out.push_back({Step::Layout, 0, n1 - 1, next});
     return out;
 }
