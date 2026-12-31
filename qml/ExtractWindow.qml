@@ -71,6 +71,7 @@ AppWindow {
             prompt: win.prompt
             onPasswordGiven: pw => ArchiveTasks.answerPassword(pw)
             onConflictAnswered: (choice, forAll) => ArchiveTasks.answerConflict(choice, forAll)
+            onLimitAnswered: goOn => ArchiveTasks.answerLimit(goOn)
         }
 
         Item { Layout.fillHeight: true }

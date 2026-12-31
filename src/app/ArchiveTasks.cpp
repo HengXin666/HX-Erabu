@@ -229,6 +229,9 @@ int ArchiveTasks::extract(const ExtractRequest &request)
     connect(job, &ExtractTask::conflict, this, [this, t](const archive::Conflict &c) {
         ask({Question::Conflict, t, {}, c});
     });
+    connect(job, &ExtractTask::limitReached, this, [this, t](const QString &why) {
+        ask({Question::Limit, t, {}, {}, why});
+    });
     connect(job, &ExtractTask::finished, this, [this, t](const archive::Result &r) { onFinished(t, r); });
 
     const int row = rowCount();
@@ -246,7 +249,9 @@ void ArchiveTasks::ask(Question q)
         return; // a job asks one thing at a time; ignore a duplicate
     q.task->beforeAsking = q.task->state;
     q.task->state = State::Asking;
-    q.task->detail = q.kind == Question::Password ? tr("需要密码") : tr("文件已存在: %1").arg(QFileInfo(q.conflict.target).fileName());
+    q.task->detail = q.kind == Question::Password ? tr("需要密码")
+                     : q.kind == Question::Limit  ? tr("超出安全上限, 等你确认")
+                                                  : tr("文件已存在: %1").arg(QFileInfo(q.conflict.target).fileName());
     touch(q.task);
     m_questions.push_back(std::move(q));
     if (m_questions.size() == 1)
@@ -267,6 +272,9 @@ QVariantMap ArchiveTasks::prompt() const
         m.insert(QStringLiteral("tried"), q.password.triedSources.join(QStringLiteral(", ")));
         if (!q.password.archive.isEmpty())
             m.insert(QStringLiteral("archive"), q.password.archive);
+    } else if (q.kind == Question::Limit) {
+        m.insert(QStringLiteral("kind"), QStringLiteral("limit"));
+        m.insert(QStringLiteral("why"), q.why);
     } else {
         const archive::Conflict &c = q.conflict;
         const auto size = [](qint64 bytes, bool dir) { return dir ? tr("文件夹") : bytes >= 0 ? sizeText(bytes) : QString(); };
@@ -318,6 +326,15 @@ void ArchiveTasks::answerConflict(const QString &choice, bool forAll)
     Task *t = m_questions.front().task;
     answered();
     t->job->answerConflict(conflictAnswer(choice, forAll));
+}
+
+void ArchiveTasks::answerLimit(bool goOn)
+{
+    if (m_questions.empty() || m_questions.front().kind != Question::Limit)
+        return;
+    Task *t = m_questions.front().task;
+    answered();
+    t->job->answerLimit(goOn);
 }
 
 void ArchiveTasks::pause(int row)

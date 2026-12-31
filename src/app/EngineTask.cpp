@@ -36,6 +36,7 @@ public:
     }
     void answerPassword(std::optional<QString> password) override { if (m_job) m_job->answerPassword(std::move(password)); }
     void answerConflict(archive::ConflictAnswer answer) override { if (m_job) m_job->answerConflict(answer); }
+    void answerLimit(bool goOn) override { if (m_job) m_job->answerLimit(goOn); }
 
 private:
     void run(const archive::Detection &d)
@@ -68,6 +69,8 @@ private:
         connect(m_job, &archive::ExtractJob::progress, this, &ExtractTask::progress);
         connect(m_job, &archive::ExtractJob::passwordRequested, this, &ExtractTask::passwordRequested);
         connect(m_job, &archive::ExtractJob::conflict, this, &ExtractTask::conflict);
+        // connected before start(): only then does the job ask (else a limit hit just fails with LimitExceeded)
+        connect(m_job, &archive::ExtractJob::limitReached, this, &ExtractTask::limitReached);
         connect(m_job, &archive::ExtractJob::finished, this, &ExtractTask::finished);
         m_job->start();
         if (m_paused)

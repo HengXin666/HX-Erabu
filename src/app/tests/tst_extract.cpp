@@ -25,6 +25,7 @@ struct Calls
     int start = 0, pause = 0, resume = 0, cancel = 0;
     QList<std::optional<QString>> passwords;
     QList<ConflictAnswer> conflicts;
+    QList<bool> limits;
 };
 
 class FakeTask : public ExtractTask
@@ -37,6 +38,7 @@ public:
     void cancel() override { ++calls->cancel; }
     void answerPassword(std::optional<QString> p) override { calls->passwords.append(p); }
     void answerConflict(ConflictAnswer a) override { calls->conflicts.append(a); }
+    void answerLimit(bool goOn) override { calls->limits.append(goOn); }
     Calls *calls;
 };
 
@@ -308,6 +310,42 @@ private slots:
         QCOMPARE(rig.requests[0].password, QStringLiteral("pw"));
         QCOMPARE(rig.requests[0].encoding, QByteArray("CP932"));
         QCOMPARE(rig.role(0, ArchiveTasks::TitleRole).toString(), QStringLiteral("解压 a.7z 中选中的 2 项"));
+    }
+
+    void limitQuestion()
+    {
+        Rig rig;
+        rig.tasks.extract(QStringLiteral("/d/42.zip"), QStringLiteral("/d/42"));
+        rig.tasks.extract(QStringLiteral("/d/b.7z"), QStringLiteral("/d/b"));
+        const QString why = QStringLiteral("解压后是压缩包的 4136 倍 (上限 2000 倍), 可能是压缩炸弹");
+        emit rig.jobs[0]->limitReached(why);
+        emit rig.jobs[1]->passwordRequested({});
+        QCOMPARE(rig.state(0), QStringLiteral("paused")); // asking
+        QCOMPARE(rig.role(0, ArchiveTasks::DetailRole).toString(), QStringLiteral("超出安全上限, 等你确认"));
+        QVariantMap p = rig.tasks.prompt();
+        QCOMPARE(p.value(QStringLiteral("kind")).toString(), QStringLiteral("limit"));
+        QCOMPARE(p.value(QStringLiteral("why")).toString(), why);
+        QCOMPARE(p.value(QStringLiteral("archive")).toString(), QStringLiteral("42.zip"));
+        QCOMPARE(p.value(QStringLiteral("row")).toInt(), 0);
+        rig.tasks.answerPassword(QStringLiteral("pw")); // not the question on screen: ignored
+        QVERIFY(rig.calls[1].passwords.isEmpty());
+        rig.tasks.answerLimit(true);
+        QCOMPARE(rig.calls[0].limits, QList<bool>{true});
+        QCOMPARE(rig.state(0), QStringLiteral("running"));
+        QCOMPARE(rig.tasks.prompt().value(QStringLiteral("kind")).toString(), QStringLiteral("password"));
+        rig.tasks.answerLimit(false); // the password question is in front now: ignored
+        QCOMPARE(rig.calls[0].limits, QList<bool>{true});
+        // a second limit (the total size, deeper in a nested archive) asked again; no ends that task
+        rig.tasks.answerPassword(QStringLiteral("pw"));
+        emit rig.jobs[0]->limitReached(QStringLiteral("解压总量超过 64 GiB"));
+        rig.tasks.answerLimit(false);
+        QCOMPARE(rig.calls[0].limits, (QList<bool>{true, false}));
+        archive::Result stopped = result(Status::LimitExceeded);
+        stopped.message = QStringLiteral("解压总量超过 64 GiB");
+        emit rig.jobs[0]->finished(stopped);
+        QCOMPARE(rig.state(0), QStringLiteral("failed"));
+        QCOMPARE(rig.role(0, ArchiveTasks::DetailRole).toString(), QStringLiteral("解压总量超过 64 GiB"));
+        QVERIFY(rig.tasks.prompt().isEmpty());
     }
 
     void cancellingDropsItsQuestion()

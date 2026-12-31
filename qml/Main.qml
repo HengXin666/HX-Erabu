@@ -392,7 +392,7 @@ AppWindow {
         readonly property bool browsingAsks: Picker.archive.prompt.kind !== undefined
         readonly property var prompt: browsingAsks ? Picker.archive.prompt : ArchiveTasks.prompt
         property bool answering: false
-        title: prompt.kind === "conflict" ? qsTr("文件已存在") : qsTr("需要解压密码")
+        title: prompt.kind === "conflict" ? qsTr("文件已存在") : prompt.kind === "limit" ? qsTr("可能是压缩炸弹") : qsTr("需要解压密码")
         dialogWidth: 460
         function sync() {
             if (prompt.kind !== undefined && !opened) open();
@@ -402,10 +402,12 @@ AppWindow {
             if (browsingAsks) Picker.archive.answerPassword(pw); else ArchiveTasks.answerPassword(pw);
         }
         onOpened: askPrompt.focusField()
-        // Esc or a click outside: give up this password / skip this file
+        // Esc or a click outside: give up this password / skip this file / stop at the limit
         onClosed: {
             if (answering || prompt.kind === undefined) return;
-            if (prompt.kind === "conflict") ArchiveTasks.answerConflict("skip", false); else answerPassword("");
+            if (prompt.kind === "conflict") ArchiveTasks.answerConflict("skip", false);
+            else if (prompt.kind === "limit") ArchiveTasks.answerLimit(false);
+            else answerPassword("");
         }
         ArchivePrompt {
             id: askPrompt
@@ -413,6 +415,7 @@ AppWindow {
             prompt: askDialog.prompt
             onPasswordGiven: pw => askDialog.answerPassword(pw)
             onConflictAnswered: (choice, forAll) => ArchiveTasks.answerConflict(choice, forAll)
+            onLimitAnswered: goOn => ArchiveTasks.answerLimit(goOn)
         }
     }
 
