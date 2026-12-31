@@ -62,6 +62,23 @@ private slots:
         QCOMPARE(readKdeConfig(p, QStringLiteral("Icons"), QStringLiteral("Nope")), QString());
     }
 
+    // Arke kde_icon_theme (crates/platform/src/linux/icons.rs:426-432): the first kdeglobals in the XDG config
+    // dirs that names a theme; Plasma writes the user's choice to ~/.config/kdedefaults (in $XDG_CONFIG_DIRS)
+    void iconThemeFromConfigDirs()
+    {
+        QTemporaryDir home, defaults;
+        const QByteArray oldHome = qgetenv("XDG_CONFIG_HOME"), oldDirs = qgetenv("XDG_CONFIG_DIRS");
+        qputenv("XDG_CONFIG_HOME", QFile::encodeName(home.path()));
+        qputenv("XDG_CONFIG_DIRS", QFile::encodeName(defaults.path()));
+        write(home, QStringLiteral("kdeglobals"), "[General]\nColorScheme=BreezeDark\n");
+        write(defaults, QStringLiteral("kdeglobals"), "[Icons]\nTheme=breeze-dark\n");
+        QCOMPARE(kdeIconTheme(), QStringLiteral("breeze-dark"));
+        write(home, QStringLiteral("kdeglobals"), "[Icons]\nTheme=Papirus\n");
+        QCOMPARE(kdeIconTheme(), QStringLiteral("Papirus"));
+        qputenv("XDG_CONFIG_HOME", oldHome);
+        qputenv("XDG_CONFIG_DIRS", oldDirs);
+    }
+
     void hideRules()
     {
         const HideRules r;
