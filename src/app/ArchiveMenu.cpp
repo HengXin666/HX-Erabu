@@ -55,6 +55,18 @@ std::optional<bool> DetectCache::isArchive(const QString &path)
     return std::nullopt;
 }
 
+QStringList findHiddenArchives(const QStringList &files)
+{
+    QStringList out;
+    for (const QString &f : files) {
+        if (!QFileInfo(f).isFile())
+            continue;
+        if (a::detect(f, a::DetectDepth::Quick).isArchive() || a::detect(f, a::DetectDepth::Deep).isArchive())
+            out.append(f);
+    }
+    return out;
+}
+
 QStringList archiveMimeTypes()
 {
     return {QStringLiteral("application/zip"), QStringLiteral("application/x-7z-compressed"), QStringLiteral("application/vnd.rar"),

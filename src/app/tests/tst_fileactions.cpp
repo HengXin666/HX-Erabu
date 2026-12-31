@@ -71,7 +71,7 @@ private slots:
 
     void menuCopyPasteAndOpenWith()
     {
-        FileActions a;
+        FileActions a(nullptr);
         a.setMimeApps(std::make_unique<MimeApps>(QStringList{m_d.filePath(QStringLiteral("cfg"))},
                                                  QStringList{m_d.filePath(QStringLiteral("sys"))}, QStringList{}));
         a.setLauncher([this](const QStringList &argv, const QString &wd) {
@@ -131,7 +131,7 @@ private slots:
 
     void renameNewTrashAndUndo()
     {
-        FileActions a;
+        FileActions a(nullptr);
         QSignalSpy changed(&a, &FileActions::changed);
         write(src + QStringLiteral("/r.txt"), "r");
         a.rename(src + QStringLiteral("/r.txt"), QStringLiteral("s.txt"));
@@ -157,7 +157,7 @@ private slots:
 
     void viewActionsComeBack()
     {
-        FileActions a;
+        FileActions a(nullptr);
         QSignalSpy view_(&a, &FileActions::viewRequested);
         QVERIFY(a.run(QStringLiteral("rename"), view(src, {src + QStringLiteral("/r.txt")})));
         QVERIFY(a.run(QStringLiteral("delete"), view(src, {src + QStringLiteral("/r.txt")})));

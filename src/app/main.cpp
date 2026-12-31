@@ -49,6 +49,8 @@
 #include <QProcess>
 #include <QStandardPaths>
 #include <QQmlApplicationEngine>
+#include <QQmlComponent>
+#include <QTemporaryDir>
 #include <QQuickWindow>
 #include <QUrl>
 
@@ -100,6 +102,33 @@ int runIntegration(bool install)
         return 1;
     }
     return 0;
+}
+
+// --self-test: what QML sees is what main() set up. Each singleton QML resolves must be main()'s instance (a QML
+// singleton with a public default constructor is built by QML itself, which once hid the archive rows of the
+// context menu), and the context menu QML asks for on an archive carries the archive rows. "" when all hold
+QString selfTestQml(QQmlEngine &engine, const QList<std::pair<const char *, QObject *>> &singletons)
+{
+    QStringList bad;
+    for (const auto &[name, object] : singletons) {
+        if (engine.singletonInstance<QObject *>(QStringLiteral("HxErabu"), QString::fromLatin1(name)) != object)
+            bad.append(QString::fromLatin1(name) + QStringLiteral(" is not main()'s"));
+    }
+    QTemporaryDir dir;
+    QFile zip(dir.filePath(QStringLiteral("probe.zip")));
+    zip.open(QIODevice::WriteOnly);
+    zip.close();
+    QQmlComponent c(&engine);
+    c.setData("import QtQuick\nimport HxErabu\nQtObject { function ids(f, p) { return FileActions.menu({ folder: f, paths: [p] }).map(e => e.id); } }",
+              QUrl(QStringLiteral("qrc:/self-test.qml")));
+    std::unique_ptr<QObject> probe(c.create());
+    QVariant ids;
+    if (!probe || !QMetaObject::invokeMethod(probe.get(), "ids", Q_RETURN_ARG(QVariant, ids), Q_ARG(QVariant, dir.path()),
+                                             Q_ARG(QVariant, zip.fileName())))
+        bad.append(QStringLiteral("menu probe failed: ") + c.errorString().trimmed());
+    else if (!ids.toStringList().contains(QStringLiteral("archive.open")))
+        bad.append(QStringLiteral("no archive rows in the QML menu (") + ids.toStringList().join(u',') + u')');
+    return bad.join(QStringLiteral("; "));
 }
 
 QQuickWindow *loadUi(QQmlApplicationEngine &engine)
@@ -188,7 +217,7 @@ int main(int argc, char *argv[])
 
     erabu::Picker picker(erabu::ViewStore::defaultFile());
     erabu::Picker::setInstance(&picker);
-    erabu::FileActions actions;
+    erabu::FileActions actions(nullptr);
     erabu::FileActions::setInstance(&actions);
     erabu::ArchiveTasks tasks(erabu::makeEngineTask);
     erabu::ArchiveTasks::setInstance(&tasks);
@@ -203,7 +232,7 @@ int main(int argc, char *argv[])
         erabu::archivecache::prune(erabu::archivecache::root(), 0, erabu::archivecache::kKeepOnQuitMs);
         return code;
     };
-    erabu::Vault vault;
+    erabu::Vault vault(nullptr);
     erabu::Vault::setInstance(&vault);
     QQmlApplicationEngine engine;
     QQuickWindow *window = loadUi(engine);
@@ -211,9 +240,10 @@ int main(int argc, char *argv[])
     picker.setUiAvailable(window != nullptr);
 
     if (p.isSet(selfTest)) {
+        const QString qml = selfTestQml(engine, {{"Picker", &picker}, {"FileActions", &actions}, {"ArchiveTasks", &tasks}, {"Vault", &vault}});
         QTextStream(stdout) << "hx-erabu " << ERABU_VERSION << " ui " << (window ? "ok" : "FAILED") << " places "
-                            << picker.places().size() << "\n";
-        return window ? 0 : 1;
+                            << picker.places().size() << " qml " << (qml.isEmpty() ? QStringLiteral("ok") : qml) << "\n";
+        return window && qml.isEmpty() ? 0 : 1;
     }
     if (shooting) {
         if (!window)

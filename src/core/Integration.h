@@ -1,5 +1,6 @@
 // Desktop integration for the current user, written under XDG_DATA_HOME with no sudo: the application entry with
-// the archive MimeTypes, Dolphin's service menu (extract here, into "<archive name>/", open as a folder), a MIME
+// the archive MimeTypes, Dolphin's service menu (extract here, into "<archive name>/", open as a folder), one row
+// for videos and pictures (查找并解压藏着的压缩包: a disguised archive is not an archive MIME type), a MIME
 // package for split volumes shared-mime-info has no glob for, and the icon. The templates are the files in
 // packaging/; every Exec line is pointed at the binary or AppImage that installs them. Install and uninstall are
 // idempotent, and uninstall leaves a mark so the first-run install does not bring the files back.

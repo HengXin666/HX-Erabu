@@ -100,4 +100,10 @@ if(ERABU_BUILD_TESTS)
     set_target_properties(tst_fileactions PROPERTIES AUTOMOC ON)
     add_test(NAME tst_fileactions COMMAND tst_fileactions)
     set_tests_properties(tst_fileactions PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+
+    # the app itself, through QML: the UI loads, every HxErabu singleton QML resolves is main()'s instance and the
+    # context menu QML builds for an archive has the archive rows (a QML-built FileActions once had none)
+    add_test(NAME tst_selftest COMMAND hx-erabu --self-test)
+    set_tests_properties(tst_selftest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60
+        PASS_REGULAR_EXPRESSION "ui ok .* qml ok")
 endif()

@@ -64,7 +64,10 @@ class FileActions : public QObject
 public:
     using Launcher = std::function<bool(const QStringList &argv, const QString &workingDir)>;
 
-    explicit FileActions(QObject *parent = nullptr);
+    // no default for parent on purpose: QML builds a singleton with a public default constructor itself and only
+    // calls create() when there is none, so a default here gave QML its own FileActions without main()'s archive
+    // rows (tst_qmlsingletons checks that QML gets the instances main() sets)
+    explicit FileActions(QObject *parent);
     ~FileActions() override;
     static void setInstance(FileActions *a);
     static FileActions *instance();

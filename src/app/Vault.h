@@ -22,8 +22,9 @@ class Vault : public QAbstractListModel
 public:
     enum Roles { PasswordRole = Qt::UserRole + 1, NoteRole, WhereRole, SuccessesRole, LastUsedRole, AddedRole };
 
-    // the engine's vault by default; tests pass their own
-    explicit Vault(archive::PasswordVault *vault = nullptr, QObject *parent = nullptr);
+    // vault nullptr: the engine's vault; tests pass their own. Not default constructible on purpose, so QML takes
+    // the instance main() sets through create() instead of building a second one (see FileActions)
+    explicit Vault(archive::PasswordVault *vault, QObject *parent = nullptr);
     static void setInstance(Vault *v);
     static Vault *create(QQmlEngine *, QJSEngine *);
 

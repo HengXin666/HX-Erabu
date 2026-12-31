@@ -29,6 +29,7 @@ struct Template
 constexpr Template kTemplates[] = {
     {":/erabu/integration/hx-erabu.desktop", "applications/hx-erabu.desktop", false},
     {":/erabu/integration/hx-erabu-extract.desktop", "kio/servicemenus/hx-erabu-extract.desktop", true},
+    {":/erabu/integration/hx-erabu-find.desktop", "kio/servicemenus/hx-erabu-find.desktop", true},
     {":/erabu/integration/hx-erabu-mime.xml", "mime/packages/hx-erabu.xml", false},
     {":/erabu/integration/hx-erabu.svg", "icons/hicolor/scalable/apps/hx-erabu.svg", false},
 };
@@ -131,7 +132,11 @@ QStringList uninstall(const QString &dataHome)
 
 bool installed(const QString &dataHome)
 {
-    return QFileInfo::exists(QDir(dataHome).filePath(QString::fromLatin1(kTemplates[1].path)));
+    // every file: an install from an older version (without the videos / pictures row) is brought up to date on
+    // the next start
+    const QDir home(dataHome);
+    return std::all_of(std::begin(kTemplates), std::end(kTemplates),
+                       [&home](const Template &t) { return QFileInfo::exists(home.filePath(QString::fromLatin1(t.path))); });
 }
 
 bool declined(const QString &dataHome)

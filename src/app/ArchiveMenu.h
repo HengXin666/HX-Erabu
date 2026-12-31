@@ -46,6 +46,10 @@ private:
 // the archive MIME types (the desktop entry's list)
 QStringList archiveMimeTypes();
 
+// the files that carry an archive, for 查找并解压藏着的压缩包 (Dolphin's row on videos and pictures): the quick detect
+// first, then the whole-file scan for what it leaves out (a rar after a jpg). Reads files: call it from a worker
+QStringList findHiddenArchives(const QStringList &files);
+
 // registers the rows; browser and cache outlive the registry's use (main()'s)
 void addArchiveActions(MenuRegistry &registry, ArchiveBrowser &browser, DetectCache &cache);
 

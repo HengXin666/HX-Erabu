@@ -42,7 +42,7 @@ private slots:
         QString error;
         const QStringList written = integration::install(home.path(), exec, &error);
         QVERIFY2(error.isEmpty(), qPrintable(error));
-        QCOMPARE(written.size(), 4);
+        QCOMPARE(written.size(), 5);
         QVERIFY(integration::installed(home.path()));
 
         const QString menu = home.filePath(QStringLiteral("kio/servicemenus/hx-erabu-extract.desktop"));
@@ -72,6 +72,25 @@ private slots:
         QCOMPARE(menu, app);
         for (const char *m : {"application/zip", "application/x-7z-compressed", "application/vnd.rar", "application/x-hx-erabu-volume"})
             QVERIFY2(menu.contains(QLatin1String(m)), m);
+    }
+
+    void videosAndPicturesGetOneFindRow()
+    {
+        // a disguised archive (a 7z behind a playable mp4) is video/mp4 to KIO: videos and pictures get a single row
+        // that looks inside, not the archive submenu, and the app entry does not claim them (no 打开方式 entry)
+        QTemporaryDir home;
+        integration::install(home.path(), QStringLiteral("/x/hx-erabu"));
+        const QString find = home.filePath(QStringLiteral("kio/servicemenus/hx-erabu-find.desktop"));
+        QCOMPARE(mimeTypes(find), (QStringList{QStringLiteral("image/*"), QStringLiteral("video/*")}));
+        const QByteArray body = read(find);
+        QVERIFY(body.contains("\nActions=findHidden;\n"));
+        QVERIFY(!body.contains("X-KDE-Submenu"));
+        QVERIFY(body.contains("Name[zh_CN]=HX-Erabu: 查找并解压藏着的压缩包"));
+        QVERIFY(body.contains("Exec=/x/hx-erabu extract --gui --find-hidden %F"));
+        QVERIFY(QFileInfo(find).permissions() & QFile::ExeOwner);
+        const QStringList app = mimeTypes(home.filePath(QStringLiteral("applications/hx-erabu.desktop")));
+        for (const QString &m : app)
+            QVERIFY2(!m.startsWith(QLatin1String("video/")) && !m.startsWith(QLatin1String("image/")), qPrintable(m));
     }
 
     void neverTakesTheDefaultApp()
@@ -113,7 +132,7 @@ private slots:
         QStringList all;
         for (const QString &d : {QStringLiteral("applications"), QStringLiteral("kio/servicemenus"), QStringLiteral("mime/packages")})
             all += QDir(home.filePath(d)).entryList(QDir::Files);
-        QCOMPARE(all.size(), 3); // no .new or temp files left behind
+        QCOMPARE(all.size(), 4); // no .new or temp files left behind
     }
 
     void uninstallRemovesOnlyOursAndRemembers()
@@ -126,7 +145,7 @@ private slots:
 
         integration::install(home.path(), QStringLiteral("/x/hx-erabu"));
         QVERIFY(!integration::declined(home.path()));
-        QCOMPARE(integration::uninstall(home.path()).size(), 4);
+        QCOMPARE(integration::uninstall(home.path()).size(), 5);
         QVERIFY(!integration::installed(home.path()));
         QVERIFY(integration::declined(home.path()));
         QVERIFY(QFileInfo::exists(other.fileName()));
@@ -134,6 +153,16 @@ private slots:
 
         integration::install(home.path(), QStringLiteral("/x/hx-erabu"));
         QVERIFY(!integration::declined(home.path())); // an explicit install clears the mark
+    }
+
+    void anOlderInstallIsNotInstalled()
+    {
+        // installed by a version without the videos / pictures row: the first start installs again and adds it
+        QTemporaryDir home;
+        integration::install(home.path(), QStringLiteral("/x/hx-erabu"));
+        QVERIFY(QFile::remove(home.filePath(QStringLiteral("kio/servicemenus/hx-erabu-find.desktop"))));
+        QVERIFY(!integration::installed(home.path()));
+        QVERIFY(!integration::declined(home.path()));
     }
 };
 

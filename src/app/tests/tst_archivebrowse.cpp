@@ -14,7 +14,15 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <type_traits>
+
 using namespace erabu;
+
+// QML builds a singleton with a public default constructor itself and calls create() (main()'s instance) only when
+// there is none: a default-constructible FileActions gave the window a menu without the archive rows. tst_selftest
+// checks the same through the running app's QML
+static_assert(!std::is_default_constructible_v<FileActions>, "QML would build its own FileActions without the archive rows");
+static_assert(!std::is_default_constructible_v<Picker> && !std::is_default_constructible_v<ArchiveTasks>);
 
 namespace {
 
@@ -247,13 +255,14 @@ private slots:
         picker.reject();
     }
 
-    // the app's own path: FileActions (what the QML menu calls) carries the archive rows for an archive on disk
+    // the app's own path: FileActions (what the QML menu calls) carries the archive rows for an archive on disk.
+    // (QML uses main()'s instance only without a public default constructor: the static_assert above, tst_selftest)
     void fileActionsMenuHasArchiveRows()
     {
         Picker picker(m_dir.filePath(QStringLiteral("views.json")));
         ArchiveTasks tasks(makeEngineTask);
         picker.archive()->setTasks(&tasks);
-        FileActions actions;
+        FileActions actions(nullptr);
         DetectCache detect(2000);
         addArchiveActions(actions.registry(), *picker.archive(), detect);
         actions.setArchiveView([&picker](const QString &f) { return picker.archive()->contains(f); },
