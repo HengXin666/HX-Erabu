@@ -1,6 +1,6 @@
 # HX-Erabu: the file picker. erabucore is the core library, hx-erabu the portal backend, picker UI and hx-pick
 cmake_minimum_required(VERSION 3.21)
-project(hx-erabu VERSION 0.1.0 LANGUAGES CXX
+project(hx-erabu VERSION 0.2.0 LANGUAGES CXX
     DESCRIPTION "File chooser portal backend for KDE")
 
 set(CMAKE_CXX_STANDARD 20)
