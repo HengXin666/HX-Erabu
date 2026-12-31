@@ -76,7 +76,7 @@ void addStandardActions(MenuRegistry &r, const StandardMenuHooks &hooks)
     }
 
     // clipboard
-    add({.id = QString::fromLatin1(action::Cut), .text = tr("剪切"), .icon = QStringLiteral("minus"),
+    add({.id = QString::fromLatin1(action::Cut), .text = tr("剪切"), .icon = QStringLiteral("scissors"),
          .shortcut = QStringLiteral("Ctrl+X"), .group = MenuGroup::Clipboard, .order = 0, .targets = kAnyItem,
          .enabled = writableItems});
     add({.id = QString::fromLatin1(action::Copy), .text = tr("复制"), .icon = QStringLiteral("copy"),
@@ -95,6 +95,9 @@ void addStandardActions(MenuRegistry &r, const StandardMenuHooks &hooks)
     add({.id = QString::fromLatin1(action::Rename), .text = tr("重命名"), .icon = QStringLiteral("pencil"),
          .shortcut = QStringLiteral("F2"), .group = MenuGroup::Edit, .order = 0,
          .targets = T(MenuTarget::File) | T(MenuTarget::Folder), .enabled = writableItems});
+    add({.id = QString::fromLatin1(action::RenameMany), .text = tr("批量重命名…"), .icon = QStringLiteral("text-cursor-input"),
+         .shortcut = QStringLiteral("F2"), .group = MenuGroup::Edit, .order = 0, .targets = T(MenuTarget::Multi),
+         .enabled = writableItems});
     add({.id = QString::fromLatin1(action::Trash), .text = tr("移到回收站"), .icon = QStringLiteral("trash"),
          .shortcut = QStringLiteral("Delete"), .group = MenuGroup::Edit, .order = 1, .targets = kAnyItem,
          .enabled = writableItems});
@@ -123,6 +126,27 @@ void addStandardActions(MenuRegistry &r, const StandardMenuHooks &hooks)
          .shortcut = QStringLiteral("Shift+F4"), .group = MenuGroup::Tools, .order = 0,
          .targets = T(MenuTarget::Empty) | T(MenuTarget::Folder),
          .visible = [](const MenuContext &c) { return !c.items.isEmpty() || !c.folder.startsWith(QLatin1String("recent:")); }});
+
+    if (const auto commands = hooks.commands) {
+        MenuAction a{.id = QString::fromLatin1(action::Commands), .text = tr("自定义命令"), .icon = QStringLiteral("command"),
+                     .group = MenuGroup::Tools, .order = 1, .targets = kAnyTarget,
+                     // not while answering another app's file chooser: that window picks, it does not run programs
+                     .visible = [](const MenuContext &c) {
+                         return !c.picking && (!c.items.isEmpty() || !c.folder.startsWith(QLatin1String("recent:")));
+                     }};
+        a.children = [commands](const MenuContext &c) {
+            QList<MenuEntry> out = commands(c);
+            if (!out.isEmpty()) {
+                MenuEntry sep;
+                sep.separator = true;
+                out.append(sep);
+            }
+            out.append(child(QString::fromLatin1(action::CommandsEdit), out.isEmpty() ? tr("添加命令…") : tr("编辑命令…"),
+                             QStringLiteral("settings")));
+            return out;
+        };
+        add(std::move(a));
+    }
 
     // selection
     add({.id = QString::fromLatin1(action::SelectAll), .text = tr("全选"), .icon = QStringLiteral("list"),

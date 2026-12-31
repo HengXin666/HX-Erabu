@@ -9,6 +9,7 @@ Rectangle {
     default property alias content: slot.data
     property Item pathBar
     property Item searchField
+    signal settingsRequested()
     readonly property bool inRecent: Picker.folder.startsWith("recent:")
     readonly property bool underHome: Picker.folder === Picker.homePath || Picker.folder.startsWith(Picker.homePath + "/")
     readonly property string rootLabel: inRecent ? qsTr("最近") : underHome ? qsTr("主目录") : ""
@@ -68,6 +69,12 @@ Rectangle {
             active: win.previewOn
             tip: qsTr("预览 (F3)")
             onClicked: win.previewOn = !win.previewOn
+        }
+        IconButton {
+            visible: Picker.browsing
+            iconName: "settings"
+            tip: qsTr("自定义命令")
+            onClicked: bar.settingsRequested()
         }
     }
 }

@@ -41,6 +41,7 @@ AppWindow {
         FileActions.transfer(paths, target, action === Qt.MoveAction);
     }
     function selectForShot(i) { if (view.item) view.item.select(i, 0); }
+    function shotUi(kind) { fileUi.shot(kind); }
     function activate(index) {
         const e = Picker.files.get(index);
         if (e.isDir)
@@ -117,6 +118,7 @@ AppWindow {
             Layout.fillWidth: true
             pathBar: path
             searchField: search
+            onSettingsRequested: fileUi.editCommands()
             PathBar {
                 id: path
                 Layout.fillWidth: true

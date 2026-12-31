@@ -1,5 +1,5 @@
 // Context menus: the standard table for empty space, a file, a folder and several items; extension actions
-// registered by MIME type (archives); submenus, separators, enabled state and trigger
+// registered by MIME type (archives); submenus, separators, enabled state and trigger; the user's commands submenu
 #include "MenuRegistry.h"
 #include "StandardMenu.h"
 
@@ -120,6 +120,10 @@ private slots:
 
         const QList<MenuEntry> many = f.registry.build(context(d.path(), {file, dir}));
         QVERIFY(!find(many, QStringLiteral("rename")));
+        QVERIFY(find(many, QStringLiteral("renameMany")));
+        QCOMPARE(find(many, QStringLiteral("renameMany"))->shortcut, QStringLiteral("F2"));
+        QVERIFY(!find(fm, QStringLiteral("renameMany")));
+        QCOMPARE(find(fm, QStringLiteral("cut"))->icon, QStringLiteral("scissors"));
         QVERIFY(find(many, QStringLiteral("selectAll")));
         QVERIFY(f.registry.trigger(QStringLiteral("openWith/org.kde.kate.desktop"), context(d.path(), {file})));
         QCOMPARE(f.ran.constLast(), QStringLiteral("openWith|org.kde.kate.desktop|") + file.path);
@@ -173,6 +177,45 @@ private slots:
         QVERIFY(!find(f.registry.build(context(d.path(), {zip})), QStringLiteral("archive.extractHere")));
     }
 
+    void customCommands()
+    {
+        QTemporaryDir d;
+        MenuRegistry registry;
+        QStringList ran;
+        StandardMenuHooks hooks;
+        hooks.run = [&](const QString &id, const MenuContext &, const QString &child) { ran.append(id + QLatin1Char('|') + child); };
+        hooks.commands = [](const MenuContext &c) {
+            QList<MenuEntry> out;
+            if (c.items.size() == 1) {
+                MenuEntry e;
+                e.id = QStringLiteral("0");
+                e.text = QStringLiteral("du");
+                out.append(e);
+            }
+            return out;
+        };
+        addStandardActions(registry, hooks);
+        const MenuItemInfo file{d.filePath(QStringLiteral("a.txt")), QStringLiteral("text/plain"), false};
+        const MenuEntry *one = find(registry.build(context(d.path(), {file})), QStringLiteral("commands"));
+        QVERIFY(one);
+        QCOMPARE(ids(one->children), (QStringList{QStringLiteral("commands/0"), QStringLiteral("-"), QStringLiteral("commands/edit")}));
+        QCOMPARE(one->children.at(2).text, QStringLiteral("编辑命令…"));
+        // nothing applies on empty space: only the way to add one
+        const MenuEntry *none = find(registry.build(context(d.path(), {})), QStringLiteral("commands"));
+        QVERIFY(none);
+        QCOMPARE(ids(none->children), QStringList{QStringLiteral("commands/edit")});
+        QCOMPARE(none->children.at(0).text, QStringLiteral("添加命令…"));
+        QVERIFY(registry.trigger(QStringLiteral("commands/0"), context(d.path(), {file})));
+        QCOMPARE(ran, QStringList{QStringLiteral("commands|0")});
+        // hidden while the window answers another app's file chooser call
+        MenuContext picking = context(d.path(), {file});
+        picking.picking = true;
+        QVERIFY(!find(registry.build(picking), QStringLiteral("commands")));
+        // without the hook there is no submenu
+        Fixture f;
+        QVERIFY(!find(f.registry.build(context(d.path(), {file})), QStringLiteral("commands")));
+    }
+
     void toVariant()
     {
         Fixture f;
@@ -182,6 +225,12 @@ private slots:
         QVERIFY(v.at(2).toMap().value(QStringLiteral("separator")).toBool());
         const QVariantMap sort = v.at(10).toMap();
         QCOMPARE(sort.value(QStringLiteral("children")).toList().size(), 6);
+        MenuEntry app;
+        app.id = QStringLiteral("org.kde.kate.desktop");
+        app.icon = QStringLiteral("app-window");
+        app.themeIcon = QStringLiteral("kate");
+        QCOMPARE(app.toVariant().value(QStringLiteral("themeIcon")).toString(), QStringLiteral("kate"));
+        QVERIFY(!v.at(0).toMap().contains(QStringLiteral("themeIcon")));
     }
 };
 

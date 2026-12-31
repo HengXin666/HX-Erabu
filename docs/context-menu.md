@@ -7,10 +7,10 @@ file operations behind it.
 
 | Layer | Files | What it does |
 |---|---|---|
-| Table | `src/core/MenuRegistry.*` | `MenuAction` rows (id, text, Lucide icon, shortcut, group, order, targets, MIME types, `visible` / `enabled` / `checked` / `children` predicates, `run`). `build(context)` gives the entry tree; `trigger(id, context)` runs one. Qt Core only, tested in `tests/tst_menu.cpp`. |
-| Built-in actions | `src/core/StandardMenu.*` | The file manager's own rows (open, open with, cut / copy / paste, copy path, rename, trash, delete, new, terminal, select all / invert, sort, hidden files, properties). Each calls `StandardMenuHooks::run`. |
-| Actions | `src/app/FileActions.*` | QML singleton `FileActions`: builds the context of a click, runs the actions, the clipboard, file jobs, conflicts, undo, open with, terminal, properties. View-only actions come back as `viewRequested(id, paths, arg)`. |
-| View | `qml/FileUi.qml` | HX-UI-Qt 0.15 `Menu { model }`, the conflict / delete / properties dialogs, `TaskPanel`, toasts with 撤销, file keys. |
+| Table | `src/core/MenuRegistry.*` | `MenuAction` rows (id, text, icon (Lucide name, or `themeIcon` / an image path, see below), shortcut, group, order, targets, MIME types, `visible` / `enabled` / `checked` / `children` predicates, `run`). `build(context)` gives the entry tree; `trigger(id, context)` runs one. Qt Core only, tested in `tests/tst_menu.cpp`. |
+| Built-in actions | `src/core/StandardMenu.*` | The file manager's own rows (open, open with, cut / copy / paste, copy path, rename, batch rename, trash, delete, new, terminal, the user's commands, select all / invert, sort, hidden files, properties). Each calls `StandardMenuHooks::run`. |
+| Actions | `src/app/FileActions.*` | QML singleton `FileActions`: builds the context of a click, runs the actions, the clipboard, file jobs, conflicts, undo and redo, batch rename, the user's commands, open with, terminal, properties. View-only actions come back as `viewRequested(id, paths, arg)`. |
+| View | `qml/FileUi.qml` | HX-UI-Qt 0.19 `Menu { model }`, the conflict / delete / properties dialogs, `BatchRenameDialog.qml`, `CommandsDialog.qml`, `TaskPanel`, toasts with 撤销, file keys. |
 
 The view only draws `FileActions.menu(view)` (a `Menu.model` array) and sends `triggered(id)` back, so a newer
 menu component replaces `qml/FileUi.qml`'s `Menu` and nothing else.
@@ -21,6 +21,14 @@ menu component replaces `qml/FileUi.qml`'s `Menu` and nothing else.
 (several). A right click on an unselected row selects it first (DetailList / ThumbnailGrid do this). Groups, in
 order, with a separator between groups that have entries: `Open, OpenWith, Extension, Archive, Clipboard, Edit,
 Create, Tools, Select, View, Properties`.
+
+## Icons
+
+An entry's `icon` is a Lucide name (HX-UI `Icons.names`, drawn in the text colour), or an image: an absolute path,
+`file:`, `qrc:` or `image://` url, drawn in its own colours. `themeIcon` is a freedesktop icon theme name (what a
+`.desktop` file's `Icon=` holds); HX-UI-Qt's `ThemeIcons` renders it, and `icon` is the fallback when the theme
+lacks it. 打开方式 uses this for each program (`Icon=` as a path, else as `themeIcon` over `app-window`); 剪切 is
+`scissors`.
 
 ## Adding actions (archives)
 
@@ -64,6 +72,7 @@ void addArchiveActions(erabu::FileActions &actions, ArchiveService &archives)
 - `run` runs on the GUI thread: start your own job there. File jobs of the core (`FileJob`) can be reused;
   `FileActions` shows only its own jobs in the panel today.
 - An action without `run` comes back to QML as `viewRequested(id, paths, child)`.
+- `trigger("<id>/<child>")` runs only a child that `children(context)` lists for that click; anything else is refused.
 - Replacing a built-in: `add()` with the same id replaces it; `remove(id)` hides it.
 
 ## Compressing (`src/app/CompressActions.*`, `qml/CompressDialog.qml`, `src/core/archive/ArchiveWriter.*`)
@@ -86,7 +95,7 @@ void addArchiveActions(erabu::FileActions &actions, ArchiveService &archives)
 
 ## File operations (`src/core/FileJob.*`, `src/core/Trash.*`)
 
-- Kinds: `Copy`, `Move`, `Trash`, `Delete`, `Rename`, `Mkdir`, `Touch`, `Undo`. Each `FileJob` runs on its own
+- Kinds: `Copy`, `Move`, `Trash`, `Delete`, `Rename`, `RenameMany`, `Mkdir`, `Touch`, `Undo`. Each `FileJob` runs on its own
   thread (low priority); `progressed`, `conflictAsked`, `finished` arrive on the GUI thread.
 - Copy uses `copy_file_range` (reflinks and server-side copy where the filesystem has them), else read / write;
   permissions and times are kept, symlinks copied as links. A move is `rename(2)` on one drive, else copy then
@@ -101,6 +110,37 @@ void addArchiveActions(erabu::FileActions &actions, ArchiveService &archives)
   permanent delete.
 - Undo: every job returns its inverse steps (`MoveBack`, `Remove`, `Restore`); `FileActions` keeps the last 50.
   Removing what a job made deletes empty files / folders and trashes anything with content.
+- Redo: an undo job returns the inverse of what it undid too (`MoveBack` the other way, `TrashAgain` for a restore,
+  `Make` for a removed empty file or folder), so 重做 (Ctrl+Shift+Z / Ctrl+Y) runs it as one more job. Undone jobs
+  wait on a redo stack; a new job clears it.
+
+## Batch rename (`src/core/BatchRename.*`, `qml/BatchRenameDialog.qml`)
+
+- 批量重命名… in the menu for several items, or F2 with several selected (F2 on one item still renames in place).
+- `RenameRule`: find / replace (plain or regular expression with `\1`, match case), numbering (`{name}` and runs of
+  `#`, start and step; the extension is kept) or letter case (lower, upper, title); replace and case leave the
+  extension alone unless asked.
+- `planRenames(paths, rule)` names every row before anything moves: `Ok`, `Unchanged`, `Invalid` (empty or with
+  `/`), `Duplicate` (two items to one name), `Exists` (taken by a file outside the batch). The dialog previews the
+  plan and runs only a plan with no bad row.
+- The job is `RenameMany` (sources and targets): an item whose name another item of the batch takes steps aside to
+  `.hx-erabu-rename-<name>` first, so swaps and shifts (1→2, 2→3) work. An item still on that temporary name at the
+  end (skipped at a conflict, failed, or the job cancelled) goes back to its own name, or beside it as `name (2)`
+  when another item took it; no temporary name is left behind. One undo puts the whole batch back.
+
+## The user's commands (`src/core/CustomCommands.*`, `qml/CommandsDialog.qml`)
+
+- 自定义命令 submenu (group Tools): the commands that apply to the click, then 添加命令… / 编辑命令…; the toolbar's
+  settings button opens the same editor. Hidden, and never run, while the window answers another app's file
+  chooser call (`MenuContext::picking`).
+- Kept in `$XDG_CONFIG_HOME/hx-erabu/commands.json`, written atomically:
+  `{"commands": [{"name": "大小", "command": "kitty --hold du -sh {files}", "targets": ["file", "multi"],
+  "mimeTypes": ["image/*"], "icon": "square-terminal"}]}`. `targets` defaults to any item, `mimeTypes` to any
+  type; `icon` is a Lucide name, theme icon name or image path.
+- Placeholders: `{file}` (the first item, or the folder on empty space), `{files}` (every item, one argument each
+  when it stands alone), `{dir}` (the folder shown). The line is split like a shell would (quotes, backslashes) and
+  started with `QProcess::startDetached` in the folder shown, never through a shell: write
+  `sh -c '...' sh {files}` for pipes and globs. A broken line (open quote, empty) shows an error toast.
 
 ## Clipboard and open with
 
