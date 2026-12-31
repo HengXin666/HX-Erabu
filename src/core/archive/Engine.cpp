@@ -113,6 +113,12 @@ QString sanitize(QString p)
     return out.join(QLatin1Char('/'));
 }
 
+// Formats that are one compressed stream: listing them decompresses everything, so extract reads them once
+bool streamOnly(Format f)
+{
+    return f == Format::Gzip || f == Format::Bzip2 || f == Format::Xz || f == Format::Zstd || f == Format::Lzip || f == Format::Lz4;
+}
+
 struct Password {
     Status status = Status::Ok;
     QString password;
@@ -333,6 +339,8 @@ struct Commit {
     ConflictResolver resolve;
     QStringList *written;
     QStringList *unsafe;
+    QString staged;             // the staging root the moves start from
+    const QHash<QString, QString> *paths = nullptr; // staged relative path → entry path in the archive
     bool cancelled = false;
 
     // a link stays when what it points at resolves inside the destination
@@ -377,9 +385,15 @@ struct Commit {
                 case ConflictPolicy::Ask: {
                     Conflict c;
                     c.target = dst;
-                    QFileInfo di(dst);
-                    c.existingSize = di.size();
+                    const QString rel = QDir(staged).relativeFilePath(src);
+                    c.entryPath = paths ? paths->value(rel, rel) : rel;
+                    const QFileInfo di(dst);
+                    c.existingIsDir = di.isDir() && !di.isSymLink();
+                    c.existingSize = c.existingIsDir ? -1 : di.size();
                     c.existingModified = di.lastModified();
+                    c.incomingIsDir = isRealDir(src);
+                    c.incomingSize = c.incomingIsDir ? -1 : si.size();
+                    c.incomingModified = si.lastModified();
                     a = resolve ? resolve(c) : ConflictAnswer::KeepBoth;
                     if (a == ConflictAnswer::KeepBothAll) { policy = ConflictPolicy::KeepBoth; a = ConflictAnswer::KeepBoth; }
                     if (a == ConflictAnswer::OverwriteAll) { policy = ConflictPolicy::Overwrite; a = ConflictAnswer::Overwrite; }
@@ -482,8 +496,19 @@ void extractNested(const QStringList &written, const ExtractOptions &opt, const 
             }
             return roots.size() < 2;
         }, control);
+        if (lr.status == Status::NeedPassword || lr.status == Status::WrongPassword || lr.status == Status::Cancelled
+            || lr.status == Status::Unsupported) {
+            // the listing already sniffed and asked (headers encrypted): asking again for the extract helps nobody
+            if (lr.status == Status::Cancelled) {
+                res.status = Status::Cancelled;
+                return;
+            }
+            res.message += QStringLiteral("\n内层 %1: %2").arg(fi.fileName(), lr.message);
+            continue;
+        }
         if (!lr.password.isEmpty())
             sub.open.password = lr.password;
+        sub.open.comment = lr.comment; // the inner archive's own comment is its password hint, not the outer one's
         sub.destination = roots.size() <= 1 ? fi.absolutePath() : fi.absolutePath() + QLatin1Char('/') + base;
         Progress pr;
         pr.depth = depth + 1;
@@ -537,54 +562,62 @@ Result extractOne(const Detection &d, const ExtractOptions &opt, const ProgressS
     }
     res.password = pw;
     const bool useSz = preferSevenZip(d, p);
+    // a stream-only format (tar.gz, .xz, ...) through libarchive is read once: listing it first would decompress it
+    // all, so the safety checks run while writing (unsafe names in the backend, limits and space below)
+    const bool single = !useSz && opt.selection.isEmpty() && streamOnly(d.format);
 
-    // the whole listing: selection, unsafe names, totals, the encoding
-    Result lr;
-    const QList<Entry> entries = collect(d, pw, opt.open.encoding, useSz, control, &lr);
-    if (lr.status != Status::Ok) {
-        lr.password = pw;
-        return lr;
-    }
-    res.comment = lr.comment;
+    QList<Entry> entries;
     QSet<int> selection;
     QStringList includeNames, excludeNames;
+    QHash<QString, QString> paths; // staged relative path → the entry's path in the archive (for conflicts)
     qint64 total = 0;
-    if (!opt.selection.isEmpty()) {
-        QStringList dirs;
-        for (const Entry &e : entries)
-            if (opt.selection.contains(e.index)) {
-                selection.insert(e.index);
-                if (e.isDir)
-                    dirs.append(e.path.endsWith(QLatin1Char('/')) ? e.path : e.path + QLatin1Char('/'));
-            }
-        for (const Entry &e : entries)
-            for (const QString &dir : dirs)
-                if (e.path.startsWith(dir))
-                    selection.insert(e.index);
-    }
     QByteArray enc = opt.open.encoding;
-    if (enc.isEmpty()) {
-        QList<QByteArray> raws;
-        for (const Entry &e : entries)
-            if (!e.rawPath.isEmpty() && raws.size() < 2048)
-                raws.append(e.rawPath);
-        enc = raws.isEmpty() ? QByteArray() : guessEncoding(raws);
-    }
-    for (const Entry &e : entries) {
-        if (!selection.isEmpty() && !selection.contains(e.index))
-            continue;
-        if (sanitize(e.path).isEmpty()) {
-            res.skippedUnsafe.append(e.path);
-            excludeNames.append(e.path);
-            continue;
+    if (!single) {
+        // the whole listing: selection, unsafe names, totals, the encoding
+        Result lr;
+        entries = collect(d, pw, opt.open.encoding, useSz, control, &lr);
+        if (lr.status != Status::Ok) {
+            lr.password = pw;
+            return lr;
         }
-        if (!selection.isEmpty())
-            includeNames.append(e.path);
-        if (e.size > 0)
-            total += e.size;
+        res.comment = lr.comment;
+        if (!opt.selection.isEmpty()) {
+            QStringList dirs;
+            for (const Entry &e : entries)
+                if (opt.selection.contains(e.index)) {
+                    selection.insert(e.index);
+                    if (e.isDir)
+                        dirs.append(e.path.endsWith(QLatin1Char('/')) ? e.path : e.path + QLatin1Char('/'));
+                }
+            for (const Entry &e : entries)
+                for (const QString &dir : dirs)
+                    if (e.path.startsWith(dir))
+                        selection.insert(e.index);
+        }
+        if (enc.isEmpty()) {
+            QList<QByteArray> raws;
+            for (const Entry &e : entries)
+                if (!e.rawPath.isEmpty() && raws.size() < 2048)
+                    raws.append(e.rawPath);
+            enc = raws.isEmpty() ? QByteArray() : guessEncoding(raws);
+        }
+        for (const Entry &e : entries) {
+            if (!selection.isEmpty() && !selection.contains(e.index))
+                continue;
+            const QString rel = sanitize(e.path);
+            if (rel.isEmpty()) {
+                res.skippedUnsafe.append(e.path);
+                excludeNames.append(e.path);
+                continue;
+            }
+            paths.insert(rel, e.path);
+            if (!selection.isEmpty())
+                includeNames.append(e.path);
+            if (e.size > 0)
+                total += e.size;
+        }
     }
 
-    // space and bomb checks before writing anything
     QDir().mkpath(opt.destination);
     const QString dest = QDir(opt.destination).canonicalPath();
     if (dest.isEmpty()) {
@@ -592,22 +625,28 @@ Result extractOne(const Detection &d, const ExtractOptions &opt, const ProgressS
         res.message = QStringLiteral("无法创建目标目录 %1").arg(opt.destination);
         return res;
     }
-    const QStorageInfo storage(dest);
-    if (storage.isValid() && total > 0 && total > storage.bytesAvailable()) {
-        res.status = Status::NoSpace;
-        res.message = QStringLiteral("空间不够: 需要 %1 MiB, 剩 %2 MiB").arg(total >> 20).arg(storage.bytesAvailable() >> 20);
-        return res;
-    }
     const qint64 packed = std::max<qint64>(1, d.volumes.totalBytes);
-    QString limit;
-    if (opt.maxRatio > 0 && double(total) / double(packed) > opt.maxRatio)
-        limit = QStringLiteral("解压后是压缩包的 %1 倍 (上限 %2 倍), 可能是压缩炸弹").arg(total / packed).arg(opt.maxRatio);
-    else if (opt.maxTotalBytes > 0 && total > opt.maxTotalBytes)
-        limit = QStringLiteral("解压后 %1 MiB, 超过上限 %2 MiB").arg(total >> 20).arg(opt.maxTotalBytes >> 20);
-    if (!limit.isEmpty() && !(opt.confirmLimit && opt.confirmLimit(limit))) {
-        res.status = Status::LimitExceeded;
-        res.message = limit;
-        return res;
+    auto limitFor = [&](qint64 bytes) {
+        if (opt.maxRatio > 0 && double(bytes) / double(packed) > opt.maxRatio)
+            return QStringLiteral("解压后是压缩包的 %1 倍 (上限 %2 倍), 可能是压缩炸弹").arg(bytes / packed).arg(opt.maxRatio);
+        if (opt.maxTotalBytes > 0 && bytes > opt.maxTotalBytes)
+            return QStringLiteral("解压后 %1 MiB, 超过上限 %2 MiB").arg(bytes >> 20).arg(opt.maxTotalBytes >> 20);
+        return QString();
+    };
+    if (!single) {
+        // space and bomb checks before writing anything
+        const QStorageInfo storage(dest);
+        if (storage.isValid() && total > 0 && total > storage.bytesAvailable()) {
+            res.status = Status::NoSpace;
+            res.message = QStringLiteral("空间不够: 需要 %1 MiB, 剩 %2 MiB").arg(total >> 20).arg(storage.bytesAvailable() >> 20);
+            return res;
+        }
+        const QString limit = limitFor(total);
+        if (!limit.isEmpty() && !(opt.confirmLimit && opt.confirmLimit(limit))) {
+            res.status = Status::LimitExceeded;
+            res.message = limit;
+            return res;
+        }
     }
 
     QTemporaryDir staging(dest + QStringLiteral("/.hx-erabu-XXXXXX"));
@@ -625,21 +664,52 @@ Result extractOne(const Detection &d, const ExtractOptions &opt, const ProgressS
             q.doneBytes = total * p.doneBytes / 100;
             q.totalBytes = total;
         }
-        q.totalFiles = int(entries.size());
+        q.totalFiles = single ? -1 : int(entries.size()); // single pass: bytes of the archive read / its size
         if (progress)
             progress(q);
     };
+    // single pass: the same limits on the bytes actually written, and free space every 32 MiB
+    la::ExtractHooks hooks;
+    QString guardMessage;
+    if (single) {
+        constexpr qint64 kSpaceStep = 32ll << 20, kSpaceReserve = 64ll << 20;
+        hooks.encoding = &enc;
+        hooks.paths = &paths;
+        hooks.written = [&, confirmed = false, nextSpaceCheck = kSpaceStep](qint64 written) mutable {
+            if (!confirmed) {
+                const QString why = limitFor(written);
+                if (!why.isEmpty()) {
+                    if (!(opt.confirmLimit && opt.confirmLimit(why))) {
+                        guardMessage = why;
+                        return Status::LimitExceeded;
+                    }
+                    confirmed = true;
+                }
+            }
+            if (written >= nextSpaceCheck) {
+                nextSpaceCheck = written + kSpaceStep;
+                const QStorageInfo now(dest);
+                if (now.isValid() && now.bytesAvailable() < kSpaceReserve) {
+                    guardMessage = QStringLiteral("空间不够: 已写 %1 MiB, 只剩 %2 MiB").arg(written >> 20).arg(now.bytesAvailable() >> 20);
+                    return Status::NoSpace;
+                }
+            }
+            return Status::Ok;
+        };
+    }
     if (useSz) {
         auto file = szFile(d, staging.path(), control);
         o = sz::extract(file->path, pw, enc, d.format, includeNames, excludeNames, staging.path() + QStringLiteral("/out"), report, control);
     } else {
-        o = la::extract(d, pw, enc, selection, staging.path() + QStringLiteral("/out"), report, control, &unsafe);
+        o = la::extract(d, pw, enc, selection, staging.path() + QStringLiteral("/out"), report, control, &unsafe, hooks);
         if (o.status == Status::Unsupported && !sz::binary().isEmpty()) {
             QDir(staging.path() + QStringLiteral("/out")).removeRecursively();
             auto file = szFile(d, staging.path(), control);
             o = sz::extract(file->path, pw, enc, d.format, includeNames, excludeNames, staging.path() + QStringLiteral("/out"), report, control);
         }
     }
+    if (!guardMessage.isEmpty() && o.status != Status::Ok)
+        o.message = guardMessage;
     for (const QString &u : o.unsafe) // 7zz leaves a placeholder for a refused link
         if (!u.isEmpty())
             removeAny(staging.path() + QStringLiteral("/out/") + u);
@@ -652,7 +722,7 @@ Result extractOne(const Detection &d, const ExtractOptions &opt, const ProgressS
         res.message = o.message;
         return res; // staging is removed with everything in it
     }
-    Commit c{dest, opt.conflicts, opt.resolve, &res.written, &res.skippedUnsafe};
+    Commit c{dest, opt.conflicts, opt.resolve, &res.written, &res.skippedUnsafe, staging.path() + QStringLiteral("/out"), &paths};
     c.move(staging.path() + QStringLiteral("/out"), dest, true);
     if (c.cancelled) {
         res.status = Status::Cancelled;

@@ -103,6 +103,14 @@ ColumnLayout {
             font.pixelSize: Theme.fontSmall
             elide: Text.ElideMiddle
         }
+        Text {
+            Layout.fillWidth: true
+            visible: !!root.prompt.incomingSize
+            text: qsTr("包里的 %1 · %2").arg(root.prompt.incomingSize || "").arg(root.prompt.incomingModified || "")
+            color: Theme.mutedForeground
+            font.pixelSize: Theme.fontSmall
+            elide: Text.ElideMiddle
+        }
         RowLayout {
             Layout.fillWidth: true
             spacing: Theme.space2

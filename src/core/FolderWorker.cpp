@@ -95,6 +95,8 @@ void FolderWorker::show(quint64 session, const QString &folder, std::vector<Entr
     m_params = params;
     m_paramsSeq = paramsSeq;
     m_items = std::move(items);
+    m_paths = {};
+    m_shared = false; // new entries: publish() makes a new Store (the last one was handed over whole when idle)
     m_mimes.clear();
     m_error = error;
     m_externalLoading = loading;

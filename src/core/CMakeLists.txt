@@ -23,13 +23,15 @@ add_library(erabucore STATIC
     ViewStore.cpp ViewStore.h
     archive/ArchiveEngine.h archive/Internal.h
     archive/Codec.cpp archive/Detect.cpp archive/Engine.cpp archive/Jobs.cpp archive/Libarchive.cpp
-    archive/Probe.cpp archive/SevenZip.cpp archive/Sniff.cpp archive/Vault.cpp
+    archive/Crypto.cpp archive/Probe.cpp archive/SevenZip.cpp archive/SevenZipCheck.cpp archive/Sniff.cpp archive/Vault.cpp
 )
 add_library(Erabu::Core ALIAS erabucore)
 target_include_directories(erabucore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/archive)
 # libarchive (system package: libarchive-dev / libarchive) reads zip, tar.*, iso, cpio and plain 7z/rar in process
 find_package(LibArchive 3.6 REQUIRED)
+# liblzma (liblzma-dev / xz): the in-process 7z password check decodes LZMA/LZMA2 and their BCJ/delta filters
+find_package(LibLZMA REQUIRED)
 find_package(Threads REQUIRED)
-target_link_libraries(erabucore PUBLIC Qt6::Core PRIVATE LibArchive::LibArchive Threads::Threads)
+target_link_libraries(erabucore PUBLIC Qt6::Core PRIVATE LibArchive::LibArchive LibLZMA::LibLZMA Threads::Threads)
 set_target_properties(erabucore PROPERTIES AUTOMOC ON AUTORCC ON POSITION_INDEPENDENT_CODE ON)
 target_compile_options(erabucore PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra -Wpedantic>)

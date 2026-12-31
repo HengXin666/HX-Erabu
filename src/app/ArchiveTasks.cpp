@@ -224,10 +224,10 @@ int ArchiveTasks::extract(const ExtractRequest &request)
         touch(t);
     });
     connect(job, &ExtractTask::passwordRequested, this, [this, t](const archive::PasswordPrompt &p) {
-        ask({Question::Password, t, p, {}, {}});
+        ask({Question::Password, t, p, {}});
     });
-    connect(job, &ExtractTask::conflict, this, [this, t](const QString &target, const QString &entry) {
-        ask({Question::Conflict, t, {}, target, entry});
+    connect(job, &ExtractTask::conflict, this, [this, t](const archive::Conflict &c) {
+        ask({Question::Conflict, t, {}, c});
     });
     connect(job, &ExtractTask::finished, this, [this, t](const archive::Result &r) { onFinished(t, r); });
 
@@ -246,7 +246,7 @@ void ArchiveTasks::ask(Question q)
         return; // a job asks one thing at a time; ignore a duplicate
     q.task->beforeAsking = q.task->state;
     q.task->state = State::Asking;
-    q.task->detail = q.kind == Question::Password ? tr("需要密码") : tr("文件已存在: %1").arg(QFileInfo(q.target).fileName());
+    q.task->detail = q.kind == Question::Password ? tr("需要密码") : tr("文件已存在: %1").arg(QFileInfo(q.conflict.target).fileName());
     touch(q.task);
     m_questions.push_back(std::move(q));
     if (m_questions.size() == 1)
@@ -268,13 +268,17 @@ QVariantMap ArchiveTasks::prompt() const
         if (!q.password.archive.isEmpty())
             m.insert(QStringLiteral("archive"), q.password.archive);
     } else {
-        const QFileInfo existing(q.target);
+        const archive::Conflict &c = q.conflict;
+        const auto size = [](qint64 bytes, bool dir) { return dir ? tr("文件夹") : bytes >= 0 ? sizeText(bytes) : QString(); };
+        const auto time = [](const QDateTime &t) { return t.isValid() ? QLocale::system().toString(t, QLocale::ShortFormat) : QString(); };
         m.insert(QStringLiteral("kind"), QStringLiteral("conflict"));
-        m.insert(QStringLiteral("target"), q.target);
-        m.insert(QStringLiteral("name"), existing.fileName());
-        m.insert(QStringLiteral("entry"), q.entry);
-        m.insert(QStringLiteral("existingSize"), existing.exists() ? sizeText(existing.size()) : QString());
-        m.insert(QStringLiteral("existingModified"), existing.exists() ? QLocale::system().toString(existing.lastModified(), QLocale::ShortFormat) : QString());
+        m.insert(QStringLiteral("target"), c.target);
+        m.insert(QStringLiteral("name"), QFileInfo(c.target).fileName());
+        m.insert(QStringLiteral("entry"), c.entryPath);
+        m.insert(QStringLiteral("existingSize"), size(c.existingSize, c.existingIsDir));
+        m.insert(QStringLiteral("existingModified"), time(c.existingModified));
+        m.insert(QStringLiteral("incomingSize"), size(c.incomingSize, c.incomingIsDir));
+        m.insert(QStringLiteral("incomingModified"), time(c.incomingModified));
     }
     return m;
 }

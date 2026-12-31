@@ -39,7 +39,7 @@ public:
 signals:
     void progress(const erabu::archive::Progress &p);
     void passwordRequested(const erabu::archive::PasswordPrompt &prompt);
-    void conflict(const QString &target, const QString &entryPath);
+    void conflict(const erabu::archive::Conflict &conflict);
     void finished(const erabu::archive::Result &result);
 };
 
@@ -123,8 +123,7 @@ private:
         enum Kind { Password, Conflict } kind;
         Task *task;
         archive::PasswordPrompt password;
-        QString target;
-        QString entry;
+        archive::Conflict conflict; // both files' sizes and times come with it (engine v5): no stat here
     };
 
     int rowOf(const Task *t) const;

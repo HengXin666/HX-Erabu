@@ -372,14 +372,43 @@ Probe probe(const Detection &d)
 {
     View v(d);
     Probe p;
+    switch (d.format) {
+    case Format::Tar: case Format::Gzip: case Format::Bzip2: case Format::Xz: case Format::Zstd: case Format::Lzip:
+    case Format::Lz4: case Format::Cpio: case Format::Ar:
+        // no encryption in these formats; a header pass over a .tar.gz would decompress all of it for nothing
+        p.known = true;
+        return p;
+    default: break;
+    }
     if (!v.open())
         return p;
     switch (d.format) {
     case Format::Zip: p = probeZip(v); break;
     case Format::Rar5: p = probeRar5(v); break;
     case Format::Rar4: p = probeRar4(v); break;
-    case Format::SevenZip: p = probe7z(v); break;
+    case Format::SevenZip:
+        p = probe7z(v);
+        p.sevenZip = SevenZipCheck::prepare(v);
+        break;
     default: break;
+    }
+    // a 7z header this engine parsed itself answers everything; libarchive/7zz only when it could not
+    switch (p.sevenZip.state) {
+    case SevenZipCheck::Plain:
+        p.known = true;
+        p.enc = {};
+        return p;
+    case SevenZipCheck::Headers:
+        p.known = true;
+        p.enc.headers = p.enc.data = true;
+        return p;
+    case SevenZipCheck::Data:
+        p.known = true;
+        p.enc.data = true;
+        if (p.sevenZip.canVerify())
+            return p;
+        break;
+    case SevenZipCheck::Unknown: break;
     }
     if (d.format == Format::Rar5 && p.enc.headers)
         return p;

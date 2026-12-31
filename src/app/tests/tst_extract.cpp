@@ -2,6 +2,7 @@
 // passwords the vault did not open, and where "解压到这里" / "解压到 包名/" put things
 #include "ArchiveTasks.h"
 
+#include <QDateTime>
 #include <QSignalSpy>
 #include <QTest>
 
@@ -10,6 +11,14 @@ using archive::ConflictAnswer;
 using archive::Status;
 
 namespace {
+
+archive::Conflict conflictAt(const QString &target, const QString &entry)
+{
+    archive::Conflict c;
+    c.target = target;
+    c.entryPath = entry;
+    return c;
+}
 
 struct Calls
 {
@@ -210,19 +219,46 @@ private slots:
     {
         Rig rig;
         rig.tasks.extract(QStringLiteral("/d/a.zip"), QStringLiteral("/d"));
-        emit rig.jobs[0]->conflict(QStringLiteral("/d/readme.txt"), QStringLiteral("readme.txt"));
+        emit rig.jobs[0]->conflict(conflictAt(QStringLiteral("/d/readme.txt"), QStringLiteral("readme.txt")));
         QCOMPARE(rig.tasks.prompt().value(QStringLiteral("kind")).toString(), QStringLiteral("conflict"));
         QCOMPARE(rig.tasks.prompt().value(QStringLiteral("name")).toString(), QStringLiteral("readme.txt"));
         rig.tasks.answerConflict(QStringLiteral("overwrite"), true);
-        emit rig.jobs[0]->conflict(QStringLiteral("/d/b.txt"), QStringLiteral("b.txt"));
+        emit rig.jobs[0]->conflict(conflictAt(QStringLiteral("/d/b.txt"), QStringLiteral("b.txt")));
         rig.tasks.answerConflict(QStringLiteral("skip"), false);
-        emit rig.jobs[0]->conflict(QStringLiteral("/d/c.txt"), QStringLiteral("c.txt"));
+        emit rig.jobs[0]->conflict(conflictAt(QStringLiteral("/d/c.txt"), QStringLiteral("c.txt")));
         rig.tasks.answerConflict(QStringLiteral("keepBoth"), false);
-        emit rig.jobs[0]->conflict(QStringLiteral("/d/d.txt"), QStringLiteral("d.txt"));
+        emit rig.jobs[0]->conflict(conflictAt(QStringLiteral("/d/d.txt"), QStringLiteral("d.txt")));
         rig.tasks.answerConflict(QStringLiteral("cancel"), false);
         QCOMPARE(rig.calls[0].conflicts, (QList<ConflictAnswer>{ConflictAnswer::OverwriteAll, ConflictAnswer::Skip,
                                                                 ConflictAnswer::KeepBoth, ConflictAnswer::Cancel}));
         QCOMPARE(rig.state(0), QStringLiteral("running"));
+    }
+
+    void conflictShowsBothFilesFromTheEngine()
+    {
+        // sizes and times come with the engine's Conflict (v5): the target does not exist here, nothing is stat'ed
+        Rig rig;
+        rig.tasks.extract(QStringLiteral("/nowhere/a.zip"), QStringLiteral("/nowhere"));
+        archive::Conflict c = conflictAt(QStringLiteral("/nowhere/cg/01.png"), QStringLiteral("cg/01.png"));
+        c.incomingSize = 2048;
+        c.incomingModified = QDateTime(QDate(2026, 12, 1), QTime(10, 0));
+        c.existingSize = 1024;
+        c.existingModified = QDateTime(QDate(2025, 1, 2), QTime(3, 4));
+        emit rig.jobs[0]->conflict(c);
+        const QVariantMap p = rig.tasks.prompt();
+        QCOMPARE(p.value(QStringLiteral("name")).toString(), QStringLiteral("01.png"));
+        QCOMPARE(p.value(QStringLiteral("entry")).toString(), QStringLiteral("cg/01.png"));
+        QVERIFY(!p.value(QStringLiteral("existingSize")).toString().isEmpty());
+        QVERIFY(!p.value(QStringLiteral("incomingSize")).toString().isEmpty());
+        QVERIFY(p.value(QStringLiteral("incomingSize")) != p.value(QStringLiteral("existingSize")));
+        QVERIFY(!p.value(QStringLiteral("existingModified")).toString().isEmpty());
+        QVERIFY(!p.value(QStringLiteral("incomingModified")).toString().isEmpty());
+
+        archive::Conflict dir = conflictAt(QStringLiteral("/nowhere/cg"), QStringLiteral("cg"));
+        dir.existingIsDir = dir.incomingIsDir = true;
+        rig.tasks.answerConflict(QStringLiteral("skip"), false);
+        emit rig.jobs[0]->conflict(dir);
+        QCOMPARE(rig.tasks.prompt().value(QStringLiteral("existingSize")).toString(), QStringLiteral("文件夹"));
     }
 
     void questionsQueueAcrossTasks()
@@ -231,7 +267,7 @@ private slots:
         rig.tasks.extract(QStringLiteral("/d/a.7z"), QStringLiteral("/d/a"));
         rig.tasks.extract(QStringLiteral("/d/b.zip"), QStringLiteral("/d/b"));
         emit rig.jobs[0]->passwordRequested({});
-        emit rig.jobs[1]->conflict(QStringLiteral("/d/b/x"), QStringLiteral("x"));
+        emit rig.jobs[1]->conflict(conflictAt(QStringLiteral("/d/b/x"), QStringLiteral("x")));
         QCOMPARE(rig.tasks.prompt().value(QStringLiteral("row")).toInt(), 0);
         rig.tasks.answerConflict(QStringLiteral("skip"), false); // not the question on screen: ignored
         QVERIFY(rig.calls[1].conflicts.isEmpty());
@@ -246,7 +282,7 @@ private slots:
         rig.tasks.extract(QStringLiteral("/d/a.7z"), QStringLiteral("/d/a"));
         rig.tasks.extract(QStringLiteral("/d/b.7z"), QStringLiteral("/d/b"));
         emit rig.jobs[0]->passwordRequested({});
-        emit rig.jobs[1]->conflict(QStringLiteral("/d/b/x"), QString());
+        emit rig.jobs[1]->conflict(conflictAt(QStringLiteral("/d/b/x"), QString()));
         // TaskPanel shows an asking row as paused, with ▶: pressing it must do something
         QCOMPARE(rig.state(1), QStringLiteral("paused"));
         QSignalSpy prompt(&rig.tasks, &ArchiveTasks::promptChanged);

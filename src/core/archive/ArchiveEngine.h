@@ -5,6 +5,7 @@
 //              it belongs to and which volumes are missing. Cheap (reads a few KiB plus the tail), no backend.
 //   list()     entries, streamed in batches from a worker (first screen of a 100k-entry archive comes early).
 //   extract()  a background job: progress, pause, resume, cancel, a conflict policy, nested archives "一路解到底".
+//              Stream-only formats (tar.gz/.xz/.zst/.bz2/...) are read once: the safety checks run while writing.
 //   openEntry() one entry as a QIODevice for preview (images, text), decoded on demand.
 //
 // Backends, routed by capability (Backend.h): libarchive in process (zip, tar.*, iso, cpio, plain 7z/rar browsing)
@@ -183,11 +184,16 @@ enum class ConflictPolicy {
 };
 Q_ENUM_NS(ConflictPolicy)
 
+// A file the extract would write where something already is. Everything the 保留两者 / 覆盖 / 跳过 question shows
 struct Conflict {
-    QString target;            // existing file
-    qint64 existingSize = 0;
+    QString target;            // the existing path in the destination
+    QString entryPath;         // the incoming entry's path in the archive (as Entry::path; nested: in the inner one)
+    qint64 incomingSize = -1;  // the incoming file as extracted; -1 for a directory
+    QDateTime incomingModified;
+    bool incomingIsDir = false;
+    qint64 existingSize = -1;  // -1 for a directory
     QDateTime existingModified;
-    const Entry *incoming = nullptr;
+    bool existingIsDir = false;
 };
 enum class ConflictAnswer { KeepBoth, Overwrite, Skip, KeepBothAll, OverwriteAll, SkipAll, Cancel };
 using ConflictResolver = std::function<ConflictAnswer(const Conflict &)>; // worker thread, may block
@@ -414,7 +420,7 @@ public:
 Q_SIGNALS:
     void progress(const erabu::archive::Progress &p); // throttled to ~10/s
     void passwordRequested(const erabu::archive::PasswordPrompt &prompt);
-    void conflict(const QString &target, const QString &entryPath); // when opt.conflicts == Ask
+    void conflict(const erabu::archive::Conflict &conflict); // when opt.conflicts == Ask; reply answerConflict()
     void finished(const erabu::archive::Result &result);
 
 private:
@@ -449,3 +455,4 @@ Q_DECLARE_METATYPE(erabu::archive::Entry)
 Q_DECLARE_METATYPE(erabu::archive::PasswordPrompt)
 Q_DECLARE_METATYPE(erabu::archive::Result)
 Q_DECLARE_METATYPE(erabu::archive::Progress)
+Q_DECLARE_METATYPE(erabu::archive::Conflict)
