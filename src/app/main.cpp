@@ -6,12 +6,16 @@
 //   hx-erabu bench --soak N        open/close latency and memory of the running service (--idle S, --via-portal)
 //   hx-erabu --shot DIR            render the picker for a set of requests to PNGs and quit (--theme, --folder)
 //   hx-erabu --self-test           load the UI without a window and quit (CI smoke test)
+//   hx-erabu --install-integration archive MimeTypes, Dolphin's extract service menu, split-volume MIME globs and the
+//                                  icon under ~/.local/share, Exec pointing at this AppImage; --uninstall-integration
+//                                  removes them. The first browse run installs them unless they were uninstalled
 // --portal options: --test-hooks (TestAccept, TestHang over D-Bus), --bus-name NAME (a second instance for tests)
 // Under systemd WatchdogSec= the service pings the watchdog from its event loop (Watchdog.h)
 #include "Bench.h"
 #include "DBusPlain.h"
 #include "DesktopFiles.h"
 #include "ImageProviders.h"
+#include "Integration.h"
 #include "PickCli.h"
 #include "Picker.h"
 #include "PortalService.h"
@@ -30,6 +34,8 @@
 #include <QIcon>
 #include <QImageReader>
 #include <QLoggingCategory>
+#include <QProcess>
+#include <QStandardPaths>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
 #include <QUrl>
@@ -41,6 +47,47 @@ void isolateState(const QString &tag)
     const QString base = QDir::temp().filePath(QStringLiteral("hx-erabu-") + tag);
     QDir().mkpath(base);
     qputenv("XDG_STATE_HOME", QFile::encodeName(base + QStringLiteral("/state")));
+}
+
+// best effort: refresh the caches that read the files the integration wrote (each tool is optional)
+void refreshDesktopCaches(const QString &dataHome, bool wait)
+{
+    const QList<QStringList> tools = {{QStringLiteral("update-mime-database"), dataHome + QStringLiteral("/mime")},
+                                      {QStringLiteral("update-desktop-database"), dataHome + QStringLiteral("/applications")},
+                                      {QStringLiteral("kbuildsycoca6")}};
+    for (const QStringList &t : tools) {
+        if (QStandardPaths::findExecutable(t.first()).isEmpty())
+            continue;
+        if (!wait) {
+            QProcess::startDetached(t.first(), t.mid(1));
+            continue;
+        }
+        QProcess p;
+        p.setProcessChannelMode(QProcess::ForwardedErrorChannel);
+        p.start(t.first(), t.mid(1));
+        p.waitForFinished(30000);
+    }
+}
+
+int runIntegration(bool install)
+{
+    const QString home = erabu::integration::defaultDataHome();
+    QTextStream out(stdout);
+    if (!install) {
+        for (const QString &f : erabu::integration::uninstall(home))
+            out << "removed " << f << "\n";
+        refreshDesktopCaches(home, true);
+        return 0;
+    }
+    QString error;
+    for (const QString &f : erabu::integration::install(home, erabu::integration::selfExec(), &error))
+        out << "wrote " << f << "\n";
+    refreshDesktopCaches(home, true);
+    if (!error.isEmpty()) {
+        QTextStream(stderr) << "hx-erabu: " << error << "\n";
+        return 1;
+    }
+    return 0;
 }
 
 QQuickWindow *loadUi(QQmlApplicationEngine &engine)
@@ -65,6 +112,10 @@ int main(int argc, char *argv[])
         if (self != QLatin1String("hx-pick"))
             args.removeFirst();
         return first == QLatin1String("bench") ? erabu::runBench(args) : erabu::runPickCli(args);
+    }
+    if (first == QLatin1String("--install-integration") || first == QLatin1String("--uninstall-integration")) {
+        QCoreApplication app(argc, argv);
+        return runIntegration(first == QLatin1String("--install-integration"));
     }
 
     QQuickWindow::setDefaultAlphaBuffer(true);
@@ -141,6 +192,14 @@ int main(int argc, char *argv[])
         if (!window)
             return 1;
         QGuiApplication::setQuitOnLastWindowClosed(true);
+        const QString dataHome = erabu::integration::defaultDataHome();
+        if (!erabu::integration::installed(dataHome) && !erabu::integration::declined(dataHome)) {
+            QString error;
+            erabu::integration::install(dataHome, erabu::integration::selfExec(), &error);
+            refreshDesktopCaches(dataHome, false);
+            if (!error.isEmpty())
+                qWarning("hx-erabu: desktop integration: %s", qPrintable(error));
+        }
         // the desktop entry passes %U: a local path or a file:// URL
         const QString arg = p.positionalArguments().value(0);
         picker.browse(arg.startsWith(QLatin1String("file:")) ? QUrl(arg).toLocalFile() : arg);

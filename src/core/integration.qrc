@@ -1,0 +1,8 @@
+<!DOCTYPE RCC><RCC version="1.0">
+<qresource prefix="/erabu/integration">
+    <file alias="hx-erabu.desktop">../../packaging/hx-erabu.desktop</file>
+    <file alias="hx-erabu-extract.desktop">../../packaging/hx-erabu-extract.desktop</file>
+    <file alias="hx-erabu-mime.xml">../../packaging/hx-erabu-mime.xml</file>
+    <file alias="hx-erabu.svg">../../packaging/hx-erabu.svg</file>
+</qresource>
+</RCC>

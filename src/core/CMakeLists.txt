@@ -1,10 +1,11 @@
-# erabucore: request parsing, filters, KDE file readers, folder listing; Qt Core only, unit tested
+# erabucore: request parsing, filters, KDE file readers, folder listing, desktop integration files; Qt Core only, unit tested
 add_library(erabucore STATIC
     DesktopFiles.cpp DesktopFiles.h
     FileFilter.cpp FileFilter.h
     FolderModel.cpp FolderModel.h
     HideRules.cpp HideRules.h
     IconTheme.cpp IconTheme.h
+    Integration.cpp Integration.h integration.qrc
     Mounts.cpp Mounts.h
     NaturalSort.cpp NaturalSort.h
     PickRequest.cpp PickRequest.h
@@ -14,5 +15,5 @@ add_library(erabucore STATIC
 add_library(Erabu::Core ALIAS erabucore)
 target_include_directories(erabucore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(erabucore PUBLIC Qt6::Core)
-set_target_properties(erabucore PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
+set_target_properties(erabucore PROPERTIES AUTOMOC ON AUTORCC ON POSITION_INDEPENDENT_CODE ON)
 target_compile_options(erabucore PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra -Wpedantic>)
