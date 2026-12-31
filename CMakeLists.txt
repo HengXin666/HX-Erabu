@@ -7,7 +7,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui DBus Qml Quick)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Concurrent Gui DBus Qml Quick)
 qt_standard_project_setup(REQUIRES 6.8)
 
 option(ERABU_BUILD_TESTS "Build the Qt Test suite" ${PROJECT_IS_TOP_LEVEL})

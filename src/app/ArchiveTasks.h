@@ -4,7 +4,8 @@
 //
 // Each task walks Running <-> Paused, Running -> Asking (password / conflict) -> Running, and ends in Done, Failed
 // or Cancelled. Questions queue: the panel shows the oldest one (`prompt`), and its answer goes back to that task.
-// The engine's job sits behind ExtractTask so tests can script one.
+// The engine's job sits behind ExtractTask so tests can script one. Passwords: the engine sniffs the vault before
+// it asks, so a question here means every remembered password failed.
 #pragma once
 
 #include "archive/ArchiveEngine.h"
@@ -63,9 +64,8 @@ public:
     enum class State { Running, Paused, Asking, Done, Failed, Cancelled };
     enum Roles { TitleRole = Qt::UserRole + 1, ProgressRole, DetailRole, StateRole, IconRole, ArchiveRole, DestinationRole };
     using Factory = std::function<std::unique_ptr<ExtractTask>(const QString &archive, const QString &destination)>;
-    using BookSink = std::function<void(const QString &password, const QString &note)>;
 
-    explicit ArchiveTasks(Factory factory, BookSink addToBook, QObject *parent = nullptr);
+    explicit ArchiveTasks(Factory factory, QObject *parent = nullptr);
     ~ArchiveTasks() override;
     static void setInstance(ArchiveTasks *t);
     static ArchiveTasks *create(QQmlEngine *, QJSEngine *);
@@ -87,9 +87,9 @@ public:
     Q_INVOKABLE void resume(int row);
     // a live task is cancelled; a finished one is removed from the list
     Q_INVOKABLE void cancel(int row);
-    // answers to `prompt`: password (empty with giveUp = stop asking), remember adds it to the password book once
-    // it has opened the archive; conflict choice "keepBoth" | "overwrite" | "skip" | "cancel", forAll for the rest
-    Q_INVOKABLE void answerPassword(const QString &password, bool remember, bool giveUp);
+    // answers to `prompt`: a password (empty = give up; the engine records a typed one that works in the vault
+    // while "解压密码嗅探加记忆" is on); conflict choice "keepBoth" | "overwrite" | "skip" | "cancel", forAll for the rest
+    Q_INVOKABLE void answerPassword(const QString &password);
     Q_INVOKABLE void answerConflict(const QString &choice, bool forAll);
     // the top-level paths a done task created (to select them in the file manager)
     Q_INVOKABLE QStringList written(int row) const;
@@ -119,7 +119,6 @@ private:
     static QString describe(const archive::Result &r, const QString &destination);
 
     Factory m_factory;
-    BookSink m_addToBook;
     std::vector<std::unique_ptr<Task>> m_tasks;
     std::deque<Question> m_questions;
 };

@@ -161,6 +161,11 @@ QString Picker::homePath() const
 
 bool Picker::systemDark() const
 {
+    return kdeDark();
+}
+
+bool kdeDark()
+{
     // KDE's window background decides; Qt's colour scheme hint is unknown without the Plasma platform theme
     const QString bg = readKdeConfig(kdeglobalsFile(), QStringLiteral("Colors:Window"), QStringLiteral("BackgroundNormal"));
     const QStringList rgb = bg.split(QLatin1Char(','));

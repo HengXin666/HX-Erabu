@@ -6,6 +6,8 @@
 //   hx-erabu bench --soak N        open/close latency and memory of the running service (--idle S, --via-portal)
 //   hx-erabu --shot DIR            render the picker for a set of requests to PNGs and quit (--theme, --folder)
 //   hx-erabu --self-test           load the UI without a window and quit (CI smoke test)
+//   hx-erabu extract --gui [--to here|subdir | -o DIR] ARCHIVE...   extract with a small progress window (Dolphin's
+//                                  service menu); questions (password, existing file) are asked in it
 //   hx-erabu --install-integration archive MimeTypes, Dolphin's extract service menu, split-volume MIME globs and the
 //                                  icon under ~/.local/share, Exec pointing at this AppImage; --uninstall-integration
 //                                  removes them. The first browse run installs them unless they were uninstalled
@@ -13,7 +15,10 @@
 // Under systemd WatchdogSec= the service pings the watchdog from its event loop (Watchdog.h)
 #include "Bench.h"
 #include "DBusPlain.h"
+#include "ArchiveTasks.h"
 #include "DesktopFiles.h"
+#include "EngineTask.h"
+#include "ExtractUi.h"
 #include "ImageProviders.h"
 #include "Integration.h"
 #include "PickCli.h"
@@ -21,6 +26,7 @@
 #include "PortalService.h"
 #include "Shooter.h"
 #include "Stats.h"
+#include "Vault.h"
 #include "Watchdog.h"
 
 #include <HxUi/HxUi.h>
@@ -113,6 +119,11 @@ int main(int argc, char *argv[])
             args.removeFirst();
         return first == QLatin1String("bench") ? erabu::runBench(args) : erabu::runPickCli(args);
     }
+    if (first == QLatin1String("extract")) {
+        for (int i = 2; i < argc; ++i)
+            if (qstrcmp(argv[i], "--gui") == 0)
+                return erabu::runExtractUi(argc, argv);
+    }
     if (first == QLatin1String("--install-integration") || first == QLatin1String("--uninstall-integration")) {
         QCoreApplication app(argc, argv);
         return runIntegration(first == QLatin1String("--install-integration"));
@@ -166,6 +177,10 @@ int main(int argc, char *argv[])
 
     erabu::Picker picker(erabu::ViewStore::defaultFile());
     erabu::Picker::setInstance(&picker);
+    erabu::ArchiveTasks tasks(erabu::makeEngineTask);
+    erabu::ArchiveTasks::setInstance(&tasks);
+    erabu::Vault vault;
+    erabu::Vault::setInstance(&vault);
     QQmlApplicationEngine engine;
     QQuickWindow *window = loadUi(engine);
     picker.setWindow(window);

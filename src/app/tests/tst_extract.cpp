@@ -1,5 +1,5 @@
 // ArchiveTasks against a scripted engine job: progress, pause/resume/cancel, password and conflict questions,
-// the password book, and where "解压到这里" / "解压到 包名/" put things
+// passwords the vault did not open, and where "解压到这里" / "解压到 包名/" put things
 #include "ArchiveTasks.h"
 
 #include <QSignalSpy>
@@ -35,15 +35,13 @@ struct Rig
 {
     QList<FakeTask *> jobs;
     QList<Calls> calls{Calls{}, Calls{}, Calls{}, Calls{}};
-    QList<QPair<QString, QString>> book;
     QList<QPair<QString, QString>> started;
     ArchiveTasks tasks{[this](const QString &a, const QString &d) {
                            started.append({a, d});
                            auto j = std::make_unique<FakeTask>(&calls[jobs.size()]);
                            jobs.append(j.get());
                            return j;
-                       },
-                       [this](const QString &pw, const QString &note) { book.append({pw, note}); }};
+                       }};
 
     QVariant role(int row, int role) const { return tasks.data(tasks.index(row), role); }
     QString state(int row) const { return role(row, ArchiveTasks::StateRole).toString(); }
@@ -155,14 +153,14 @@ private slots:
         QCOMPARE(rig.tasks.rowCount(), 0);
     }
 
-    void passwordRememberedOnlyWhenItWorked()
+    void passwordQuestion()
     {
         Rig rig;
         QSignalSpy promptChanged(&rig.tasks, &ArchiveTasks::promptChanged);
         rig.tasks.extract(QStringLiteral("/d/game.7z"), QStringLiteral("/d/game"));
         archive::PasswordPrompt p;
         p.headersEncrypted = true;
-        p.triedSources = {QStringLiteral("上次成功"), QStringLiteral("密码本 (3)")};
+        p.triedSources = {QStringLiteral("本包记录"), QStringLiteral("密码库")};
         emit rig.jobs[0]->passwordRequested(p);
         QCOMPARE(promptChanged.count(), 1);
         QCOMPARE(rig.tasks.prompt().value(QStringLiteral("kind")).toString(), QStringLiteral("password"));
@@ -170,29 +168,26 @@ private slots:
         QVERIFY(rig.tasks.prompt().value(QStringLiteral("headersEncrypted")).toBool());
         QCOMPARE(rig.role(0, ArchiveTasks::IconRole).toString(), QStringLiteral("lock"));
 
-        rig.tasks.answerPassword(QStringLiteral("wrong"), true, false);
+        rig.tasks.answerPassword(QStringLiteral("wrong"));
         QVERIFY(rig.tasks.prompt().isEmpty());
         QCOMPARE(rig.calls[0].passwords, (QList<std::optional<QString>>{QStringLiteral("wrong")}));
         p.attempt = 1; // the engine asks again after a wrong one
         emit rig.jobs[0]->passwordRequested(p);
         QCOMPARE(rig.tasks.prompt().value(QStringLiteral("attempt")).toInt(), 1);
-        rig.tasks.answerPassword(QStringLiteral("hx2026"), true, false);
+        rig.tasks.answerPassword(QStringLiteral("hx2026"));
         emit rig.jobs[0]->finished(result(Status::Ok, QStringLiteral("用户输入")));
-        QCOMPARE(rig.book, (QList<QPair<QString, QString>>{{QStringLiteral("hx2026"), QStringLiteral("game.7z")}}));
+        QCOMPARE(rig.state(0), QStringLiteral("done"));
+        QVERIFY(!rig.role(0, ArchiveTasks::DetailRole).toString().contains(QStringLiteral("记住的密码")));
 
-        // switch off: nothing is written to the book
+        // sniffed silently: nobody was asked, the detail says how it opened
         rig.tasks.extract(QStringLiteral("/d/b.7z"), QStringLiteral("/d/b"));
-        emit rig.jobs[1]->passwordRequested(p);
-        rig.tasks.answerPassword(QStringLiteral("pw"), false, false);
-        emit rig.jobs[1]->finished(result(Status::Ok, QStringLiteral("用户输入")));
-        QCOMPARE(rig.book.size(), 1);
+        emit rig.jobs[1]->finished(result(Status::Ok, QStringLiteral("同目录")));
+        QVERIFY(rig.role(1, ArchiveTasks::DetailRole).toString().contains(QStringLiteral("已用记住的密码解锁 (同目录)")));
 
-        // a password that did not open it is never remembered
         rig.tasks.extract(QStringLiteral("/d/c.7z"), QStringLiteral("/d/c"));
         emit rig.jobs[2]->passwordRequested(p);
-        rig.tasks.answerPassword(QStringLiteral("nope"), true, false);
+        rig.tasks.answerPassword(QStringLiteral("nope"));
         emit rig.jobs[2]->finished(result(Status::WrongPassword));
-        QCOMPARE(rig.book.size(), 1);
         QCOMPARE(rig.state(2), QStringLiteral("failed"));
         QCOMPARE(rig.role(2, ArchiveTasks::DetailRole).toString(), QStringLiteral("密码不对"));
     }
@@ -202,11 +197,10 @@ private slots:
         Rig rig;
         rig.tasks.extract(QStringLiteral("/d/a.rar"), QStringLiteral("/d"));
         emit rig.jobs[0]->passwordRequested({});
-        rig.tasks.answerPassword(QString(), true, true);
+        rig.tasks.answerPassword(QString());
         QCOMPARE(rig.calls[0].passwords, (QList<std::optional<QString>>{std::nullopt}));
         emit rig.jobs[0]->finished(result(Status::NeedPassword));
         QCOMPARE(rig.tasks.failed(), 1);
-        QVERIFY(rig.book.isEmpty());
     }
 
     void conflictChoices()
@@ -238,7 +232,7 @@ private slots:
         QCOMPARE(rig.tasks.prompt().value(QStringLiteral("row")).toInt(), 0);
         rig.tasks.answerConflict(QStringLiteral("skip"), false); // not the question on screen: ignored
         QVERIFY(rig.calls[1].conflicts.isEmpty());
-        rig.tasks.answerPassword(QStringLiteral("pw"), false, false);
+        rig.tasks.answerPassword(QStringLiteral("pw"));
         QCOMPARE(rig.tasks.prompt().value(QStringLiteral("row")).toInt(), 1);
         QCOMPARE(rig.tasks.prompt().value(QStringLiteral("kind")).toString(), QStringLiteral("conflict"));
     }

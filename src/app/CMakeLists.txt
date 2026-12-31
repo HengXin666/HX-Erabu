@@ -3,6 +3,8 @@ qt_add_executable(hx-erabu
     main.cpp
     Bench.cpp Bench.h
     DBusPlain.cpp DBusPlain.h
+    EngineTask.cpp EngineTask.h
+    ExtractUi.cpp ExtractUi.h
     ImageProviders.cpp ImageProviders.h
     PickCli.cpp PickCli.h
     PortalService.cpp PortalService.h
@@ -23,13 +25,13 @@ qt_add_qml_module(hx-erabu
     URI HxErabu
     VERSION 1.0
     QML_FILES ${ERABU_QML}
-    SOURCES Picker.cpp PickerFlow.cpp Picker.h ArchiveTasks.cpp ArchiveTasks.h
+    SOURCES Picker.cpp PickerFlow.cpp Picker.h ArchiveTasks.cpp ArchiveTasks.h Vault.cpp Vault.h
 )
 
 target_include_directories(hx-erabu PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(hx-erabu PRIVATE ERABU_VERSION="${PROJECT_VERSION}")
 target_compile_options(hx-erabu PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra>)
-target_link_libraries(hx-erabu PRIVATE Erabu::Core Qt6::DBus Qt6::Quick Qt6::QuickControls2)
+target_link_libraries(hx-erabu PRIVATE Erabu::Core Qt6::Concurrent Qt6::DBus Qt6::Quick Qt6::QuickControls2)
 hxui_link(hx-erabu)
 
 include(GNUInstallDirs)

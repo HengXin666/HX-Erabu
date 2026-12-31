@@ -23,6 +23,9 @@ namespace erabu {
 
 class IconTheme;
 
+// is the desktop dark (KDE's window background, else Qt's colour scheme hint)
+bool kdeDark();
+
 class Picker : public PickerHost
 {
     Q_OBJECT

@@ -19,7 +19,6 @@ struct ArchiveTasks::Task
     archive::Result result;
     QString detail;
     QElapsedTimer clock;
-    std::optional<QString> rememberPending; // typed password to add to the book once it worked
 };
 
 namespace {
@@ -69,8 +68,8 @@ QString extractDestination(const QString &archivePath, ExtractTarget target)
     return target == ExtractTarget::Here ? dir : QDir(dir).filePath(archiveFolderName(fi.fileName()));
 }
 
-ArchiveTasks::ArchiveTasks(Factory factory, BookSink addToBook, QObject *parent)
-    : QAbstractListModel(parent), m_factory(std::move(factory)), m_addToBook(std::move(addToBook))
+ArchiveTasks::ArchiveTasks(Factory factory, QObject *parent)
+    : QAbstractListModel(parent), m_factory(std::move(factory))
 {
 }
 
@@ -129,7 +128,7 @@ QVariant ArchiveTasks::data(const QModelIndex &index, int role) const
         }
         return {};
     case IconRole:
-        return t.state == State::Asking ? QStringLiteral("lock") : t.state == State::Running ? QStringLiteral("archive") : QString();
+        return t.state == State::Asking ? QStringLiteral("lock") : t.state == State::Running ? QStringLiteral("package") : QString();
     case ArchiveRole:
         return t.archive;
     case DestinationRole:
@@ -268,19 +267,13 @@ void ArchiveTasks::answered()
     emit promptChanged();
 }
 
-void ArchiveTasks::answerPassword(const QString &password, bool remember, bool giveUp)
+void ArchiveTasks::answerPassword(const QString &password)
 {
     if (m_questions.empty() || m_questions.front().kind != Question::Password)
         return;
     Task *t = m_questions.front().task;
     answered();
-    if (giveUp || password.isEmpty()) {
-        t->rememberPending.reset();
-        t->job->answerPassword(std::nullopt);
-        return;
-    }
-    t->rememberPending = remember ? std::optional<QString>(password) : std::nullopt;
-    t->job->answerPassword(password);
+    t->job->answerPassword(password.isEmpty() ? std::nullopt : std::optional<QString>(password));
 }
 
 void ArchiveTasks::answerConflict(const QString &choice, bool forAll)
@@ -360,8 +353,8 @@ QString ArchiveTasks::describe(const archive::Result &r, const QString &destinat
         QString d = tr("已解压到 %1").arg(QDir::toNativeSeparators(destination));
         if (!r.skippedUnsafe.isEmpty())
             d += tr(" · 跳过 %1 个越界条目").arg(r.skippedUnsafe.size());
-        if (!r.passwordSource.isEmpty() && r.passwordSource != QLatin1String("用户输入"))
-            d += tr(" · 密码来自%1").arg(r.passwordSource);
+        if (!r.passwordSource.isEmpty() && r.passwordSource != QStringLiteral("用户输入"))
+            d += tr(" · 已用记住的密码解锁 (%1)").arg(r.passwordSource);
         return d;
     }
     case S::Cancelled: return tr("已取消");
@@ -388,9 +381,6 @@ void ArchiveTasks::onFinished(Task *t, const archive::Result &r)
         }
     }
     t->result = r;
-    if (r.ok() && t->rememberPending && m_addToBook)
-        m_addToBook(*t->rememberPending, QFileInfo(t->archive).fileName());
-    t->rememberPending.reset();
     t->state = r.ok() ? State::Done : r.status == archive::Status::Cancelled ? State::Cancelled : State::Failed;
     t->detail = describe(r, t->destination);
     touch(t);
