@@ -69,7 +69,14 @@ private slots:
         QDir().mkpath(dst);
         const QString apps = m_d.filePath(QStringLiteral("sys/applications"));
         write(apps + QStringLiteral("/viewer.desktop"), "[Desktop Entry]\nType=Application\nName=Viewer\nExec=viewer --open %F\nIcon=viewer-icon\nMimeType=text/plain;\n");
-        write(apps + QStringLiteral("/pad.desktop"), "[Desktop Entry]\nType=Application\nName=Pad\nExec=pad %f\nIcon=/opt/pad/pad.png\nMimeType=text/plain;\n");
+        write(m_d.filePath(QStringLiteral("pad.png")), "png");
+        write(apps + QStringLiteral("/pad.desktop"), "[Desktop Entry]\nType=Application\nName=Pad\nExec=pad %f\nIcon="
+                                                         + QFile::encodeName(m_d.filePath(QStringLiteral("pad.png"))) + "\nMimeType=text/plain;\n");
+        write(apps + QStringLiteral("/ghost.desktop"), "[Desktop Entry]\nType=Application\nName=Ghost\nExec=ghost %f\nIcon=/nonexistent/ghost.png\nMimeType=text/plain;\n");
+        write(m_d.filePath(QStringLiteral("sys/icons/loose.png")), "png");
+        write(apps + QStringLiteral("/loose.desktop"), "[Desktop Entry]\nType=Application\nName=Loose\nExec=loose %f\nIcon=loose.png\nMimeType=text/plain;\n");
+        for (int i = 0; i < 13; ++i)
+            write(apps + QStringLiteral("/more%1.desktop").arg(i), "[Desktop Entry]\nType=Application\nName=More\nExec=more %f\nMimeType=text/plain;\n");
     }
 
     void menuCopyPasteAndOpenWith()
@@ -85,7 +92,8 @@ private slots:
 
         const QVariantList fileMenu = a.menu(view(src, {src + QStringLiteral("/a.txt")}));
         QVERIFY(ids(fileMenu).contains(QStringLiteral("openWith")));
-        // programs carry their own icons: a theme name (Lucide window to fall back on) or an image path
+        // as Arke's open_with.rs:75-91: each program its own icon (theme name, loose file, existing image path), else
+        // the glyph of the 打开方式 row itself; every program, no limit (open_with.rs:270)
         for (const QVariant &v : fileMenu) {
             const QVariantMap m = v.toMap();
             if (m.value(QStringLiteral("id")) != QStringLiteral("openWith"))
@@ -94,8 +102,16 @@ private slots:
             for (const QVariant &c : m.value(QStringLiteral("children")).toList())
                 byId.insert(c.toMap().value(QStringLiteral("id")).toString(), c.toMap());
             QCOMPARE(byId.value(QStringLiteral("openWith/viewer.desktop")).value(QStringLiteral("themeIcon")).toString(), QStringLiteral("viewer-icon"));
-            QCOMPARE(byId.value(QStringLiteral("openWith/viewer.desktop")).value(QStringLiteral("icon")).toString(), QStringLiteral("app-window"));
-            QCOMPARE(byId.value(QStringLiteral("openWith/pad.desktop")).value(QStringLiteral("icon")).toString(), QStringLiteral("/opt/pad/pad.png"));
+            const QString glyph = m.value(QStringLiteral("icon")).toString();
+            QCOMPARE(glyph, QStringLiteral("layout-grid"));
+            QCOMPARE(byId.value(QStringLiteral("openWith/viewer.desktop")).value(QStringLiteral("icon")).toString(), glyph);
+            QCOMPARE(byId.value(QStringLiteral("openWith/pad.desktop")).value(QStringLiteral("icon")).toString(), m_d.filePath(QStringLiteral("pad.png")));
+            QCOMPARE(byId.value(QStringLiteral("openWith/ghost.desktop")).value(QStringLiteral("icon")).toString(), glyph);
+            QCOMPARE(byId.value(QStringLiteral("openWith/loose.desktop")).value(QStringLiteral("themeIcon")).toString(), QStringLiteral("loose"));
+            QCOMPARE(byId.value(QStringLiteral("openWith/loose.desktop")).value(QStringLiteral("icon")).toString(), m_d.filePath(QStringLiteral("sys/icons/loose.png")));
+            QCOMPARE(byId.value(QStringLiteral("openWith/more0.desktop")).value(QStringLiteral("icon")).toString(), glyph);
+            QCOMPARE(byId.size(), 17 + 1 + 1); // the programs, the separator, 选择其他应用
+            QCOMPARE(byId.value(QStringLiteral("openWith/other")).value(QStringLiteral("text")).toString(), QStringLiteral("选择其他应用"));
         }
         QVERIFY(a.trigger(QStringLiteral("openWith/viewer.desktop")));
         QCOMPARE(launched.size(), 1);

@@ -59,8 +59,10 @@ void addStandardActions(MenuRegistry &r, const StandardMenuHooks &hooks)
          .group = MenuGroup::Open, .order = 1, .targets = T(MenuTarget::Folder) | T(MenuTarget::Multi),
          .visible = [](const MenuContext &c) { return c.hasTabs && allFolders(c); }});
     {
-        MenuAction a{.id = QString::fromLatin1(action::OpenWith), .text = tr("打开方式"), .icon = QStringLiteral("layers"),
-                     .group = MenuGroup::OpenWith, .order = 0, .targets = kAnyItem};
+        // a single file's, as in Arke (explorer/menu/build.rs:1027-1037, open_with.rs:41-73): its programs, then
+        // 选择其他应用 (the desktop's chooser)
+        MenuAction a{.id = QString::fromLatin1(action::OpenWith), .text = tr("打开方式"), .icon = QString::fromLatin1(kOpenWithGlyph),
+                     .group = MenuGroup::OpenWith, .order = 0, .targets = T(MenuTarget::File)};
         const auto apps = hooks.openWith;
         a.children = [apps](const MenuContext &c) {
             QList<MenuEntry> out = apps ? apps(c) : QList<MenuEntry>{};
@@ -69,7 +71,7 @@ void addStandardActions(MenuRegistry &r, const StandardMenuHooks &hooks)
                 sep.separator = true;
                 out.append(sep);
             }
-            out.append(child(QString::fromLatin1(action::OpenWithOther), tr("其他程序…")));
+            out.append(child(QString::fromLatin1(action::OpenWithOther), tr("选择其他应用")));
             return out;
         };
         add(std::move(a));

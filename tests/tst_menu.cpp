@@ -110,6 +110,12 @@ private slots:
         QCOMPARE(ids(with->children), (QStringList{QStringLiteral("openWith/org.kde.kate.desktop"), QStringLiteral("-"),
                                                    QStringLiteral("openWith/other")}));
         QVERIFY(find(fm, QStringLiteral("delete"))->danger);
+        // Arke build.rs:1027-1037: "Open with" is a single file's; open_with.rs:51-55 "Choose another app"
+        QCOMPARE(with->children.constLast().text, QStringLiteral("选择其他应用"));
+        QCOMPARE(with->icon, QStringLiteral("layout-grid"));
+        QVERIFY(!find(f.registry.build(context(d.path(), {dir})), QStringLiteral("openWith")));
+        QVERIFY(!find(f.registry.build(context(d.path(), {file, dir})), QStringLiteral("openWith")));
+        QVERIFY(!find(f.registry.build(context(d.path(), {file, file})), QStringLiteral("openWith")));
 
         MenuContext folder = context(d.path(), {dir});
         QVERIFY(find(f.registry.build(folder), QStringLiteral("pasteInto")));

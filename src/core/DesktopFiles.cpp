@@ -140,8 +140,14 @@ bool kdeShowHidden()
 
 QString kdeIconTheme()
 {
-    const QString t = readKdeConfig(kdeglobalsFile(), QStringLiteral("Icons"), QStringLiteral("Theme"));
-    return t.isEmpty() ? QStringLiteral("breeze") : t;
+    // the first kdeglobals of the XDG config dirs that names one (Arke icons.rs kde_icon_theme): Plasma keeps the
+    // user's pick in ~/.config/kdedefaults, which is in $XDG_CONFIG_DIRS
+    for (const QString &f : QStandardPaths::locateAll(QStandardPaths::GenericConfigLocation, QStringLiteral("kdeglobals"))) {
+        const QString t = readKdeConfig(f, QStringLiteral("Icons"), QStringLiteral("Theme"));
+        if (!t.isEmpty())
+            return t;
+    }
+    return QStringLiteral("breeze");
 }
 
 } // namespace erabu
