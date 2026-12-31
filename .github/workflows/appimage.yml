@@ -37,6 +37,9 @@ jobs:
             echo "::error::tag ${GITHUB_REF_NAME} does not match CMakeLists.txt ${VERSION}"; exit 1
           fi
           echo "VERSION=${VERSION}" >> "${GITHUB_ENV}"
+          # docs/releases/v<version>.md, when present, opens the Release body above the generated change list
+          notes="docs/releases/v${VERSION}.md"
+          if [ -f "${notes}" ]; then echo "NOTES=${notes}" >> "${GITHUB_ENV}"; fi
 
       - name: System packages (build tools, xcb/wayland runtime libs)
         run: |
@@ -106,6 +109,7 @@ jobs:
           tag_name: v${{ env.VERSION }}
           target_commitish: ${{ github.sha }}
           name: HX-Erabu ${{ env.VERSION }}
+          body_path: ${{ env.NOTES }}
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |
