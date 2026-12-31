@@ -1,6 +1,7 @@
 // Browsing inside an archive: paths through an archive file, folders from flat entry paths, re-decoding names
 #include "ArchiveIndex.h"
 #include "FolderModel.h"
+#include "NaturalSort.h"
 
 #include <QDir>
 #include <QFile>
@@ -105,44 +106,58 @@ private slots:
     {
         FolderModel m;
         QSignalSpy listed(&m, &FolderModel::listed);
-        Entry a;
-        a.name = QStringLiteral("b.png");
-        a.path = QStringLiteral("/d/game.7z/CG/b.png");
-        a.size = 200;
-        a.packedSize = 50;
-        a.locked = true;
-        Entry dir;
-        dir.name = QStringLiteral("sub");
-        dir.path = QStringLiteral("/d/game.7z/CG/sub");
-        dir.isDir = true;
-        FolderModel::describe(a, nullptr);
-        FolderModel::describe(dir, nullptr);
-        QCOMPARE(a.mime, QStringLiteral("image/png"));
-
-        m.showEntries(QStringLiteral("/d/game.7z/CG"), {a}, true);
-        QCOMPARE(m.folder(), QStringLiteral("/d/game.7z/CG"));
+        auto make = [](const QString &name, bool dir, bool locked) {
+            Entry e;
+            e.name = name;
+            e.key = naturalSortKey(name);
+            e.isDir = dir;
+            e.size = dir ? 0 : 200;
+            e.packed = dir ? -1 : 50;
+            e.statted = true;
+            e.locked = locked;
+            return e;
+        };
+        m.showEntries(QStringLiteral("/nonexistent/game.7z/CG"), {make(QStringLiteral("b.png"), false, true)}, true);
+        QCOMPARE(m.folder(), QStringLiteral("/nonexistent/game.7z/CG"));
+        QTRY_COMPARE(m.rowCount(), 1);
         QVERIFY(m.loading());
         QCOMPARE(listed.count(), 0);
-        m.showEntries(QStringLiteral("/d/game.7z/CG"), {a, dir}, false);
-        QCOMPARE(m.rowCount(), 2);
+
+        m.showEntries(QStringLiteral("/nonexistent/game.7z/CG"),
+                      {make(QStringLiteral("b.png"), false, true), make(QStringLiteral("sub"), true, false)}, false);
+        QTRY_COMPARE(m.rowCount(), 2);
+        QTRY_VERIFY(!m.loading());
+        QCOMPARE(listed.count(), 1);
         QCOMPARE(m.get(0).value(QStringLiteral("name")).toString(), QStringLiteral("sub")); // folders first
+        QCOMPARE(m.get(1).value(QStringLiteral("path")).toString(), QStringLiteral("/nonexistent/game.7z/CG/b.png"));
         QCOMPARE(m.get(1).value(QStringLiteral("ratioText")).toString(), QStringLiteral("25%"));
         QVERIFY(!m.get(1).value(QStringLiteral("packedText")).toString().isEmpty());
         QVERIFY(m.get(1).value(QStringLiteral("locked")).toBool());
-        QCOMPARE(listed.count(), 1);
+        QVERIFY(m.get(1).value(QStringLiteral("icon")).toString().endsWith(QLatin1String("object-locked")));
+        QCOMPARE(m.get(1).value(QStringLiteral("mime")).toString(), QStringLiteral("image/png"));
+        QVERIFY(m.get(1).value(QStringLiteral("compact")).toBool()); // no thumbnail from a path that is not on disk
 
-        // unlocking changes the row in place
-        a.locked = false;
-        m.showEntries(QStringLiteral("/d/game.7z/CG"), {a, dir}, false);
+        // the lock comes off in place: a data change, no reset
+        QSignalSpy reset(&m, &QAbstractItemModel::modelReset);
+        QSignalSpy changed(&m, &QAbstractItemModel::dataChanged);
+        m.showEntries(QStringLiteral("/nonexistent/game.7z/CG"),
+                      {make(QStringLiteral("b.png"), false, false), make(QStringLiteral("sub"), true, false)}, false);
+        QTRY_VERIFY(changed.count() > 0);
+        QCOMPARE(reset.count(), 0);
         QVERIFY(!m.get(1).value(QStringLiteral("locked")).toBool());
+
         m.setFilterText(QStringLiteral("b."));
-        QCOMPARE(m.rowCount(), 1);
+        QTRY_COMPARE(m.rowCount(), 1);
 
         // back on disk: a real listing again
         QTemporaryDir d;
+        QFile f(d.filePath(QStringLiteral("x.txt")));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.close();
         m.setFolder(d.path());
+        QTRY_COMPARE(m.rowCount(), 1);
         QTRY_VERIFY(!m.loading());
-        QCOMPARE(m.rowCount(), 0);
+        QCOMPARE(m.get(0).value(QStringLiteral("name")).toString(), QStringLiteral("x.txt"));
     }
 };
 

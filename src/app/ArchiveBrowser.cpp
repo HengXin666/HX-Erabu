@@ -1,6 +1,7 @@
 #include "ArchiveBrowser.h"
 
 #include "ArchiveTasks.h"
+#include "NaturalSort.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -252,28 +253,26 @@ void ArchiveBrowser::refresh()
     if (!active())
         return;
     const QString folder = m_inner.isEmpty() ? m_archive : m_archive + u'/' + m_inner;
-    QList<Entry> rows;
+    std::vector<Entry> rows;
     const QList<a::Entry> children = m_index.children(m_inner);
-    rows.reserve(children.size());
+    rows.reserve(size_t(children.size()));
     for (const a::Entry &ae : children) {
         Entry e;
         e.name = ae.path.section(u'/', -1);
-        e.path = m_archive + u'/' + ae.path;
+        e.key = naturalSortKey(e.name);
         e.isDir = ae.isDir;
         e.size = ae.isDir ? 0 : std::max<qint64>(0, ae.size);
-        e.packedSize = ae.packedSize;
-        e.modified = ae.modified;
+        e.mtime = ae.modified.isValid() ? ae.modified.toMSecsSinceEpoch() : kUnknownTime;
+        e.statted = true;
         e.hidden = e.name.startsWith(u'.');
+        e.packed = ae.packedSize;
         e.locked = ae.encrypted && m_password.isEmpty();
-        FolderModel::describe(e, m_theme.data());
-        if (e.locked)
-            e.icon = QStringLiteral("image://erabu-icon/object-locked");
-        rows.append(std::move(e));
+        rows.push_back(std::move(e));
     }
     QString error = m_error;
     if (error.isEmpty() && !m_listing && !m_inner.isEmpty() && !m_index.isDir(m_inner))
         error = QStringLiteral("not-found");
-    m_files->showEntries(folder, rows, m_listing, error);
+    m_files->showEntries(folder, std::move(rows), m_listing, error);
 }
 
 void ArchiveBrowser::setEncoding(const QString &encoding)

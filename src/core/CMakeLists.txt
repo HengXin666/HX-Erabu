@@ -3,7 +3,9 @@ add_library(erabucore STATIC
     ArchiveIndex.cpp ArchiveIndex.h
     DesktopFiles.cpp DesktopFiles.h
     FileFilter.cpp FileFilter.h
+    FolderListing.cpp FolderListing.h
     FolderModel.cpp FolderModel.h
+    FolderWorker.cpp FolderWorker.h
     HideRules.cpp HideRules.h
     IconTheme.cpp IconTheme.h
     Integration.cpp Integration.h integration.qrc

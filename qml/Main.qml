@@ -121,6 +121,7 @@ AppWindow {
         }
     }
     Connections { target: Picker.files; function onListed() { pendingReveal.tryNow(); } }
+    KeepSelection { id: keep; view: view.item; model: Picker.files }
 
     ColumnLayout {
         anchors.fill: parent
@@ -272,7 +273,7 @@ AppWindow {
             dragData: rows => ({ "text/uri-list": rows.map(i => Picker.files.get(i).url.toString()).join("\r\n") })
             onSortRequested: (key, asc) => Picker.sortBy(key, asc)
             onActivated: i => win.activate(i)
-            onCurrentIndexChanged: if (Picker.mode === "save" && currentIndex >= 0 && !Picker.files.get(currentIndex).isDir) Picker.currentName = Picker.files.get(currentIndex).name
+            onCurrentIndexChanged: if (!keep.moving && Picker.mode === "save" && currentIndex >= 0 && !Picker.files.get(currentIndex).isDir) Picker.currentName = Picker.files.get(currentIndex).name
         }
     }
     Component {
@@ -289,7 +290,7 @@ AppWindow {
             spaceSelects: !Picker.browsing
             Keys.onSpacePressed: event => { if (Picker.browsing) win.peekCurrent(); else event.accepted = false; }
             onActivated: i => win.activate(i)
-            onCurrentIndexChanged: if (Picker.mode === "save" && currentIndex >= 0 && !Picker.files.get(currentIndex).isDir) Picker.currentName = Picker.files.get(currentIndex).name
+            onCurrentIndexChanged: if (!keep.moving && Picker.mode === "save" && currentIndex >= 0 && !Picker.files.get(currentIndex).isDir) Picker.currentName = Picker.files.get(currentIndex).name
         }
     }
 
