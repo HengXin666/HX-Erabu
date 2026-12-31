@@ -9,7 +9,9 @@
 #include <QFileInfo>
 #include <QFileSystemModel>
 #include <QGuiApplication>
+#include <QKeyEvent>
 #include <QLoggingCategory>
+#include <QMouseEvent>
 #include <QQuickWindow>
 #include <QStandardPaths>
 #include <QStyleHints>
@@ -106,9 +108,12 @@ Picker *Picker::create(QQmlEngine *, QJSEngine *)
 
 void Picker::setWindow(QQuickWindow *window)
 {
+    if (m_window)
+        m_window->removeEventFilter(this);
     m_window = window;
     if (!m_window)
         return;
+    m_window->installEventFilter(this);
     connect(m_window, &QQuickWindow::frameSwapped, this, [this] {
         if (!m_openClock.isValid())
             return;
@@ -117,6 +122,44 @@ void Picker::setWindow(QQuickWindow *window)
         qCInfo(lcPicker) << "first frame" << m_lastOpenMs << "ms";
         emit shown(m_lastOpenMs);
     });
+}
+
+// As Arke: the side buttons go back / forward anywhere in the window, before any item can take them, and act on
+// release; a release whose press this window did not see does nothing. The Browser Back / Forward keys do the same
+// wherever the keyboard is
+bool Picker::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched != m_window)
+        return false;
+    switch (event->type()) {
+    case QEvent::MouseButtonPress:
+    case QEvent::MouseButtonDblClick:
+    case QEvent::MouseButtonRelease: {
+        const Qt::MouseButton button = static_cast<QMouseEvent *>(event)->button();
+        if (button != Qt::BackButton && button != Qt::ForwardButton)
+            return false;
+        if (event->type() == QEvent::MouseButtonPress) {
+            m_navPressed |= button;
+        } else if (event->type() == QEvent::MouseButtonRelease && m_navPressed.testFlag(button)) {
+            m_navPressed &= ~Qt::MouseButtons(button);
+            button == Qt::BackButton ? back() : forward();
+        }
+        return true;
+    }
+    case QEvent::KeyPress:
+        switch (static_cast<QKeyEvent *>(event)->key()) {
+        case Qt::Key_Back:
+            back();
+            return true;
+        case Qt::Key_Forward:
+            forward();
+            return true;
+        default:
+            return false;
+        }
+    default:
+        return false;
+    }
 }
 
 void Picker::loadPlaces()

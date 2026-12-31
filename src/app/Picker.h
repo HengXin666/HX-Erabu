@@ -127,6 +127,10 @@ public:
     Q_INVOKABLE QString accept(const QStringList &selected);
     Q_INVOKABLE void reject();
 
+protected:
+    // the window's mouse back / forward buttons and Browser Back / Forward keys, ahead of its items
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
 signals:
     void activeChanged();
     void requestChanged();
@@ -153,6 +157,7 @@ private:
     void release();
 
     QPointer<QQuickWindow> m_window;
+    Qt::MouseButtons m_navPressed; // side buttons pressed in the window and not yet released
     bool m_uiOk = false;
     quint64 m_id = 0;
     Role m_role = Role::Pick;
