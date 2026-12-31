@@ -1,5 +1,6 @@
 // File jobs: copy / move with conflicts (keep both, overwrite, skip, for all), cancel leaves no half file,
-// the freedesktop trash and restore, undo of each job kind, the threaded FileJob asking over signals
+// the freedesktop trash and restore, undo of each job kind and redo of each undo, batch renames with swaps,
+// the threaded FileJob asking over signals
 #include "FileJob.h"
 #include "Trash.h"
 
@@ -278,6 +279,134 @@ private slots:
             runJob({JobKind::Undo, {}, {}, x.undo});
         QCOMPARE(names(src), (QStringList{QStringLiteral("B (2).txt"), QStringLiteral("b.txt")}));
         QCOMPARE(names(Trash::homeTrash() + QStringLiteral("/files")), QStringList{}); // empty ones are removed, not trashed
+    }
+
+    void redoAfterUndo()
+    {
+        // each undo returns the steps that redo the job: rename, trash, a new empty folder, a copy over a file
+        write(src + QStringLiteral("/a.txt"), "a");
+        JobResult r = runJob({JobKind::Rename, {src + QStringLiteral("/a.txt")}, src + QStringLiteral("/b.txt"), {}});
+        JobResult u = runJob({JobKind::Undo, {}, {}, r.undo});
+        QCOMPARE(names(src), QStringList{QStringLiteral("a.txt")});
+        QVERIFY(!u.undo.isEmpty());
+        JobResult again = runJob({JobKind::Undo, {}, {}, u.undo}); // redo
+        QCOMPARE(names(src), QStringList{QStringLiteral("b.txt")});
+        runJob({JobKind::Undo, {}, {}, again.undo}); // and undo once more
+        QCOMPARE(names(src), QStringList{QStringLiteral("a.txt")});
+
+        r = runJob({JobKind::Trash, {src + QStringLiteral("/a.txt")}, {}, {}});
+        u = runJob({JobKind::Undo, {}, {}, r.undo});
+        QCOMPARE(names(src), QStringList{QStringLiteral("a.txt")});
+        QCOMPARE(u.undo.size(), 1);
+        QCOMPARE(u.undo.constFirst().kind, UndoOp::TrashAgain);
+        again = runJob({JobKind::Undo, {}, {}, u.undo});
+        QVERIFY(again.errors.isEmpty());
+        QVERIFY(names(src).isEmpty());
+        QCOMPARE(again.undo.constFirst().kind, UndoOp::Restore);
+        runJob({JobKind::Undo, {}, {}, again.undo});
+        QCOMPARE(read(src + QStringLiteral("/a.txt")), QByteArray("a"));
+
+        r = runJob({JobKind::Mkdir, {}, src + QStringLiteral("/new"), {}});
+        u = runJob({JobKind::Undo, {}, {}, r.undo});
+        QVERIFY(!QFileInfo::exists(src + QStringLiteral("/new")));
+        QCOMPARE(u.undo.constFirst().kind, UndoOp::Make);
+        again = runJob({JobKind::Undo, {}, {}, u.undo});
+        QVERIFY(QFileInfo(src + QStringLiteral("/new")).isDir());
+        QCOMPARE(again.created, QStringList{src + QStringLiteral("/new")});
+
+        // copy over an existing file: redo puts the new content back and the old one in the trash again
+        write(src + QStringLiteral("/c.txt"), "new");
+        write(dst + QStringLiteral("/c.txt"), "old");
+        r = runJob({JobKind::Copy, {src + QStringLiteral("/c.txt")}, dst, {}}, answering(ConflictChoice::Overwrite));
+        u = runJob({JobKind::Undo, {}, {}, r.undo});
+        QCOMPARE(read(dst + QStringLiteral("/c.txt")), QByteArray("old"));
+        int asked = 0;
+        again = runJob({JobKind::Undo, {}, {}, u.undo}, answering(ConflictChoice::Skip, false, &asked));
+        QCOMPARE(asked, 0);
+        QCOMPARE(read(dst + QStringLiteral("/c.txt")), QByteArray("new"));
+    }
+
+    void renameManyWithSwapsAndUndo()
+    {
+        for (const char *n : {"1.txt", "2.txt", "3.txt", "x.txt", "y.txt"})
+            write(src + QLatin1Char('/') + QString::fromLatin1(n), n);
+        const auto p = [this](const char *n) { return src + QLatin1Char('/') + QString::fromLatin1(n); };
+        // a shift (1->2, 2->3, 3->4) and a swap (x <-> y) in one job, nothing asked
+        int asked = 0;
+        const JobResult r = runJob({JobKind::RenameMany, {p("1.txt"), p("2.txt"), p("3.txt"), p("x.txt"), p("y.txt")}, {}, {},
+                                    {p("2.txt"), p("3.txt"), p("4.txt"), p("y.txt"), p("x.txt")}},
+                                   answering(ConflictChoice::Skip, false, &asked));
+        QVERIFY(r.errors.isEmpty());
+        QCOMPARE(asked, 0);
+        QCOMPARE(names(src), (QStringList{QStringLiteral("2.txt"), QStringLiteral("3.txt"), QStringLiteral("4.txt"),
+                                          QStringLiteral("x.txt"), QStringLiteral("y.txt")}));
+        QCOMPARE(read(p("2.txt")), QByteArray("1.txt"));
+        QCOMPARE(read(p("4.txt")), QByteArray("3.txt"));
+        QCOMPARE(read(p("x.txt")), QByteArray("y.txt"));
+        QCOMPARE(r.created.size(), 5);
+
+        const JobResult u = runJob({JobKind::Undo, {}, {}, r.undo}, answering(ConflictChoice::Skip, false, &asked));
+        QVERIFY(u.errors.isEmpty());
+        QCOMPARE(asked, 0);
+        QCOMPARE(read(p("1.txt")), QByteArray("1.txt"));
+        QCOMPARE(read(p("3.txt")), QByteArray("3.txt"));
+        QCOMPARE(read(p("y.txt")), QByteArray("y.txt"));
+        QVERIFY(!QFileInfo::exists(p("4.txt")));
+        QCOMPARE(names(src).size(), 5); // no temporary names left
+        const JobResult again = runJob({JobKind::Undo, {}, {}, u.undo}, answering(ConflictChoice::Skip, false, &asked));
+        QVERIFY(again.errors.isEmpty());
+        QCOMPARE(asked, 0);
+        QCOMPARE(read(p("4.txt")), QByteArray("3.txt"));
+        QCOMPARE(read(p("x.txt")), QByteArray("y.txt"));
+        QCOMPARE(names(src).size(), 5);
+    }
+
+    void renameManyAsksForATakenName()
+    {
+        write(src + QStringLiteral("/a.txt"), "a");
+        write(src + QStringLiteral("/taken.txt"), "t");
+        int asked = 0;
+        const JobResult r = runJob({JobKind::RenameMany, {src + QStringLiteral("/a.txt")}, {}, {}, {src + QStringLiteral("/taken.txt")}},
+                                   answering(ConflictChoice::KeepBoth, false, &asked));
+        QCOMPARE(asked, 1);
+        QCOMPARE(read(src + QStringLiteral("/taken (2).txt")), QByteArray("a"));
+        QCOMPARE(read(src + QStringLiteral("/taken.txt")), QByteArray("t"));
+        QVERIFY(r.errors.isEmpty());
+    }
+
+    void renameManySkippedItemLeavesNoTemporaryName()
+    {
+        const auto p = [this](const char *n) { return src + QLatin1Char('/') + QString::fromLatin1(n); };
+        write(p("1.txt"), "1");
+        write(p("2.txt"), "2");
+        write(p("taken.txt"), "t");
+        // 2 steps aside for 1, then its own new name is taken and skipped: it comes back beside 1's new place
+        const JobResult r = runJob({JobKind::RenameMany, {p("1.txt"), p("2.txt")}, {}, {}, {p("2.txt"), p("taken.txt")}},
+                                   answering(ConflictChoice::Skip));
+        QVERIFY(r.errors.isEmpty());
+        QCOMPARE(names(src), (QStringList{QStringLiteral("2 (2).txt"), QStringLiteral("2.txt"), QStringLiteral("taken.txt")}));
+        QCOMPARE(read(p("2.txt")), QByteArray("1"));
+        QCOMPARE(read(p("2 (2).txt")), QByteArray("2"));
+        const JobResult u = runJob({JobKind::Undo, {}, {}, r.undo}, answering(ConflictChoice::Skip));
+        QVERIFY(u.errors.isEmpty());
+        QCOMPARE(names(src), (QStringList{QStringLiteral("1.txt"), QStringLiteral("2.txt"), QStringLiteral("taken.txt")}));
+        QCOMPARE(read(p("1.txt")), QByteArray("1"));
+        QCOMPARE(read(p("2.txt")), QByteArray("2"));
+    }
+
+    void renameManyCancelledPutsTemporaryNamesBack()
+    {
+        const auto p = [this](const char *n) { return src + QLatin1Char('/') + QString::fromLatin1(n); };
+        write(p("a.txt"), "a");
+        write(p("b.txt"), "b");
+        write(p("taken.txt"), "t");
+        // a steps aside for b; its own new name is taken and the answer is cancel, so b never moves
+        const JobResult r = runJob({JobKind::RenameMany, {p("a.txt"), p("b.txt")}, {}, {}, {p("taken.txt"), p("a.txt")}},
+                                   answering(ConflictChoice::Cancel));
+        QVERIFY(r.cancelled);
+        QCOMPARE(names(src), (QStringList{QStringLiteral("a.txt"), QStringLiteral("b.txt"), QStringLiteral("taken.txt")}));
+        QCOMPARE(read(p("a.txt")), QByteArray("a"));
+        QVERIFY(r.undo.isEmpty());
     }
 
     void deleteForGood()

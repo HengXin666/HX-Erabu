@@ -115,6 +115,8 @@ int JobsModel::indexOf(quint64 id) const
 struct FileActions::Running
 {
     FileJob *job = nullptr;
+    Origin origin = Origin::Do;
+    QString baseText;     // Undo / Redo: the title of the job they undo or redo
     JobsModel::Row row;
     QElapsedTimer clock;
     bool shown = false;   // in the panel (jobs that end quickly only toast)
@@ -126,6 +128,7 @@ FileActions::FileActions(QObject *parent) : QObject(parent)
     StandardMenuHooks hooks;
     hooks.run = [this](const QString &id, const MenuContext &c, const QString &child) { act(id, c, child); };
     hooks.openWith = [this](const MenuContext &c) { return openWithEntries(c); };
+    hooks.commands = [this](const MenuContext &c) { return commandEntries(c); };
     addStandardActions(m_registry, hooks);
     m_launch = [](const QStringList &argv, const QString &wd) {
         return !argv.isEmpty() && QProcess::startDetached(argv.constFirst(), argv.mid(1), wd);
@@ -171,6 +174,11 @@ MimeApps &FileActions::apps() const
 QString FileActions::undoText() const
 {
     return m_undo.isEmpty() ? QString() : tr("撤销%1").arg(m_undo.constLast().text);
+}
+
+QString FileActions::redoText() const
+{
+    return m_redo.isEmpty() ? QString() : tr("重做%1").arg(m_redo.constLast().text);
 }
 
 bool FileActions::clipboardHasFiles() const
@@ -227,6 +235,7 @@ MenuContext FileActions::contextFor(const QVariantMap &view) const
     c.ascending = view.value(QStringLiteral("ascending"), true).toBool();
     c.rowCount = view.value(QStringLiteral("rowCount")).toInt();
     c.hasTabs = view.value(QStringLiteral("hasTabs")).toBool();
+    c.picking = view.value(QStringLiteral("picking")).toBool();
     // in recent:/// the items live in many folders: the writes check each item's own folder
     if (c.folder.startsWith(QLatin1String("recent:")) && !c.items.isEmpty())
         c.folderWritable = true;
@@ -260,7 +269,12 @@ QList<MenuEntry> FileActions::openWithEntries(const MenuContext &c) const
         MenuEntry e;
         e.id = a.id;
         e.text = a.name.isEmpty() ? a.id : a.name;
-        // HX-UI Menu entries take Lucide names only, so programs show without their own icons
+        // the program's own icon: Icon= is a theme name or an absolute file; a Lucide window when there is none
+        e.icon = QStringLiteral("app-window");
+        if (a.icon.startsWith(QLatin1Char('/')))
+            e.icon = a.icon;
+        else
+            e.themeIcon = a.icon;
         out.append(e);
         if (out.size() >= 12)
             break;
@@ -295,6 +309,13 @@ void FileActions::act(const QString &id, const MenuContext &c, const QString &ch
             openWithOther(paths);
         else
             openWith(child, paths);
+    } else if (id == QLatin1String(action::Commands)) {
+        bool ok = false;
+        const int index = child.toInt(&ok);
+        if (ok)
+            runCommand(index, c);
+        else
+            emit viewRequested(QStringLiteral("editCommands"), paths, {});
     } else if (id == QLatin1String(action::Properties)) {
         emit viewRequested(id, paths.isEmpty() ? QStringList{here} : paths, {});
     } else {
@@ -420,12 +441,15 @@ void FileActions::openTerminal(const QString &folder)
         emit message(tr("没有找到终端程序"), QStringLiteral("error"), false);
 }
 
-quint64 FileActions::start(const JobSpec &spec, const QString &title, const QString &icon)
+quint64 FileActions::start(const JobSpec &spec, const QString &title, const QString &icon, Origin origin,
+                           const QString &baseText)
 {
     m_lastSpec = spec;
     const quint64 id = m_nextId++;
     auto *r = new Running;
     r->job = new FileJob(spec, this);
+    r->origin = origin;
+    r->baseText = baseText;
     r->row.id = id;
     r->row.title = title;
     r->row.iconName = icon;
@@ -443,6 +467,12 @@ quint64 FileActions::start(const JobSpec &spec, const QString &title, const QStr
     case JobKind::Touch:
     case JobKind::Rename:
         r->folders << parentOf(spec.target);
+        break;
+    case JobKind::RenameMany:
+        for (const QString &t : spec.targets) {
+            if (!r->folders.contains(parentOf(t)))
+                r->folders << parentOf(t);
+        }
         break;
     case JobKind::Undo:
         for (const UndoOp &op : spec.undo) {
@@ -518,11 +548,19 @@ void FileActions::finished(quint64 id, const JobResult &res)
     if (hadQuestion)
         emit conflictChanged();
 
-    const bool undoable = !res.undo.isEmpty() && spec.kind != JobKind::Undo;
+    // a job (or a redo) goes on the undo stack, an undo on the redo stack; a new job ends what could be redone
+    const bool undoable = !res.undo.isEmpty() && r->origin != Origin::Undo;
     if (undoable) {
-        m_undo.append({r->row.title, res.undo, id});
+        m_undo.append({r->origin == Origin::Redo ? r->baseText : r->row.title, res.undo, id});
         while (m_undo.size() > 50)
             m_undo.removeFirst();
+        if (r->origin == Origin::Do)
+            m_redo.clear();
+        emit undoChanged();
+    } else if (r->origin == Origin::Undo && !res.undo.isEmpty()) {
+        m_redo.append({r->baseText, res.undo, id});
+        while (m_redo.size() > 50)
+            m_redo.removeFirst();
         emit undoChanged();
     }
 
@@ -544,8 +582,10 @@ void FileActions::finished(quint64 id, const JobResult &res)
     } else if (res.cancelled) {
         kind = QStringLiteral("info");
         text = tr("%1: 已取消").arg(r->row.title);
-    } else if (spec.kind == JobKind::Undo) {
+    } else if (r->origin == Origin::Undo) {
         text = tr("已撤销");
+    } else if (r->origin == Origin::Redo) {
+        text = tr("已重做");
     } else if (spec.kind != JobKind::Mkdir && spec.kind != JobKind::Touch && spec.kind != JobKind::Rename) {
         text = tr("已%1").arg(r->row.title);
     }
@@ -574,13 +614,205 @@ void FileActions::finished(quint64 id, const JobResult &res)
     delete r;
 }
 
+void FileActions::replay(const Undo &u, Origin origin)
+{
+    const bool redo = origin == Origin::Redo;
+    start({JobKind::Undo, {}, {}, u.ops}, (redo ? tr("重做%1") : tr("撤销%1")).arg(u.text),
+          redo ? QStringLiteral("redo-2") : QStringLiteral("undo-2"), origin, u.text);
+}
+
 void FileActions::undo()
 {
     if (m_undo.isEmpty())
         return;
     const Undo u = m_undo.takeLast();
     emit undoChanged();
-    start({JobKind::Undo, {}, {}, u.ops}, tr("撤销%1").arg(u.text), QStringLiteral("rotate-ccw"));
+    replay(u, Origin::Undo);
+}
+
+void FileActions::redo()
+{
+    if (m_redo.isEmpty())
+        return;
+    const Undo u = m_redo.takeLast();
+    emit undoChanged();
+    replay(u, Origin::Redo);
+}
+
+namespace {
+
+RenameRule ruleFrom(const QVariantMap &m)
+{
+    RenameRule r;
+    const QString mode = m.value(QStringLiteral("mode")).toString();
+    r.mode = mode == QLatin1String("number") ? RenameRule::Mode::Number
+           : mode == QLatin1String("case") ? RenameRule::Mode::Case : RenameRule::Mode::Replace;
+    r.find = m.value(QStringLiteral("find")).toString();
+    r.replace = m.value(QStringLiteral("replace")).toString();
+    r.regex = m.value(QStringLiteral("regex")).toBool();
+    r.matchCase = m.value(QStringLiteral("matchCase")).toBool();
+    if (m.contains(QStringLiteral("pattern")))
+        r.pattern = m.value(QStringLiteral("pattern")).toString();
+    r.start = m.value(QStringLiteral("start"), 1).toInt();
+    r.step = m.value(QStringLiteral("step"), 1).toInt();
+    const QString c = m.value(QStringLiteral("letterCase")).toString();
+    r.letterCase = c == QLatin1String("upper") ? RenameRule::Case::Upper
+                 : c == QLatin1String("title") ? RenameRule::Case::Title : RenameRule::Case::Lower;
+    r.includeExtension = m.value(QStringLiteral("includeExtension")).toBool();
+    return r;
+}
+
+QString statusName(RenameRow::Status s)
+{
+    switch (s) {
+    case RenameRow::Status::Unchanged: return QStringLiteral("unchanged");
+    case RenameRow::Status::Ok: return QStringLiteral("ok");
+    case RenameRow::Status::Invalid: return QStringLiteral("invalid");
+    case RenameRow::Status::Duplicate: return QStringLiteral("duplicate");
+    case RenameRow::Status::Exists: return QStringLiteral("exists");
+    }
+    return {};
+}
+
+const struct
+{
+    MenuTarget target;
+    const char *name;
+} kTargets[] = {{MenuTarget::File, "file"}, {MenuTarget::Folder, "folder"}, {MenuTarget::Multi, "multi"}, {MenuTarget::Empty, "empty"}};
+
+} // namespace
+
+QVariantMap FileActions::previewRename(const QStringList &paths, const QVariantMap &rule) const
+{
+    const RenamePlan plan = planRenames(paths, ruleFrom(rule));
+    QVariantList rows;
+    rows.reserve(plan.rows.size());
+    for (const RenameRow &r : plan.rows)
+        rows.append(QVariantMap{{QStringLiteral("oldName"), r.oldName}, {QStringLiteral("newName"), r.newName},
+                                {QStringLiteral("status"), statusName(r.status)}});
+    return {{QStringLiteral("rows"), rows}, {QStringLiteral("error"), plan.error},
+            {QStringLiteral("changed"), plan.changed}, {QStringLiteral("runnable"), plan.runnable()}};
+}
+
+bool FileActions::renameMany(const QStringList &paths, const QVariantMap &rule)
+{
+    const RenamePlan plan = planRenames(paths, ruleFrom(rule));
+    if (!plan.runnable())
+        return false;
+    JobSpec spec{JobKind::RenameMany, plan.sources(), {}, {}};
+    spec.targets = plan.targets();
+    start(spec, tr("批量重命名 %n 项", nullptr, plan.changed), QStringLiteral("text-cursor-input"));
+    return true;
+}
+
+void FileActions::setCommandsFile(const QString &file)
+{
+    m_commandsFile = file;
+    m_commands.reset();
+    emit commandsChanged();
+}
+
+CustomCommands &FileActions::customCommands() const
+{
+    if (!m_commands) {
+        m_commands = std::make_unique<CustomCommands>(m_commandsFile.isEmpty() ? CustomCommands::defaultFile() : m_commandsFile);
+        m_commands->load();
+    }
+    return *m_commands;
+}
+
+QVariantList FileActions::commandList() const
+{
+    QVariantList out;
+    for (const CustomCommand &c : customCommands().commands()) {
+        QStringList targets;
+        for (const auto &t : kTargets) {
+            if (c.targets & MenuTargets(t.target))
+                targets.append(QLatin1String(t.name));
+        }
+        out.append(QVariantMap{{QStringLiteral("name"), c.name}, {QStringLiteral("command"), c.command},
+                               {QStringLiteral("targets"), targets}, {QStringLiteral("mimeTypes"), c.mimeTypes},
+                               {QStringLiteral("icon"), c.icon}});
+    }
+    return out;
+}
+
+bool FileActions::setCommands(const QVariantList &commands)
+{
+    QList<CustomCommand> list;
+    for (const QVariant &v : commands) {
+        const QVariantMap m = v.toMap();
+        CustomCommand c;
+        c.name = m.value(QStringLiteral("name")).toString().trimmed();
+        c.command = m.value(QStringLiteral("command")).toString().trimmed();
+        if (c.name.isEmpty() || c.command.isEmpty())
+            continue;
+        if (m.contains(QStringLiteral("targets"))) {
+            c.targets = 0;
+            const QStringList names = m.value(QStringLiteral("targets")).toStringList();
+            for (const auto &t : kTargets) {
+                if (names.contains(QLatin1String(t.name)))
+                    c.targets |= MenuTargets(t.target);
+            }
+            if (c.targets == 0)
+                c.targets = kAnyItem;
+        }
+        c.mimeTypes = m.value(QStringLiteral("mimeTypes")).toStringList();
+        c.mimeTypes.removeAll(QString());
+        if (!m.value(QStringLiteral("icon")).toString().isEmpty())
+            c.icon = m.value(QStringLiteral("icon")).toString();
+        list.append(c);
+    }
+    CustomCommands &cc = customCommands();
+    cc.setCommands(list);
+    const bool ok = cc.save();
+    emit commandsChanged();
+    if (!ok)
+        emit message(tr("无法保存命令到 %1").arg(cc.file()), QStringLiteral("error"), false);
+    return ok;
+}
+
+QStringList FileActions::previewCommand(const QString &command, const QVariantMap &view) const
+{
+    return CustomCommands::expand(command, contextFor(view));
+}
+
+QList<MenuEntry> FileActions::commandEntries(const MenuContext &c) const
+{
+    const CustomCommands &cc = customCommands();
+    QList<MenuEntry> out;
+    for (int i : cc.applicable(c)) {
+        const CustomCommand &cmd = cc.commands().at(i);
+        MenuEntry e;
+        e.id = QString::number(i);
+        e.text = cmd.name;
+        // a Lucide name, an absolute image path, or else a theme icon (with the terminal glyph to fall back on)
+        if (cmd.icon.startsWith(QLatin1Char('/')) || cmd.icon.contains(QLatin1Char(':'))) {
+            e.icon = cmd.icon;
+        } else {
+            e.icon = QStringLiteral("square-terminal");
+            e.themeIcon = cmd.icon;
+        }
+        out.append(e);
+    }
+    return out;
+}
+
+void FileActions::runCommand(int index, const MenuContext &c)
+{
+    const CustomCommands &cc = customCommands();
+    if (c.picking || index < 0 || index >= cc.commands().size()) // a chooser window for another app runs nothing
+        return;
+    const CustomCommand &cmd = cc.commands().at(index);
+    QString error;
+    const QStringList argv = CustomCommands::expand(cmd.command, c, &error);
+    if (argv.isEmpty()) {
+        emit message(tr("命令 “%1” 有误: %2").arg(cmd.name, error), QStringLiteral("error"), false);
+        return;
+    }
+    const QString wd = c.folder.startsWith(QLatin1String("recent:")) || c.folder.isEmpty() ? QDir::homePath() : c.folder;
+    if (!launch(argv, wd))
+        emit message(tr("无法启动 “%1”: %2").arg(cmd.name, argv.constFirst()), QStringLiteral("error"), false);
 }
 
 void FileActions::answerConflict(const QString &choice, bool all)
@@ -691,7 +923,7 @@ void FileActions::undoJob(int row)
         if (m_undo.at(i).job == j.id) {
             const Undo u = m_undo.takeAt(i);
             emit undoChanged();
-            start({JobKind::Undo, {}, {}, u.ops}, tr("撤销%1").arg(u.text), QStringLiteral("rotate-ccw"));
+            replay(u, Origin::Undo);
             return;
         }
     }

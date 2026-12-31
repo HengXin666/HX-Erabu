@@ -1,7 +1,7 @@
 // The file manager's menus and dialogs around the folder view: the context menu (FileActions builds the entries,
 // HX-UI's Menu draws them), file-operation keys, the name-conflict question, delete confirmations, properties,
-// the compress dialog (Compressor), the task panel and toasts with 撤销. The view (DetailList or ThumbnailGrid) is
-// given as `view`
+// the compress dialog (Compressor), the task panel and toasts with 撤销, batch rename and the user's commands. The
+// view (DetailList or ThumbnailGrid) is given as `view`
 import QtQuick
 import QtQuick.Layouts
 import HxUi
@@ -20,7 +20,8 @@ Item {
     }
     function state(list) {
         return { folder: Picker.folder, paths: list, showHidden: Picker.showHidden, sortKey: Picker.files.sortKey,
-                 ascending: Picker.files.ascending, rowCount: Picker.files.count, hasTabs: false };
+                 ascending: Picker.files.ascending, rowCount: Picker.files.count, hasTabs: false,
+                 picking: !Picker.browsing };
     }
     function popup(index, x, y) {
         menu.model = FileActions.menu(state(index < 0 ? [] : paths()));
@@ -50,6 +51,38 @@ Item {
             return FileActions.run(id, state([]));
         return run(id);
     }
+    function editCommands() { commands.show(state(paths())); }
+    // hx-erabu --shot: the context menu on the first file (打开方式 highlighted; the shooter's Right key opens it),
+    // batch rename over the first files, the commands editor with two sample commands; "close" puts them away
+    function shot(kind) {
+        if (kind === "close") {
+            menu.dismiss();
+            batch.close();
+            commands.close();
+            return;
+        }
+        const rows = []; // the pictures
+        for (let i = 0; i < Picker.files.count && rows.length < 4; ++i)
+            if (/\.(jpg|png)$/.test(Picker.files.get(i).name)) rows.push(i);
+        if (!view || rows.length === 0)
+            return;
+        const paths = rows.map(i => Picker.files.get(i).path);
+        if (kind === "menu") {
+            view.kit.set([rows[0]]);
+            popup(rows[0], 240, 90);
+            menu.currentIndex = (menu.model || []).findIndex(e => e && e.id === "openWith");
+        } else if (kind === "rename") {
+            view.kit.set(rows);
+            batch.show(paths, 1);
+        } else if (kind === "commands") {
+            commands.show(state([paths[0]]));
+            commands.rows = [{ name: qsTr("目录大小"), command: "konsole --hold -e du -sh {files}", targets: ["folder", "multi"],
+                               mimeTypes: [], icon: "square-terminal" },
+                             { name: qsTr("转成 WebP"), command: "cwebp -q 85 {file} -o {file}.webp", targets: ["file"],
+                               mimeTypes: ["image/*"], icon: "image" }];
+            commands.current = 1;
+        }
+    }
     function rowOf(path) { return Picker.files.indexOfName(path.slice(path.lastIndexOf("/") + 1)); }
     function invert() {
         const sel = {};
@@ -76,9 +109,9 @@ Item {
             const rows = Picker.files.rowsOfNames(names);
             if (rows.length < names.length && Picker.files.loading)
                 return;
-            ui.view.setSelection(rows); // one pass: a select() per row was quadratic in what a job made
+            ui.view.clearSelection();
+            rows.forEach((r, k) => ui.view.select(r, k === 0 ? Qt.NoModifier : Qt.ControlModifier));
             if (rows.length > 0) {
-                ui.view.currentIndex = rows[rows.length - 1];
                 ui.view.positionViewAtIndex(rows[0], ListView.Contain);
                 if (rename)
                     ui.view.renameIndex = rows[0];
@@ -119,6 +152,12 @@ Item {
             case "rename":
                 if (ui.view && list.length === 1) ui.view.renameIndex = ui.rowOf(list[0]);
                 break;
+            case "renameMany":
+                batch.show(list);
+                break;
+            case "editCommands":
+                commands.show(ui.state(list));
+                break;
             case "selectAll":
                 if (ui.view) ui.view.selectAll();
                 break;
@@ -154,6 +193,13 @@ Item {
     }
 
     Shortcut { sequences: [StandardKey.Undo]; enabled: FileActions.canUndo; onActivated: FileActions.undo() }
+    Shortcut { sequences: ["Ctrl+Shift+Z", "Ctrl+Y"]; enabled: FileActions.canRedo; onActivated: FileActions.redo() }
+    // F2 on several items: the batch rename dialog, ahead of the view's own F2 (which renames the current row)
+    Shortcut {
+        sequence: "F2"
+        enabled: !!ui.view && ui.view.activeFocus && ui.view.renameIndex < 0 && ui.view.selection.length > 1
+        onActivated: ui.run("renameMany")
+    }
     // ahead of the view's own Enter (which opens the file)
     Shortcut {
         sequences: ["Alt+Return", "Alt+Enter"]
@@ -281,6 +327,8 @@ Item {
         function onDialogRequested(list, folder, name) { compressDialog.show(list, folder, name); }
         function onMessage(text, kind) { toaster.show(text, kind, 6000); }
     }
+    BatchRenameDialog { id: batch }
+    CommandsDialog { id: commands }
 
     Toaster { id: toaster }
 }

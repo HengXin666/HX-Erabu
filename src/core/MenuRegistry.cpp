@@ -42,6 +42,8 @@ QVariantMap MenuEntry::toVariant() const
     m.insert(QStringLiteral("id"), id);
     m.insert(QStringLiteral("text"), text);
     m.insert(QStringLiteral("icon"), icon);
+    if (!themeIcon.isEmpty())
+        m.insert(QStringLiteral("themeIcon"), themeIcon);
     m.insert(QStringLiteral("shortcut"), shortcut);
     m.insert(QStringLiteral("enabled"), enabled);
     m.insert(QStringLiteral("danger"), danger);
@@ -170,6 +172,15 @@ bool MenuRegistry::trigger(const QString &id, const MenuContext &context) const
             continue;
         if (!a.run || !applies(a, context) || (a.enabled && !a.enabled(context)) || child.isEmpty() != !a.children)
             return false;
+        // a submenu entry runs only when this click lists it (a command for files is no use on a folder)
+        if (a.children) {
+            const QList<MenuEntry> listed = a.children(context);
+            const bool found = std::any_of(listed.cbegin(), listed.cend(), [&](const MenuEntry &e) {
+                return !e.separator && (e.id == child || child.startsWith(e.id + QLatin1Char('/')));
+            });
+            if (!found)
+                return false;
+        }
         a.run(context, child);
         return true;
     }

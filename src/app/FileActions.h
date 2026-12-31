@@ -4,6 +4,8 @@
 // The view does what only it can (rename in place, select, sort, open): those actions come back as viewRequested
 #pragma once
 
+#include "BatchRename.h"
+#include "CustomCommands.h"
 #include "FileJob.h"
 #include "MenuRegistry.h"
 #include "MimeApps.h"
@@ -56,6 +58,10 @@ class FileActions : public QObject
     QML_SINGLETON
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY undoChanged)
     Q_PROPERTY(QString undoText READ undoText NOTIFY undoChanged)
+    Q_PROPERTY(bool canRedo READ canRedo NOTIFY undoChanged)
+    Q_PROPERTY(QString redoText READ redoText NOTIFY undoChanged)
+    // the user's commands: [{ name, command, targets: ["file", "folder", "multi", "empty"], mimeTypes, icon }]
+    Q_PROPERTY(QVariantList commands READ commandList NOTIFY commandsChanged)
     Q_PROPERTY(bool clipboardHasFiles READ clipboardHasFiles NOTIFY clipboardChanged)
     Q_PROPERTY(erabu::JobsModel *jobs READ jobs CONSTANT)
     Q_PROPERTY(QString jobsSummary READ jobsSummary NOTIFY jobsChanged)
@@ -85,9 +91,14 @@ public:
         m_inArchive = std::move(inArchive);
         m_archiveDir = std::move(isDir);
     }
+    // where the user's commands are kept (default $XDG_CONFIG_HOME/hx-erabu/commands.json)
+    void setCommandsFile(const QString &file);
 
     bool canUndo() const { return !m_undo.isEmpty(); }
     QString undoText() const;
+    bool canRedo() const { return !m_redo.isEmpty(); }
+    QString redoText() const;
+    QVariantList commandList() const;
     bool clipboardHasFiles() const;
     JobsModel *jobs() { return &m_jobs; }
     QString jobsSummary() const;
@@ -113,6 +124,18 @@ public:
     Q_INVOKABLE void openWith(const QString &appId, const QStringList &paths);
     Q_INVOKABLE void openTerminal(const QString &folder);
     Q_INVOKABLE void undo();
+    // does the last undone job again; a new job clears what can be redone
+    Q_INVOKABLE void redo();
+    // batch rename. rule: { mode: replace | number | case, find, replace, regex, matchCase, pattern, start, step,
+    // letterCase: lower | upper | title, includeExtension }. The preview: { rows: [{ oldName, newName, status:
+    // unchanged | ok | invalid | duplicate | exists }], error, changed, runnable }
+    Q_INVOKABLE QVariantMap previewRename(const QStringList &paths, const QVariantMap &rule) const;
+    // runs the plan as one job (one undo); false when the plan has a problem
+    Q_INVOKABLE bool renameMany(const QStringList &paths, const QVariantMap &rule);
+    // replaces the user's commands and saves them; rows without a name or a command are dropped
+    Q_INVOKABLE bool setCommands(const QVariantList &commands);
+    // the argv a command line gives for the current selection (the settings dialog shows it); empty on a bad line
+    Q_INVOKABLE QStringList previewCommand(const QString &command, const QVariantMap &view) const;
     Q_INVOKABLE void answerConflict(const QString &choice, bool all); // keepBoth | overwrite | skip | cancel
     Q_INVOKABLE void cancelJob(int row);
     Q_INVOKABLE void pauseJob(int row, bool paused);
@@ -136,6 +159,7 @@ public:
 
 signals:
     void undoChanged();
+    void commandsChanged();
     void clipboardChanged();
     void jobsChanged();
     void conflictChanged();
@@ -150,7 +174,14 @@ signals:
 private:
     struct Running;
     void act(const QString &id, const MenuContext &c, const QString &child);
-    quint64 start(const JobSpec &spec, const QString &title, const QString &icon);
+    enum class Origin { Do, Undo, Redo };
+    quint64 start(const JobSpec &spec, const QString &title, const QString &icon, Origin origin = Origin::Do,
+                  const QString &baseText = {});
+    struct Undo;
+    void replay(const Undo &u, Origin origin);
+    QList<MenuEntry> commandEntries(const MenuContext &c) const;
+    void runCommand(int index, const MenuContext &c);
+    CustomCommands &customCommands() const;
     void finished(quint64 id, const JobResult &r);
     void progressed(quint64 id, const JobProgress &p);
     QList<MenuEntry> openWithEntries(const MenuContext &c) const;
@@ -175,6 +206,9 @@ private:
         quint64 job = 0;
     };
     QList<Undo> m_undo;
+    QList<Undo> m_redo; // undone jobs, newest last
+    mutable std::unique_ptr<CustomCommands> m_commands;
+    QString m_commandsFile;
     struct Question
     {
         quint64 job;

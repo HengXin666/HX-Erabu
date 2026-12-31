@@ -52,6 +52,7 @@ AppWindow {
             peek.show(e.path, e.path, e.mime, e.sizeText);
     }
     function openVault() { vaultDialog.open(); }
+    function shotUi(kind) { fileUi.shot(kind); }
     function activate(index) {
         const e = Picker.files.get(index);
         if (e.isDir)
@@ -140,6 +141,7 @@ AppWindow {
             Layout.fillWidth: true
             pathBar: path
             searchField: search
+            onSettingsRequested: fileUi.editCommands()
             PathBar {
                 id: path
                 Layout.fillWidth: true

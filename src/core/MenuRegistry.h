@@ -44,6 +44,7 @@ struct MenuContext
     QString sortKey;             // name | size | modified
     bool ascending = true;
     bool hasTabs = false;        // the window has tabs ("open in new tab")
+    bool picking = false;        // the window answers another app's file chooser call (no custom commands)
     int rowCount = 0;            // rows shown (select all / invert)
     bool inArchive = false;      // the folder is inside an archive (MenuWhere::InArchive)
 
@@ -60,7 +61,8 @@ struct MenuEntry
 {
     QString id;                  // action id; a submenu child is "<parent id>/<child id>"
     QString text;
-    QString icon;                // Lucide name (HX-UI Icon) or an image url
+    QString icon;                // Lucide name (HX-UI Icon), an image url or an absolute image path
+    QString themeIcon;           // an icon theme name drawn in its colours (a program's icon); icon when the theme lacks it
     QString shortcut;
     bool enabled = true;
     bool danger = false;

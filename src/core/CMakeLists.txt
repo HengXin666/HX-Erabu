@@ -2,6 +2,8 @@
 add_library(erabucore STATIC
     ArchiveCache.cpp ArchiveCache.h
     ArchiveIndex.cpp ArchiveIndex.h
+    BatchRename.cpp BatchRename.h
+    CustomCommands.cpp CustomCommands.h
     DesktopFiles.cpp DesktopFiles.h
     FileClipboard.cpp FileClipboard.h
     FileJob.cpp FileJob.h

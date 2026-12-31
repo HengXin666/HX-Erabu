@@ -18,7 +18,7 @@
 
 namespace erabu {
 
-enum class JobKind { Copy, Move, Trash, Delete, Rename, Mkdir, Touch, Undo };
+enum class JobKind { Copy, Move, Trash, Delete, Rename, RenameMany, Mkdir, Touch, Undo };
 
 enum class ConflictChoice { KeepBoth, Overwrite, Skip, Cancel };
 
@@ -28,14 +28,16 @@ struct ConflictAnswer
     bool applyToAll = false;
 };
 
-// one step of undoing a job, applied in list order
+// one step of undoing a job, applied in list order. An undo job returns the steps that undo it in turn (redo):
+// MoveBack <-> MoveBack, Remove <-> Restore (content went to the trash) or Make (it was empty), Restore <-> TrashAgain
 struct UndoOp
 {
-    enum Kind { MoveBack, Remove, Restore };
+    enum Kind { MoveBack, Remove, Restore, TrashAgain, Make };
     Kind kind = MoveBack;
-    QString from;          // MoveBack: where it is now; Remove: what the job made
+    QString from;          // MoveBack: where it is now; Remove, TrashAgain: the item; Make: the path to make
     QString to;            // MoveBack: where it was
     TrashedItem trashed;   // Restore
+    bool dir = false;      // Make: a folder (else an empty file)
 };
 
 struct JobSpec
@@ -44,6 +46,7 @@ struct JobSpec
     QStringList sources;   // Copy, Move, Trash, Delete; Rename: the one item
     QString target;        // Copy, Move: the folder; Rename: the new path; Mkdir, Touch: the wanted path
     QList<UndoOp> undo;    // Undo: the steps
+    QStringList targets;   // RenameMany: the new path of each source (swaps and shifts within the batch allowed)
 };
 
 struct JobProgress

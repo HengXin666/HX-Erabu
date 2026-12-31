@@ -1,5 +1,6 @@
 // FileActions without QML: the menu of a click, copy / cut / paste through the real clipboard (Dolphin's formats),
-// open with through the launcher, rename and new folder with undo, a conflict answered, view actions handed back
+// open with through the launcher (with the programs' icons), rename and new folder with undo and redo, a conflict
+// answered, view actions handed back, batch rename as one undoable job, the user's commands
 #include "FileActions.h"
 #include "FileClipboard.h"
 #include "Trash.h"
@@ -61,12 +62,14 @@ private slots:
     void initTestCase()
     {
         qputenv("XDG_DATA_HOME", QFile::encodeName(m_d.filePath(QStringLiteral("xdg"))));
+        qputenv("XDG_CONFIG_HOME", QFile::encodeName(m_d.filePath(QStringLiteral("config"))));
         src = m_d.filePath(QStringLiteral("src"));
         dst = m_d.filePath(QStringLiteral("dst"));
         QDir().mkpath(src);
         QDir().mkpath(dst);
         const QString apps = m_d.filePath(QStringLiteral("sys/applications"));
-        write(apps + QStringLiteral("/viewer.desktop"), "[Desktop Entry]\nType=Application\nName=Viewer\nExec=viewer --open %F\nMimeType=text/plain;\n");
+        write(apps + QStringLiteral("/viewer.desktop"), "[Desktop Entry]\nType=Application\nName=Viewer\nExec=viewer --open %F\nIcon=viewer-icon\nMimeType=text/plain;\n");
+        write(apps + QStringLiteral("/pad.desktop"), "[Desktop Entry]\nType=Application\nName=Pad\nExec=pad %f\nIcon=/opt/pad/pad.png\nMimeType=text/plain;\n");
     }
 
     void menuCopyPasteAndOpenWith()
@@ -82,6 +85,18 @@ private slots:
 
         const QVariantList fileMenu = a.menu(view(src, {src + QStringLiteral("/a.txt")}));
         QVERIFY(ids(fileMenu).contains(QStringLiteral("openWith")));
+        // programs carry their own icons: a theme name (Lucide window to fall back on) or an image path
+        for (const QVariant &v : fileMenu) {
+            const QVariantMap m = v.toMap();
+            if (m.value(QStringLiteral("id")) != QStringLiteral("openWith"))
+                continue;
+            QHash<QString, QVariantMap> byId;
+            for (const QVariant &c : m.value(QStringLiteral("children")).toList())
+                byId.insert(c.toMap().value(QStringLiteral("id")).toString(), c.toMap());
+            QCOMPARE(byId.value(QStringLiteral("openWith/viewer.desktop")).value(QStringLiteral("themeIcon")).toString(), QStringLiteral("viewer-icon"));
+            QCOMPARE(byId.value(QStringLiteral("openWith/viewer.desktop")).value(QStringLiteral("icon")).toString(), QStringLiteral("app-window"));
+            QCOMPARE(byId.value(QStringLiteral("openWith/pad.desktop")).value(QStringLiteral("icon")).toString(), QStringLiteral("/opt/pad/pad.png"));
+        }
         QVERIFY(a.trigger(QStringLiteral("openWith/viewer.desktop")));
         QCOMPARE(launched.size(), 1);
         QCOMPARE(launched.at(0).first, (QStringList{QStringLiteral("viewer"), QStringLiteral("--open"), src + QStringLiteral("/a.txt")}));
@@ -153,6 +168,109 @@ private slots:
         a.undo();
         QVERIFY(waitJobs(a, changed, 5));
         QVERIFY(QFileInfo::exists(src + QStringLiteral("/r.txt")));
+    }
+
+    void redo()
+    {
+        FileActions a(nullptr);
+        QSignalSpy changed(&a, &FileActions::changed);
+        write(src + QStringLiteral("/u.txt"), "u");
+        a.rename(src + QStringLiteral("/u.txt"), QStringLiteral("v.txt"));
+        QVERIFY(waitJobs(a, changed, 1));
+        QVERIFY(!a.canRedo());
+        a.undo();
+        QVERIFY(waitJobs(a, changed, 2));
+        QVERIFY(QFileInfo::exists(src + QStringLiteral("/u.txt")));
+        QVERIFY(a.canRedo());
+        QCOMPARE(a.redoText(), QStringLiteral("重做重命名为 v.txt"));
+        a.redo();
+        QVERIFY(waitJobs(a, changed, 3));
+        QVERIFY(QFileInfo::exists(src + QStringLiteral("/v.txt")));
+        QVERIFY(!a.canRedo());
+        QCOMPARE(a.undoText(), QStringLiteral("撤销重命名为 v.txt")); // undoable again, under its own name
+        a.undo();
+        QVERIFY(waitJobs(a, changed, 4));
+        QVERIFY(a.canRedo());
+        // a new job ends what could be redone
+        a.create(src, true);
+        QVERIFY(waitJobs(a, changed, 5));
+        QVERIFY(!a.canRedo());
+    }
+
+    void batchRename()
+    {
+        FileActions a(nullptr);
+        QSignalSpy changed(&a, &FileActions::changed);
+        const QString dir = m_d.filePath(QStringLiteral("batch"));
+        for (const char *n : {"IMG_1.jpg", "IMG_2.jpg", "taken.jpg"})
+            write(dir + QLatin1Char('/') + QString::fromLatin1(n), n);
+        const QStringList two{dir + QStringLiteral("/IMG_1.jpg"), dir + QStringLiteral("/IMG_2.jpg")};
+        QVERIFY(ids(a.menu(view(dir, two))).contains(QStringLiteral("renameMany")));
+        QSignalSpy view_(&a, &FileActions::viewRequested);
+        QVERIFY(a.run(QStringLiteral("renameMany"), view(dir, two)));
+        QCOMPARE(view_.at(0).at(0).toString(), QStringLiteral("renameMany"));
+
+        const QVariantMap rule{{QStringLiteral("mode"), QStringLiteral("number")}, {QStringLiteral("pattern"), QStringLiteral("旅行_##")}};
+        const QVariantMap p = a.previewRename(two, rule);
+        QVERIFY(p.value(QStringLiteral("runnable")).toBool());
+        QCOMPARE(p.value(QStringLiteral("rows")).toList().at(1).toMap().value(QStringLiteral("newName")).toString(), QStringLiteral("旅行_02.jpg"));
+        const QVariantMap clash{{QStringLiteral("mode"), QStringLiteral("replace")}, {QStringLiteral("find"), QStringLiteral("IMG_1")},
+                                {QStringLiteral("replace"), QStringLiteral("taken")}};
+        QCOMPARE(a.previewRename(two, clash).value(QStringLiteral("rows")).toList().at(0).toMap().value(QStringLiteral("status")).toString(),
+                 QStringLiteral("exists"));
+        QVERIFY(!a.renameMany(two, clash));
+
+        QVERIFY(a.renameMany(two, rule));
+        QVERIFY(waitJobs(a, changed, 1));
+        QCOMPARE(names(dir), (QStringList{QStringLiteral("taken.jpg"), QStringLiteral("旅行_01.jpg"), QStringLiteral("旅行_02.jpg")}));
+        QCOMPARE(changed.at(0).at(1).toStringList(), (QStringList{QStringLiteral("旅行_01.jpg"), QStringLiteral("旅行_02.jpg")}));
+        a.undo(); // one undo for the whole batch
+        QVERIFY(waitJobs(a, changed, 2));
+        QCOMPARE(names(dir), (QStringList{QStringLiteral("IMG_1.jpg"), QStringLiteral("IMG_2.jpg"), QStringLiteral("taken.jpg")}));
+    }
+
+    void customCommands()
+    {
+        FileActions a(nullptr);
+        a.setCommandsFile(m_d.filePath(QStringLiteral("commands.json")));
+        a.setLauncher([this](const QStringList &argv, const QString &wd) {
+            launched.append({argv, wd});
+            return true;
+        });
+        launched.clear();
+        const QString file = src + QStringLiteral("/c d.txt");
+        write(file, "c");
+        // nothing yet: the submenu only offers to add one, which opens the editor
+        QVariantList m = a.menu(view(src, {file}));
+        QVERIFY(ids(m).contains(QStringLiteral("commands")));
+        QSignalSpy view_(&a, &FileActions::viewRequested);
+        QVERIFY(a.trigger(QStringLiteral("commands/edit")));
+        QCOMPARE(view_.at(0).at(0).toString(), QStringLiteral("editCommands"));
+
+        QVERIFY(a.setCommands({QVariantMap{{QStringLiteral("name"), QStringLiteral("大小")}, {QStringLiteral("command"), QStringLiteral("du -sh {files}")},
+                                           {QStringLiteral("targets"), QStringList{QStringLiteral("file"), QStringLiteral("multi")}}},
+                               QVariantMap{{QStringLiteral("name"), QString()}, {QStringLiteral("command"), QStringLiteral("dropped")}}}));
+        QCOMPARE(a.commandList().size(), 1);
+        QVERIFY(QFileInfo::exists(m_d.filePath(QStringLiteral("commands.json"))));
+        QCOMPARE(a.previewCommand(QStringLiteral("echo {dir}"), view(src, {file})), (QStringList{QStringLiteral("echo"), src}));
+        a.menu(view(src, {file}));
+        QVERIFY(a.trigger(QStringLiteral("commands/0")));
+        QCOMPARE(launched.size(), 1);
+        QCOMPARE(launched.at(0).first, (QStringList{QStringLiteral("du"), QStringLiteral("-sh"), file}));
+        QCOMPARE(launched.at(0).second, src);
+        // a chooser window answering another app neither shows nor runs them
+        QVariantMap picking = view(src, {file});
+        picking.insert(QStringLiteral("picking"), true);
+        QVERIFY(!ids(a.menu(picking)).contains(QStringLiteral("commands")));
+        a.run(QStringLiteral("commands/0"), picking);
+        QCOMPARE(launched.size(), 1);
+        // not for a folder (targets file and multi)
+        a.menu(view(src, {dst}));
+        QVERIFY(!a.trigger(QStringLiteral("commands/0")));
+        // a new FileActions reads them back
+        FileActions b(nullptr);
+        b.setCommandsFile(m_d.filePath(QStringLiteral("commands.json")));
+        QCOMPARE(b.commandList().constFirst().toMap().value(QStringLiteral("name")).toString(), QStringLiteral("大小"));
     }
 
     void viewActionsComeBack()
