@@ -10,6 +10,7 @@ TryExec=hx-erabu
 Icon=hx-erabu
 Terminal=false
 Categories=System;FileTools;FileManager;Qt;
+StartupNotify=true
 StartupWMClass=hx-erabu
 # listed under 打开方式 for archives, never their default: Ark's entry says 3, KDE picks the higher one
 InitialPreference=1

@@ -42,6 +42,10 @@ include(GNUInstallDirs)
 install(TARGETS hx-erabu RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES ${PROJECT_SOURCE_DIR}/packaging/hx-erabu.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(FILES ${PROJECT_SOURCE_DIR}/packaging/hx-erabu.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+foreach(size 48 128 256)
+    install(FILES ${PROJECT_SOURCE_DIR}/packaging/icons/hx-erabu-${size}.png
+            DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${size}x${size}/apps RENAME hx-erabu.png)
+endforeach()
 # HX-UI-Qt's shared install / update / rollback script; setup.sh update takes it out of the new AppImage
 install(PROGRAMS ${HXUI_APPIMAGE_INSTALL_SCRIPT} DESTINATION ${CMAKE_INSTALL_DATADIR}/hx)
 

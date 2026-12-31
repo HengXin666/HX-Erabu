@@ -54,8 +54,6 @@
 #include <QIcon>
 #include <QImageReader>
 #include <QLoggingCategory>
-#include <QProcess>
-#include <QStandardPaths>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
 #include <QTemporaryDir>
@@ -72,26 +70,6 @@ void isolateState(const QString &tag)
     const QString base = QDir::temp().filePath(QStringLiteral("hx-erabu-") + tag);
     QDir().mkpath(base);
     qputenv("XDG_STATE_HOME", QFile::encodeName(base + QStringLiteral("/state")));
-}
-
-// best effort: refresh the caches that read the files the integration wrote (each tool is optional)
-void refreshDesktopCaches(const QString &dataHome, bool wait)
-{
-    const QList<QStringList> tools = {{QStringLiteral("update-mime-database"), dataHome + QStringLiteral("/mime")},
-                                      {QStringLiteral("update-desktop-database"), dataHome + QStringLiteral("/applications")},
-                                      {QStringLiteral("kbuildsycoca6")}};
-    for (const QStringList &t : tools) {
-        if (QStandardPaths::findExecutable(t.first()).isEmpty())
-            continue;
-        if (!wait) {
-            QProcess::startDetached(t.first(), t.mid(1));
-            continue;
-        }
-        QProcess p;
-        p.setProcessChannelMode(QProcess::ForwardedErrorChannel);
-        p.start(t.first(), t.mid(1));
-        p.waitForFinished(30000);
-    }
 }
 
 // the record hx-appimage-install.sh wrote next to the AppImage; empty when not started as an AppImage
@@ -141,13 +119,13 @@ int runIntegration(bool install)
     if (!install) {
         for (const QString &f : erabu::integration::uninstall(home))
             out << "removed " << f << "\n";
-        refreshDesktopCaches(home, true);
+        erabu::integration::refreshCaches(home, true);
         return 0;
     }
     QString error;
     for (const QString &f : erabu::integration::install(home, erabu::integration::selfExec(), &error))
         out << "wrote " << f << "\n";
-    refreshDesktopCaches(home, true);
+    erabu::integration::refreshCaches(home, true);
     if (!error.isEmpty()) {
         QTextStream(stderr) << "hx-erabu: " << error << "\n";
         return 1;
@@ -232,7 +210,7 @@ int main(int argc, char *argv[])
     QGuiApplication::setApplicationName(QStringLiteral("hx-erabu"));
     QGuiApplication::setApplicationDisplayName(QStringLiteral("HX-Erabu"));
     QGuiApplication::setApplicationVersion(QStringLiteral(ERABU_VERSION));
-    QGuiApplication::setDesktopFileName(QStringLiteral("hx-erabu"));
+    QGuiApplication::setDesktopFileName(QString::fromLatin1(erabu::integration::kAppId));
     QGuiApplication::setQuitOnLastWindowClosed(false);
 
     QCommandLineParser p;
@@ -336,7 +314,7 @@ int main(int argc, char *argv[])
         if (!erabu::integration::installed(dataHome) && !erabu::integration::declined(dataHome)) {
             QString error;
             erabu::integration::install(dataHome, erabu::integration::selfExec(), &error);
-            refreshDesktopCaches(dataHome, false);
+            erabu::integration::refreshCaches(dataHome, false);
             if (!error.isEmpty())
                 qWarning("hx-erabu: desktop integration: %s", qPrintable(error));
         }
