@@ -10,18 +10,27 @@
 #                                hxerabu is refused while the bus cannot activate the backend
 #   setup.sh status              routing, unit state, what xdg-desktop-portal loaded
 #   setup.sh uninstall           routes back to KDE and removes everything install wrote
+#   setup.sh update [vX.Y.Z]     the latest (or named) GitHub Release through gh: sha256-checked against its
+#                                SHA256SUMS and self-tested before it replaces anything, the old AppImage kept
+#                                as HX-Erabu.AppImage.prev; then this script as hx-erabu-setup and
+#                                --install-integration.
+#                                Touches no routing, no default apps, no bus or systemd reload
+#   setup.sh rollback            swaps the AppImage with .prev (again to undo) and reinstalls the integration
 # hx-erabu.service runs hx-erabu-fallback.service (route kde) when it fails, so a crash, or a hang the systemd
 # watchdog kills after 10 s, puts KDE back.
 # The bus is never reloaded: dbus-broker re-reads its service dirs on ReloadConfig, and a failed re-read (no free
 # inotify instance) takes the broker and the whole Plasma session down. A new service file becomes activatable at
 # the next login instead.
 # Environment: APPS_DIR (default ~/Apps), NO_RESTART=1 (no systemctl --user daemon-reload, no
-#              xdg-desktop-portal restart: files only)
+#              xdg-desktop-portal restart: files only), ERABU_REPO (update's GitHub repo, default
+#              HengXin666/HX-Erabu)
 set -euo pipefail
 
-HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" && pwd)"
 APPS_DIR="${APPS_DIR:-${HOME}/Apps}"
 APPIMAGE="${APPS_DIR}/HX-Erabu.AppImage"
+PREV="${APPIMAGE}.prev"
+REPO="${ERABU_REPO:-HengXin666/HX-Erabu}"
 DATA_HOME="${XDG_DATA_HOME:-${HOME}/.local/share}"
 CONFIG_HOME="${XDG_CONFIG_HOME:-${HOME}/.config}"
 BUS_NAME=org.freedesktop.impl.portal.desktop.hxerabu
@@ -98,7 +107,7 @@ install_all() {
         [[ -n "${src}" ]] || die "no HX-Erabu-*.AppImage here or in dist/; pass its path"
     fi
     [[ -f "${src}" ]] || die "${src}: no such file"
-    [[ "$(od -An -c -j8 -N3 "${src}" | tr -d ' ')" == 'AI002' ]] || die "${src} is not a type 2 AppImage"
+    is_appimage "${src}" || die "${src} is not a type 2 AppImage"
     if [[ "$(readlink -f "${src}")" != "$(readlink -f "${APPIMAGE}" 2>/dev/null || true)" ]]; then
         log "AppImage -> ${APPIMAGE}"
         put "${APPIMAGE}" 0755 < "${src}"
@@ -170,6 +179,76 @@ uninstall_all() {
     echo "removed; the file chooser is KDE's again"
 }
 
+is_appimage() { [[ "$(od -An -c -j8 -N3 "$1" | tr -d ' ')" == 'AI002' ]]; }
+
+# self_test <AppImage>: loads the UI offscreen (no window) and quits
+self_test() { QT_QPA_PLATFORM=offscreen "$1" --self-test >/dev/null 2>&1; }
+
+# integrate: archive MimeTypes and Dolphin's service menu under ~/.local/share (hx-erabu --install-integration);
+# a build from before that option rejects it and changes nothing
+integrate() {
+    local out
+    if out="$(QT_QPA_PLATFORM=offscreen "${APPIMAGE}" --install-integration 2>&1)"; then
+        [[ -z "${out}" ]] || echo "${out}"
+        log "integration installed (archive types, Dolphin service menu)"
+    elif [[ "${out}" == *"nknown option"* ]]; then
+        log "this build has no --install-integration; skipped"
+    else
+        echo "${out}" >&2
+        die "--install-integration failed"
+    fi
+}
+
+version_of() { QT_QPA_PLATFORM=offscreen "$1" --version 2>/dev/null | tail -n1 || echo unknown; }
+
+update_all() {
+    local tag="${1:-}" tmp src
+    command -v gh >/dev/null || die "update needs gh (GitHub CLI)"
+    tmp="$(mktemp -d)"
+    # shellcheck disable=SC2064  # expand now: tmp is local
+    trap "rm -rf -- '${tmp}'" EXIT
+    log "download ${REPO} ${tag:-latest release}"
+    gh release download ${tag:+"${tag}"} -R "${REPO}" -D "${tmp}" \
+        -p 'HX-Erabu-*-x86_64.AppImage' -p SHA256SUMS -p hx-erabu-setup.sh
+    (cd "${tmp}" && sha256sum --check --strict SHA256SUMS) || die "sha256 mismatch; nothing changed"
+    src="$(ls "${tmp}"/HX-Erabu-*-x86_64.AppImage)"
+    is_appimage "${src}" || die "${src##*/} is not a type 2 AppImage"
+    if [[ -f "${APPIMAGE}" ]] && cmp -s "${src}" "${APPIMAGE}"; then
+        log "${APPIMAGE} is already ${src##*/}"
+    else
+        chmod 0755 "${src}"
+        self_test "${src}" || die "${src##*/} failed its self test; nothing changed"
+        mkdir -p "${APPS_DIR}"
+        if [[ -f "${APPIMAGE}" ]]; then
+            log "keep the current AppImage as ${PREV}"
+            ln -f "${APPIMAGE}" "${PREV}"
+        fi
+        log "${src##*/} -> ${APPIMAGE}"
+        put "${APPIMAGE}" 0755 < "${src}"
+    fi
+    put "${BIN_DIR}/hx-erabu-setup" 0755 < "${tmp}/hx-erabu-setup.sh"
+    integrate
+    echo "now: $(version_of "${APPIMAGE}"); back with: hx-erabu-setup rollback"
+    if systemctl --user -q is-active hx-erabu.service 2>/dev/null; then
+        echo "the running file chooser keeps the old build until it exits (or: systemctl --user restart hx-erabu.service)"
+    fi
+}
+
+rollback() {
+    [[ -f "${PREV}" ]] || die "no ${PREV} to roll back to"
+    is_appimage "${PREV}" || die "${PREV} is not a type 2 AppImage"
+    if [[ -f "${APPIMAGE}" ]]; then
+        # hard link first, so ${APPIMAGE} is never missing while the portal may start it
+        ln -f "${APPIMAGE}" "${APPIMAGE}.swap"
+        mv -f "${PREV}" "${APPIMAGE}"
+        mv -f "${APPIMAGE}.swap" "${PREV}"
+    else
+        mv -f "${PREV}" "${APPIMAGE}"
+    fi
+    log "${APPIMAGE} is $(version_of "${APPIMAGE}") again; rollback once more to undo"
+    integrate
+}
+
 status() {
     echo "routing: $(grep -s "^${KEY}=" "${PORTALS_CONF}" || echo 'none (system default: kde)')"
     echo "service: $(systemctl --user is-active hx-erabu.service 2>/dev/null || true) / fallback: $(systemctl --user is-active hx-erabu-fallback.service 2>/dev/null || true)"
@@ -182,5 +261,7 @@ case "${1:-}" in
     route) route "${2:-}" ;;
     status) status ;;
     uninstall) uninstall_all ;;
-    *) sed -n '2,19p' "${BASH_SOURCE[0]}"; exit 2 ;;
+    update) shift; update_all "$@" ;;
+    rollback) rollback ;;
+    *) sed -n '2,26p' "${BASH_SOURCE[0]:-$0}"; exit 2 ;;
 esac
