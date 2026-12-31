@@ -52,4 +52,12 @@ if(ERABU_BUILD_TESTS)
     set_target_properties(tst_browse PROPERTIES AUTOMOC ON)
     add_test(NAME tst_browse COMMAND tst_browse)
     set_tests_properties(tst_browse PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+
+    # the icon provider under Qt Quick's threaded loading
+    add_executable(tst_icons tests/tst_icons.cpp ImageProviders.cpp ImageProviders.h)
+    target_include_directories(tst_icons PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(tst_icons PRIVATE Erabu::Core Qt6::Quick Qt6::Test)
+    set_target_properties(tst_icons PROPERTIES AUTOMOC ON)
+    add_test(NAME tst_icons COMMAND tst_icons)
+    set_tests_properties(tst_icons PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 endif()

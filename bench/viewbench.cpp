@@ -146,6 +146,7 @@ int main(int argc, char *argv[])
     const qreal step = p.value(stepOpt).toDouble();
     QTextStream out(stdout);
 
+    erabu::ensureIconSearchPaths();
     if (QIcon::themeName().isEmpty() || QIcon::themeName() == QLatin1String("hicolor"))
         QIcon::setThemeName(QStringLiteral("breeze"));
     hxui::init(app);

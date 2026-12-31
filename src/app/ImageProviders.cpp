@@ -5,12 +5,16 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QIcon>
 #include <QImageReader>
 #include <QRunnable>
 #include <QStandardPaths>
+#include <QThread>
 #include <QThreadPool>
 #include <QUrl>
+
+#include <algorithm>
 
 namespace erabu {
 
@@ -61,6 +65,45 @@ private:
     QImage m_image;
 };
 
+// carries the rendered icon back: it lives on the requesting thread, so `done` reaches the response there, and a
+// response Qt Quick already deleted (cancelled) simply has no connection left
+class IconJob : public QObject
+{
+    Q_OBJECT
+signals:
+    void done(const QImage &image);
+};
+
+class IconResponse : public QQuickImageResponse
+{
+public:
+    IconResponse(const QString &name, int edge) : m_name(name)
+    {
+        auto *job = new IconJob;
+        connect(job, &IconJob::done, this, [this](const QImage &img) {
+            m_image = img;
+            emit finished();
+        });
+        QMetaObject::invokeMethod(
+            qApp,
+            [job, name, edge] {
+                emit job->done(renderThemeIcon(name, edge));
+                job->deleteLater();
+            },
+            Qt::QueuedConnection);
+    }
+    QQuickTextureFactory *textureFactory() const override { return QQuickTextureFactory::textureFactoryForImage(m_image); }
+    // a null icon is an Image.Error, not a silently blank Ready
+    QString errorString() const override
+    {
+        return m_image.isNull() ? QStringLiteral("no icon for %1 in theme %2").arg(m_name, QIcon::themeName()) : QString();
+    }
+
+private:
+    QString m_name;
+    QImage m_image;
+};
+
 } // namespace
 
 QString cachedThumbnail(const QString &path, int size)
@@ -79,20 +122,30 @@ QQuickImageResponse *ThumbProvider::requestImageResponse(const QString &id, cons
     return new ThumbResponse(QUrl::fromPercentEncoding(id.toUtf8()), requestedSize);
 }
 
-ThemeIconProvider::ThemeIconProvider() : QQuickImageProvider(QQuickImageProvider::Pixmap) {}
-
-QPixmap ThemeIconProvider::requestPixmap(const QString &id, QSize *size, const QSize &requestedSize)
+void ensureIconSearchPaths()
 {
-    const int edge = requestedSize.isValid() ? std::max(requestedSize.width(), requestedSize.height()) : 32;
-    QIcon icon = QIcon::fromTheme(id);
+    QStringList paths = QIcon::themeSearchPaths();
+    if (std::any_of(paths.cbegin(), paths.cend(), [](const QString &p) { return !p.isEmpty() && !p.startsWith(QLatin1Char(':')); }))
+        return;
+    paths += QStandardPaths::locateAll(QStandardPaths::GenericDataLocation, QStringLiteral("icons"), QStandardPaths::LocateDirectory);
+    QIcon::setThemeSearchPaths(paths);
+}
+
+QImage renderThemeIcon(const QString &name, int edge)
+{
+    Q_ASSERT(QThread::currentThread() == qApp->thread());
+    QIcon icon = QIcon::fromTheme(name);
     if (icon.isNull()) {
-        const QString generic = id.section(QLatin1Char('-'), 0, 0) + QStringLiteral("-x-generic");
+        const QString generic = name.section(QLatin1Char('-'), 0, 0) + QStringLiteral("-x-generic");
         icon = QIcon::fromTheme(generic, QIcon::fromTheme(QStringLiteral("text-x-generic")));
     }
-    const QPixmap pm = icon.pixmap(edge, edge);
-    if (size)
-        *size = pm.size();
-    return pm;
+    return icon.pixmap(edge, edge).toImage();
+}
+
+QQuickImageResponse *ThemeIconProvider::requestImageResponse(const QString &id, const QSize &requestedSize)
+{
+    const int edge = requestedSize.isValid() ? std::max(requestedSize.width(), requestedSize.height()) : 32;
+    return new IconResponse(id, edge);
 }
 
 } // namespace erabu
