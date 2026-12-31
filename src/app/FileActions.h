@@ -1,0 +1,164 @@
+// The file manager's actions for QML (singleton FileActions): the context menu of a click (built from the
+// MenuRegistry table, extensions included), the clipboard shared with Dolphin, file jobs on worker threads shown
+// in a TaskPanel model, the name-conflict question, undo, open with, the terminal and the properties of items.
+// The view does what only it can (rename in place, select, sort, open): those actions come back as viewRequested
+#pragma once
+
+#include "FileJob.h"
+#include "MenuRegistry.h"
+#include "MimeApps.h"
+
+#include <QAbstractListModel>
+#include <QElapsedTimer>
+#include <QPointer>
+#include <QQmlEngine>
+
+#include <functional>
+#include <memory>
+
+namespace erabu {
+
+// the rows TaskPanel shows: title, progress (-1 unknown), detail, state, canUndo, iconName
+class JobsModel : public QAbstractListModel
+{
+    Q_OBJECT
+public:
+    enum Role { TitleRole = Qt::UserRole + 1, ProgressRole, DetailRole, StateRole, CanUndoRole, IconNameRole };
+    struct Row
+    {
+        quint64 id = 0;
+        QString title;
+        double progress = -1;
+        QString detail;
+        QString state = QStringLiteral("running");
+        bool canUndo = false;
+        QString iconName;
+    };
+    using QAbstractListModel::QAbstractListModel;
+    int rowCount(const QModelIndex &parent = {}) const override { return parent.isValid() ? 0 : int(m_rows.size()); }
+    QVariant data(const QModelIndex &index, int role) const override;
+    QHash<int, QByteArray> roleNames() const override;
+
+    void add(const Row &row);
+    void update(const Row &row);
+    void remove(quint64 id);
+    int indexOf(quint64 id) const;
+    const Row &at(int i) const { return m_rows.at(i); }
+
+private:
+    QList<Row> m_rows;
+};
+
+class FileActions : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    QML_SINGLETON
+    Q_PROPERTY(bool canUndo READ canUndo NOTIFY undoChanged)
+    Q_PROPERTY(QString undoText READ undoText NOTIFY undoChanged)
+    Q_PROPERTY(bool clipboardHasFiles READ clipboardHasFiles NOTIFY clipboardChanged)
+    Q_PROPERTY(erabu::JobsModel *jobs READ jobs CONSTANT)
+    Q_PROPERTY(QString jobsSummary READ jobsSummary NOTIFY jobsChanged)
+    Q_PROPERTY(QVariantMap conflict READ conflict NOTIFY conflictChanged)
+
+public:
+    using Launcher = std::function<bool(const QStringList &argv, const QString &workingDir)>;
+
+    explicit FileActions(QObject *parent = nullptr);
+    ~FileActions() override;
+    static void setInstance(FileActions *a);
+    static FileActions *instance();
+    static FileActions *create(QQmlEngine *, QJSEngine *);
+
+    // the action table: extensions add theirs here (see docs/context-menu.md)
+    MenuRegistry &registry() { return m_registry; }
+    // how programs start (default QProcess::startDetached; tests record instead)
+    void setLauncher(Launcher l) { m_launch = std::move(l); }
+    void setMimeApps(std::unique_ptr<MimeApps> apps) { m_apps = std::move(apps); }
+
+    bool canUndo() const { return !m_undo.isEmpty(); }
+    QString undoText() const;
+    bool clipboardHasFiles() const;
+    JobsModel *jobs() { return &m_jobs; }
+    QString jobsSummary() const;
+    QVariantMap conflict() const;
+
+    // view: { folder, paths: [...], showHidden, sortKey, ascending, rowCount, hasTabs }; empty paths = empty space
+    MenuContext contextFor(const QVariantMap &view) const;
+    // the entries for the menu of this click, as Menu.model; remembers the context for trigger()
+    Q_INVOKABLE QVariantList menu(const QVariantMap &view);
+    // runs a menu entry ("id" or "id/child") with the context of the last menu()
+    Q_INVOKABLE bool trigger(const QString &id);
+    // runs an action for a shortcut: false when it is not available here (the key goes on)
+    Q_INVOKABLE bool run(const QString &id, const QVariantMap &view);
+
+    Q_INVOKABLE void copy(const QStringList &paths, bool cut);
+    Q_INVOKABLE void paste(const QString &folder);
+    Q_INVOKABLE void rename(const QString &path, const QString &newName);
+    Q_INVOKABLE void trash(const QStringList &paths);
+    Q_INVOKABLE void deleteForGood(const QStringList &paths);
+    Q_INVOKABLE void create(const QString &folder, bool folderNotFile);
+    // drops from other programs or the view: copy, or move when move is true
+    Q_INVOKABLE void transfer(const QStringList &paths, const QString &folder, bool move);
+    Q_INVOKABLE void openWith(const QString &appId, const QStringList &paths);
+    Q_INVOKABLE void openTerminal(const QString &folder);
+    Q_INVOKABLE void undo();
+    Q_INVOKABLE void answerConflict(const QString &choice, bool all); // keepBoth | overwrite | skip | cancel
+    Q_INVOKABLE void cancelJob(int row);
+    Q_INVOKABLE void pauseJob(int row, bool paused);
+    Q_INVOKABLE void undoJob(int row);
+    // what the properties dialog shows at once; the size of folders follows as propertiesMeasured
+    Q_INVOKABLE QVariantMap properties(const QStringList &paths);
+    Q_INVOKABLE void stopMeasuring();
+
+    JobSpec lastSpec() const { return m_lastSpec; } // tests
+
+signals:
+    void undoChanged();
+    void clipboardChanged();
+    void jobsChanged();
+    void conflictChanged();
+    // an action the view carries out: open, openNewTab, rename, selectAll, invertSelection, properties,
+    // confirmDelete (paths), sortBy (arg: name | size | modified | ascending | descending), showHidden
+    void viewRequested(const QString &id, const QStringList &paths, const QString &arg);
+    // files changed in these folders (reload them); select names there when the listing has them
+    void changed(const QStringList &folders, const QStringList &select, bool renameFirst);
+    void message(const QString &text, const QString &kind, bool undoable);
+    void propertiesMeasured(qint64 bytes, int files, int folders, bool done);
+
+private:
+    struct Running;
+    void act(const QString &id, const MenuContext &c, const QString &child);
+    quint64 start(const JobSpec &spec, const QString &title, const QString &icon);
+    void finished(quint64 id, const JobResult &r);
+    void progressed(quint64 id, const JobProgress &p);
+    QList<MenuEntry> openWithEntries(const MenuContext &c) const;
+    bool launch(const QStringList &argv, const QString &wd);
+    void openWithOther(const QStringList &paths);
+    MimeApps &apps() const;
+
+    MenuRegistry m_registry;
+    MenuContext m_last;
+    Launcher m_launch;
+    mutable std::unique_ptr<MimeApps> m_apps;
+    JobsModel m_jobs;
+    QHash<quint64, Running *> m_running;
+    quint64 m_nextId = 1;
+    struct Undo
+    {
+        QString text;
+        QList<UndoOp> ops;
+        quint64 job = 0;
+    };
+    QList<Undo> m_undo;
+    struct Question
+    {
+        quint64 job;
+        QString source, target;
+    };
+    QList<Question> m_questions;
+    std::shared_ptr<std::atomic_bool> m_measureStop;
+    JobSpec m_lastSpec;
+};
+
+} // namespace erabu

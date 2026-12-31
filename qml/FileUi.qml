@@ -1,0 +1,272 @@
+// The file manager's menus and dialogs around the folder view: the context menu (FileActions builds the entries,
+// HX-UI's Menu draws them), file-operation keys, the name-conflict question, delete confirmations, properties,
+// the task panel and toasts with 撤销. The view (DetailList or ThumbnailGrid) is given as `view`
+import QtQuick
+import QtQuick.Layouts
+import HxUi
+import HxErabu
+
+Item {
+    id: ui
+    property var view: null
+    property var activate: null // function(row): what Enter / double-click does in Main.qml
+    readonly property bool menuOpen: menu.visible
+
+    function paths() {
+        if (!view)
+            return [];
+        return view.selection.map(i => Picker.files.get(i).path);
+    }
+    function state(list) {
+        return { folder: Picker.folder, paths: list, showHidden: Picker.showHidden, sortKey: Picker.files.sortKey,
+                 ascending: Picker.files.ascending, rowCount: Picker.files.count, hasTabs: false };
+    }
+    function popup(index, x, y) {
+        menu.model = FileActions.menu(state(index < 0 ? [] : paths()));
+        menu.popup(view, x, y);
+    }
+    function run(id) { return FileActions.run(id, state(paths())); }
+    // file keys on the view; true when handled
+    function key(e) {
+        const ctrl = e.modifiers & Qt.ControlModifier, shift = e.modifiers & Qt.ShiftModifier, alt = e.modifiers & Qt.AltModifier;
+        let id = "";
+        if (ctrl && !shift && !alt && e.key === Qt.Key_C) id = "copy";
+        else if (ctrl && !shift && !alt && e.key === Qt.Key_X) id = "cut";
+        else if (ctrl && !shift && !alt && e.key === Qt.Key_V) { FileActions.paste(Picker.folder); return true; }
+        else if (ctrl && alt && e.key === Qt.Key_C) id = "copyPath";
+        else if (e.key === Qt.Key_Delete) id = shift ? "delete" : "trash";
+        else if (ctrl && shift && e.key === Qt.Key_N) { FileActions.create(Picker.folder, true); return true; }
+        else if (ctrl && shift && e.key === Qt.Key_A) id = "invertSelection";
+        else if (alt && (e.key === Qt.Key_Return || e.key === Qt.Key_Enter)) id = "properties";
+        else if (shift && e.key === Qt.Key_F4) id = "terminal";
+        if (id === "")
+            return false;
+        if (id === "properties" && paths().length === 0) {
+            FileActions.run(id, state([]));
+            return true;
+        }
+        if (id === "terminal" && paths().length !== 1)
+            return FileActions.run(id, state([]));
+        return run(id);
+    }
+    function rowOf(path) { return Picker.files.indexOfName(path.slice(path.lastIndexOf("/") + 1)); }
+    function invert() {
+        const sel = {};
+        view.selection.forEach(i => sel[i] = true);
+        const rows = [];
+        for (let i = 0; i < Picker.files.count; ++i)
+            if (!sel[i]) rows.push(i);
+        view.kit.set(rows);
+    }
+
+    Menu {
+        id: menu
+        onTriggered: id => FileActions.trigger(id)
+    }
+
+    // after a job: reload the folder and select what it made (and rename a new folder or file in place)
+    QtObject {
+        id: pending
+        property var names: []
+        property bool rename: false
+        function apply() {
+            if (!ui.view || names.length === 0)
+                return;
+            const rows = Picker.files.rowsOfNames(names);
+            if (rows.length < names.length && Picker.files.loading)
+                return;
+            ui.view.clearSelection();
+            rows.forEach((r, k) => ui.view.select(r, k === 0 ? Qt.NoModifier : Qt.ControlModifier));
+            if (rows.length > 0) {
+                ui.view.positionViewAtIndex(rows[0], ListView.Contain);
+                if (rename)
+                    ui.view.renameIndex = rows[0];
+            }
+            names = [];
+            rename = false;
+        }
+    }
+    Connections {
+        target: Picker.files
+        // later: KeepSelection puts the old selection back on reordered() first
+        function onSettled() { Qt.callLater(pending.apply); }
+        function onListed() { Qt.callLater(pending.apply); }
+        function onReordered() { Qt.callLater(pending.apply); }
+    }
+
+    Connections {
+        target: FileActions
+        function onChanged(folders, select, renameFirst) {
+            if (folders.indexOf(Picker.folder) < 0 && !Picker.folder.startsWith("recent:"))
+                return;
+            pending.names = folders.indexOf(Picker.folder) >= 0 ? select : [];
+            pending.rename = renameFirst;
+            Picker.files.reload();
+        }
+        function onMessage(text, kind, undoable) {
+            if (undoable)
+                toaster.show(text, kind, 6000, qsTr("撤销"), () => FileActions.undo());
+            else
+                toaster.show(text, kind, kind === "error" ? 6000 : 2500);
+        }
+        function onViewRequested(id, list, arg) {
+            switch (id) {
+            case "open":
+                if (list.length === 1 && ui.activate) ui.activate(ui.rowOf(list[0]));
+                else Picker.accept(list);
+                break;
+            case "rename":
+                if (ui.view && list.length === 1) ui.view.renameIndex = ui.rowOf(list[0]);
+                break;
+            case "selectAll":
+                if (ui.view) ui.view.selectAll();
+                break;
+            case "invertSelection":
+                if (ui.view) ui.invert();
+                break;
+            case "sortBy":
+                if (arg === "ascending" || arg === "descending") Picker.sortBy(Picker.files.sortKey, arg === "ascending");
+                else Picker.sortBy(arg, arg === Picker.files.sortKey ? Picker.files.ascending : arg === "name");
+                break;
+            case "showHidden":
+                Picker.showHidden = !Picker.showHidden;
+                break;
+            case "properties":
+                props.show(list);
+                break;
+            case "confirmDelete":
+            case "confirmDeleteNoTrash":
+                del.paths = list;
+                del.noTrash = id === "confirmDeleteNoTrash";
+                del.open();
+                break;
+            }
+        }
+        function onConflictChanged() {
+            if (FileActions.conflict.source !== undefined) {
+                if (!conflict.visible) { conflict.all = false; conflict.open(); }
+            } else if (conflict.visible) {
+                conflict.answered = true;
+                conflict.close();
+            }
+        }
+    }
+
+    Shortcut { sequences: [StandardKey.Undo]; enabled: FileActions.canUndo; onActivated: FileActions.undo() }
+    // ahead of the view's own Enter (which opens the file)
+    Shortcut {
+        sequences: ["Alt+Return", "Alt+Enter"]
+        enabled: !!ui.view && ui.view.activeFocus && ui.view.renameIndex < 0
+        onActivated: ui.key({ key: Qt.Key_Return, modifiers: Qt.AltModifier })
+    }
+
+    ConfirmDialog {
+        id: del
+        property var paths: []
+        property bool noTrash: false
+        title: noTrash ? qsTr("这个位置没有回收站") : qsTr("永久删除?")
+        text: (paths.length === 1 ? qsTr("“%1”").arg(paths[0].slice(paths[0].lastIndexOf("/") + 1)) : qsTr("%1 项").arg(paths.length))
+              + (noTrash ? qsTr(" 不能移到回收站。要永久删除吗? 删除后无法恢复。") : qsTr(" 将被永久删除, 无法恢复。"))
+        confirmText: qsTr("永久删除")
+        danger: true
+        onAccepted: FileActions.deleteForGood(paths)
+    }
+
+    Dialog {
+        id: conflict
+        property bool all: false
+        property bool answered: false
+        readonly property var c: FileActions.conflict
+        title: qsTr("“%1” 已经存在").arg(c.name || "")
+        iconName: "triangle-alert"
+        iconColor: Theme.warning
+        dialogWidth: 460
+        text: c.pending > 1 ? qsTr("在 %1 里。还有 %2 个冲突等待处理。").arg(c.folder || "").arg(c.pending - 1)
+                            : qsTr("在 %1 里。").arg(c.folder || "")
+        onOpened: answered = false
+        onClosed: if (!answered && FileActions.conflict.source !== undefined) FileActions.answerConflict("skip", false)
+        function reply(choice) { answered = true; FileActions.answerConflict(choice, all); if (FileActions.conflict.source === undefined) close(); }
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: Theme.space1
+            KeyValueRow { Layout.fillWidth: true; key: qsTr("要放入的"); value: [conflict.c.sourceSize, conflict.c.sourceTime].filter(x => x).join(" · ") + (conflict.c.newer ? qsTr(" (较新)") : "") }
+            KeyValueRow { Layout.fillWidth: true; key: qsTr("已有的"); value: [conflict.c.targetSize, conflict.c.targetTime].filter(x => x).join(" · ") }
+            RowLayout {
+                spacing: Theme.space2
+                ToggleSwitch { id: allSwitch; checked: conflict.all; onToggled: conflict.all = checked }
+                Text { text: qsTr("其余冲突也这样处理"); color: Theme.mutedForeground; font.pixelSize: Theme.fontSmall }
+            }
+        }
+        buttons: [
+            Button { text: qsTr("取消"); kind: "ghost"; onClicked: conflict.reply("cancel") },
+            Button { text: qsTr("跳过 (3)"); onClicked: conflict.reply("skip") },
+            Button { text: qsTr("覆盖 (2)"); kind: "danger"; onClicked: conflict.reply("overwrite") },
+            Button { text: qsTr("保留两者 (1)"); kind: "primary"; onClicked: conflict.reply("keepBoth") }
+        ]
+        Shortcut { enabled: conflict.visible; sequence: "1"; onActivated: conflict.reply("keepBoth") }
+        Shortcut { enabled: conflict.visible; sequence: "2"; onActivated: conflict.reply("overwrite") }
+        Shortcut { enabled: conflict.visible; sequence: "3"; onActivated: conflict.reply("skip") }
+    }
+
+    Dialog {
+        id: props
+        property var info: ({})
+        property string sizeText: ""
+        title: info.name || ""
+        iconName: info.icon || "info"
+        dialogWidth: 460
+        function show(list) {
+            info = FileActions.properties(list);
+            sizeText = info.size || "";
+            open();
+        }
+        onClosed: FileActions.stopMeasuring()
+        Connections {
+            target: FileActions
+            function onPropertiesMeasured(bytes, files, folders) {
+                props.sizeText = Qt.locale().formattedDataSize(bytes, 1, Locale.DataSizeTraditionalFormat)
+                    + qsTr(" (%1 字节) · %2 个文件, %3 个文件夹").arg(Number(bytes).toLocaleString(Qt.locale(), "f", 0)).arg(files).arg(folders);
+            }
+        }
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: Theme.space1
+            KeyValueRow { Layout.fillWidth: true; visible: !!props.info.type; key: qsTr("类型"); value: props.info.type || "" }
+            KeyValueRow { Layout.fillWidth: true; key: qsTr("位置"); value: props.info.location || ""; mono: true; copyable: true }
+            KeyValueRow { Layout.fillWidth: true; visible: !!props.info.linkTarget; key: qsTr("指向"); value: props.info.linkTarget || ""; mono: true }
+            KeyValueRow { Layout.fillWidth: true; key: qsTr("大小"); value: props.sizeText; wrap: true }
+            KeyValueRow { Layout.fillWidth: true; visible: !!props.info.modified; key: qsTr("修改时间"); value: props.info.modified || "" }
+            KeyValueRow { Layout.fillWidth: true; visible: !!props.info.accessed; key: qsTr("访问时间"); value: props.info.accessed || "" }
+            KeyValueRow { Layout.fillWidth: true; visible: !!props.info.created; key: qsTr("创建时间"); value: props.info.created || "" }
+            KeyValueRow { Layout.fillWidth: true; visible: !!props.info.permissions; key: qsTr("权限"); value: props.info.permissions || ""; mono: true }
+            KeyValueRow { Layout.fillWidth: true; visible: !!props.info.owner; key: qsTr("所有者"); value: props.info.owner || ""; mono: true }
+        }
+        buttons: [ Button { kind: "primary"; text: qsTr("关闭"); onClicked: props.close() } ]
+    }
+
+    Rectangle {
+        id: tasks
+        visible: panel.count > 0
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.margins: Theme.space3
+        width: 360
+        height: panel.implicitHeight + Theme.space2 * 2
+        radius: Theme.radiusLg
+        color: Theme.popover
+        border.color: Theme.border
+        TaskPanel {
+            id: panel
+            anchors.fill: parent
+            anchors.margins: Theme.space2
+            model: FileActions.jobs
+            summary: FileActions.jobsSummary
+            onCancelRequested: i => FileActions.cancelJob(i)
+            onPauseRequested: i => FileActions.pauseJob(i, true)
+            onResumeRequested: i => FileActions.pauseJob(i, false)
+            onUndoRequested: i => FileActions.undoJob(i)
+        }
+    }
+
+    Toaster { id: toaster }
+}

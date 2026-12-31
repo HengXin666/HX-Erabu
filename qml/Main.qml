@@ -32,6 +32,14 @@ AppWindow {
         if (r === "navigated" && view.item)
             view.item.forceActiveFocus();
     }
+    // files let go on the view: into the folder row under them (i >= 0) or this folder; Shift moves
+    function dropFiles(i, urls, action) {
+        const paths = urls.map(u => decodeURIComponent(u.toString().replace(/^file:\/\//, ""))).filter(p => p.startsWith("/"));
+        if (i < 0 && view.item && view.item.draggingOut)
+            return; // our own files let go beside themselves
+        const target = i >= 0 ? Picker.files.get(i).path : Picker.folder;
+        FileActions.transfer(paths, target, action === Qt.MoveAction);
+    }
     function selectForShot(i) { if (view.item) view.item.select(i, 0); }
     function activate(index) {
         const e = Picker.files.get(index);
@@ -152,6 +160,8 @@ AppWindow {
                     anchors.margins: Picker.view === "grid" ? Theme.space2 : 0
                     sourceComponent: Picker.view === "grid" ? gridView : listView
                     onLoaded: pendingReveal.tryNow()
+                    // file keys the view leaves unhandled (Ctrl+C / X / V, Delete, Alt+Enter ...)
+                    Keys.onPressed: e => e.accepted = fileUi.key(e)
                 }
                 EmptyState {
                     anchors.centerIn: parent
@@ -162,8 +172,15 @@ AppWindow {
                          : search.text !== "" ? qsTr("没有匹配 “%1” 的文件").arg(search.text) : qsTr("空文件夹")
                     text: Picker.files.hiddenCount > 0 && !Picker.showHidden ? qsTr("%1 个隐藏项, Ctrl+H 显示").arg(Picker.files.hiddenCount) : ""
                 }
+                FileUi {
+                    id: fileUi
+                    anchors.fill: parent
+                    view: view.item
+                    activate: i => win.activate(i)
+                }
                 DropArea {
                     anchors.fill: parent
+                    enabled: !view.item || !view.item.acceptDrops
                     keys: ["text/uri-list"]
                     onDropped: drop => {
                         if (!drop.hasUrls) return;
@@ -225,6 +242,13 @@ AppWindow {
             dragData: rows => ({ "text/uri-list": rows.map(i => Picker.files.get(i).url.toString()).join("\r\n") })
             onSortRequested: (key, asc) => Picker.sortBy(key, asc)
             onActivated: i => win.activate(i)
+            renamable: !Picker.folder.startsWith("recent:")
+            folderRole: "isDir"
+            typeAheadRole: "name"
+            onContextRequested: (i, x, y) => fileUi.popup(i, x, y)
+            onRenameCommitted: (i, text) => FileActions.rename(Picker.files.get(i).path, text)
+            acceptDrops: !Picker.folder.startsWith("recent:")
+            onDropOnIndex: (i, urls, action) => win.dropFiles(i, urls, action)
             onCurrentIndexChanged: if (!keep.moving && Picker.mode === "save" && currentIndex >= 0 && !Picker.files.get(currentIndex).isDir) Picker.currentName = Picker.files.get(currentIndex).name
         }
     }
@@ -240,6 +264,13 @@ AppWindow {
             fillMode: Image.PreserveAspectFit
             multiSelect: Picker.multiple
             onActivated: i => win.activate(i)
+            renamable: !Picker.folder.startsWith("recent:")
+            folderRole: "isDir"
+            typeAheadRole: "name"
+            onContextRequested: (i, x, y) => fileUi.popup(i, x, y)
+            onRenameCommitted: (i, text) => FileActions.rename(Picker.files.get(i).path, text)
+            acceptDrops: !Picker.folder.startsWith("recent:")
+            onDropOnIndex: (i, urls, action) => win.dropFiles(i, urls, action)
             onCurrentIndexChanged: if (!keep.moving && Picker.mode === "save" && currentIndex >= 0 && !Picker.files.get(currentIndex).isDir) Picker.currentName = Picker.files.get(currentIndex).name
         }
     }
