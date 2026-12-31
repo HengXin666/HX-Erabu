@@ -13,6 +13,7 @@
 #include "DBusPlain.h"
 #include "DesktopFiles.h"
 #include "ExtractCli.h"
+#include "FileActions.h"
 #include "SecretService.h"
 #include "ImageProviders.h"
 #include "PickCli.h"
@@ -125,6 +126,8 @@ int main(int argc, char *argv[])
 
     erabu::Picker picker(erabu::ViewStore::defaultFile());
     erabu::Picker::setInstance(&picker);
+    erabu::FileActions actions;
+    erabu::FileActions::setInstance(&actions);
     QQmlApplicationEngine engine;
     QQuickWindow *window = loadUi(engine);
     picker.setWindow(window);
