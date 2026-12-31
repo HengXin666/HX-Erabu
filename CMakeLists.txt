@@ -30,10 +30,10 @@ if(ERABU_BUILD_TESTS)
     enable_testing()
 endif()
 
+include(cmake/HxUiQt.cmake)
 add_subdirectory(src/core)
 
 if(ERABU_BUILD_APP)
-    include(cmake/HxUiQt.cmake)
     add_subdirectory(src/app)
     if(ERABU_BUILD_BENCH)
         add_subdirectory(bench)

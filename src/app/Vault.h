@@ -18,6 +18,9 @@ class Vault : public QAbstractListModel
     Q_PROPERTY(bool enabled READ enabled WRITE setEnabled NOTIFY enabledChanged)
     Q_PROPERTY(QString storeName READ storeName NOTIFY changed)
     Q_PROPERTY(int count READ count NOTIFY changed)
+    // "" or why nothing can be changed: "newer" (a newer HX-Erabu wrote it), "unreadable" (a keyring secret that
+    // does not parse)
+    Q_PROPERTY(QString readOnly READ readOnly NOTIFY changed)
 
 public:
     enum Roles { PasswordRole = Qt::UserRole + 1, NoteRole, WhereRole, SuccessesRole, LastUsedRole, AddedRole };
@@ -35,6 +38,7 @@ public:
     bool enabled() const;
     void setEnabled(bool on);
     QString storeName() const;
+    QString readOnly() const { return vault().readOnlyReason(); }
     int count() const { return int(m_records.size()); }
 
     Q_INVOKABLE void reload();

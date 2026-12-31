@@ -1,7 +1,13 @@
 # HX-UI-Qt pinned by tag. It lives next to HX-Erabu under the same GitHub owner: the URL comes from this repo's
 # origin, so no owner name is written here. CI passes -DHXUI_GIT; a local checkout: -DFETCHCONTENT_SOURCE_DIR_HXUIQT=...
-# found here, before HX-UI-Qt, so its targets are not defined twice
-find_package(Qt6 6.8 REQUIRED COMPONENTS Network Quick QuickControls2)
+# erabucore links HxUi::UpdateCore (StateFile); without the app (fuzz) only that library is built.
+# Qt is found here, before HX-UI-Qt, so its targets are not defined twice
+if(ERABU_BUILD_APP)
+    find_package(Qt6 6.8 REQUIRED COMPONENTS Network Quick QuickControls2)
+else()
+    find_package(Qt6 6.8 REQUIRED COMPONENTS Network)
+    set(HXUI_UPDATE_CORE_ONLY ON CACHE BOOL "" FORCE)
+endif()
 
 set(_hxui_default "")
 find_package(Git QUIET)
@@ -21,6 +27,6 @@ endif()
 include(FetchContent)
 FetchContent_Declare(HxUiQt
     GIT_REPOSITORY ${HXUI_GIT}
-    GIT_TAG        v0.19.0
+    GIT_TAG        v0.21.0
     GIT_SHALLOW    TRUE)
 FetchContent_MakeAvailable(HxUiQt)

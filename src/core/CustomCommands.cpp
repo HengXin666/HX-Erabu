@@ -1,12 +1,6 @@
 #include "CustomCommands.h"
 
-#include <QDir>
-#include <QFile>
-#include <QFileInfo>
 #include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QSaveFile>
 #include <QStandardPaths>
 
 namespace erabu {
@@ -19,9 +13,15 @@ const struct
     const char *name;
 } kTargetNames[] = {{MenuTarget::Empty, "empty"}, {MenuTarget::File, "file"}, {MenuTarget::Folder, "folder"}, {MenuTarget::Multi, "multi"}};
 
+const QStringList kCommandKeys = {QStringLiteral("name"), QStringLiteral("command"), QStringLiteral("targets"),
+                                  QStringLiteral("mimeTypes"), QStringLiteral("icon")};
+
 } // namespace
 
-CustomCommands::CustomCommands(QString file) : m_file(std::move(file)) {}
+CustomCommands::CustomCommands(QString file)
+    : m_file(std::move(file), schema, {QStringLiteral("commands")}, QStringLiteral("version"))
+{
+}
 
 QString CustomCommands::defaultFile()
 {
@@ -31,13 +31,12 @@ QString CustomCommands::defaultFile()
 bool CustomCommands::load()
 {
     m_commands.clear();
-    QFile f(m_file);
-    if (!f.open(QIODevice::ReadOnly))
+    // version 0 has the same shape
+    const auto loaded = m_file.load();
+    m_readOnly = loaded.status == hxui::update::StateFile::Status::Newer;
+    if (loaded.status == hxui::update::StateFile::Status::Missing || loaded.status == hxui::update::StateFile::Status::Corrupt)
         return false;
-    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
-    if (!doc.isObject())
-        return false;
-    for (const QJsonValue &v : doc.object().value(QStringLiteral("commands")).toArray()) {
+    for (const QJsonValue &v : loaded.data.value(QStringLiteral("commands")).toArray()) {
         const QJsonObject o = v.toObject();
         CustomCommand c;
         c.name = o.value(QStringLiteral("name")).toString().trimmed();
@@ -59,13 +58,18 @@ bool CustomCommands::load()
             c.mimeTypes.append(m.toString());
         if (o.contains(QStringLiteral("icon")))
             c.icon = o.value(QStringLiteral("icon")).toString();
+        for (auto it = o.constBegin(); it != o.constEnd(); ++it)
+            if (!kCommandKeys.contains(it.key()))
+                c.unknown.insert(it.key(), it.value());
         m_commands.append(c);
     }
     return true;
 }
 
-bool CustomCommands::save() const
+bool CustomCommands::save()
 {
+    if (m_readOnly)
+        return false;
     QJsonArray list;
     for (const CustomCommand &c : m_commands) {
         QJsonArray targets;
@@ -73,18 +77,16 @@ bool CustomCommands::save() const
             if (c.targets & MenuTargets(n.target))
                 targets.append(QLatin1String(n.name));
         }
-        QJsonObject o{{QStringLiteral("name"), c.name}, {QStringLiteral("command"), c.command},
-                      {QStringLiteral("targets"), targets}, {QStringLiteral("icon"), c.icon}};
+        QJsonObject o = c.unknown;
+        o.insert(QStringLiteral("name"), c.name);
+        o.insert(QStringLiteral("command"), c.command);
+        o.insert(QStringLiteral("targets"), targets);
+        o.insert(QStringLiteral("icon"), c.icon);
         if (!c.mimeTypes.isEmpty())
             o.insert(QStringLiteral("mimeTypes"), QJsonArray::fromStringList(c.mimeTypes));
         list.append(o);
     }
-    QDir().mkpath(QFileInfo(m_file).absolutePath());
-    QSaveFile f(m_file);
-    if (!f.open(QIODevice::WriteOnly))
-        return false;
-    f.write(QJsonDocument(QJsonObject{{QStringLiteral("commands"), list}}).toJson(QJsonDocument::Indented));
-    return f.commit();
+    return m_file.save(QJsonObject{{QStringLiteral("commands"), list}});
 }
 
 QList<int> CustomCommands::applicable(const MenuContext &context) const

@@ -1,4 +1,4 @@
-# erabucore: request parsing, filters, KDE file readers, folder listing, file jobs, trash, menus, open-with, desktop integration files, the archive engine and writer; Qt Core (+ libarchive), unit tested
+# erabucore: request parsing, filters, KDE file readers, folder listing, file jobs, trash, menus, open-with, desktop integration files, the archive engine and writer; Qt Core (+ libarchive; HX-UI-Qt UpdateCore for the versioned state files), unit tested
 add_library(erabucore STATIC
     ArchiveCache.cpp ArchiveCache.h
     ArchiveIndex.cpp ArchiveIndex.h
@@ -35,6 +35,6 @@ find_package(LibArchive 3.6 REQUIRED)
 find_package(LibLZMA REQUIRED)
 find_package(Threads REQUIRED)
 find_package(ZLIB REQUIRED) # zip pseudo-encryption check inflates a few KiB
-target_link_libraries(erabucore PUBLIC Qt6::Core PRIVATE LibArchive::LibArchive LibLZMA::LibLZMA Threads::Threads ZLIB::ZLIB)
+target_link_libraries(erabucore PUBLIC Qt6::Core HxUi::UpdateCore PRIVATE LibArchive::LibArchive LibLZMA::LibLZMA Threads::Threads ZLIB::ZLIB)
 set_target_properties(erabucore PROPERTIES AUTOMOC ON AUTORCC ON POSITION_INDEPENDENT_CODE ON)
 target_compile_options(erabucore PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra -Wpedantic>)

@@ -338,7 +338,8 @@ QString sevenZipPath();
 // Every password the user typed or saved, with where it worked: archive keys (hash of size + first/last 64 KiB, so a
 // renamed or moved archive still matches), folders, success count, last use, and the user's note. Stored as one
 // secret in the Secret Service (KWallet / GNOME Keyring) when the app installs a SecretStore, else in
-// $XDG_DATA_HOME/hx-erabu/password-vault.json (0600). Never logged. Thread safe.
+// $XDG_DATA_HOME/hx-erabu/password-vault.json (0600). Never logged. Thread safe. Versioned ("version": 1): see
+// Vault.cpp for what a newer or broken vault does.
 //
 // The switch (enabled) defaults to ON: the passwords are only the user's own, kept in their keyring, and an archive
 // from a share site the user already opened once is the common case; off = nothing is recorded and nothing is tried.
@@ -383,8 +384,11 @@ public:
     void remove(const QString &password);
     void recordSuccess(const QString &password, const Detection &d);    // also adds it
     bool exportTo(const QString &file) const;  // JSON (0600), or text: one "password<TAB>note" per line by suffix .txt
-    int importFrom(const QString &file);       // both of the above; returns records added
+    int importFrom(const QString &file);       // both of the above; returns records added (-1: read-only)
     QString storeName() const;
+    // Not empty while the vault is read-only, and nothing above changes it: "newer" (written by a newer HX-Erabu) or
+    // "unreadable" (a keyring secret that does not parse; left as it is)
+    QString readOnlyReason() const;
 
     // The sniffing order: this archive's record → succeeded in the same folder → similar archive names / same
     // source → the archive comment and 密码*.txt-style hint files beside it → the rest by successes then last use.
