@@ -4,6 +4,7 @@
 #include "IconTheme.h"
 #include "Mounts.h"
 
+#include <QDBusConnection>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
@@ -28,23 +29,6 @@ namespace {
 
 Picker *s_instance = nullptr;
 
-// Lucide names for the freedesktop icons KDE stores with each place
-QString lucideFor(const QString &icon, const QString &path)
-{
-    static const QHash<QString, QString> map = {
-        {QStringLiteral("user-home"), QStringLiteral("house")},           {QStringLiteral("user-desktop"), QStringLiteral("monitor")},
-        {QStringLiteral("folder-documents"), QStringLiteral("file-text")}, {QStringLiteral("folder-download"), QStringLiteral("download")},
-        {QStringLiteral("folder-downloads"), QStringLiteral("download")}, {QStringLiteral("folder-pictures"), QStringLiteral("image")},
-        {QStringLiteral("folder-images"), QStringLiteral("image")},       {QStringLiteral("folder-music"), QStringLiteral("file-music")},
-        {QStringLiteral("folder-videos"), QStringLiteral("film")},        {QStringLiteral("folder-root"), QStringLiteral("hard-drive")},
-        {QStringLiteral("drive-harddisk"), QStringLiteral("hard-drive")}, {QStringLiteral("user-trash"), QStringLiteral("trash")},
-        {QStringLiteral("folder-cloud"), QStringLiteral("cloud")},        {QStringLiteral("network-workgroup"), QStringLiteral("network")},
-    };
-    if (path == QLatin1String("/"))
-        return QStringLiteral("hard-drive");
-    return map.value(icon, QStringLiteral("folder"));
-}
-
 QVariantMap placeItem(const QString &label, const QString &path, const QString &icon, const QString &kind)
 {
     return {{QStringLiteral("label"), label}, {QStringLiteral("path"), path}, {QStringLiteral("icon"), icon},
@@ -65,15 +49,21 @@ Picker::Picker(const QString &viewStoreFile, QObject *parent)
     connect(&m_files, &FolderModel::folderChanged, this, &Picker::folderChanged);
     connect(&m_files, &FolderModel::showHiddenChanged, this, &Picker::showHiddenChanged);
 
-    // places and kdeglobals are replaced by rename: watch their folders, then re-add the files
-    for (const QString &f : {placesFile(), kdeglobalsFile()})
-        m_configWatch.addPath(QFileInfo(f).absolutePath());
+    // kdeglobals and GTK's bookmarks are replaced by rename: watch their folders, then re-add the files
+    m_configWatch.addPath(QFileInfo(kdeglobalsFile()).absolutePath());
+    m_configWatch.addPath(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/gtk-3.0"));
     connect(&m_configWatch, &QFileSystemWatcher::directoryChanged, this, [this] {
         loadPlaces();
         if (!active())
             m_files.setShowHidden(kdeShowHidden());
     });
     loadPlaces();
+
+    // a share gvfs mounts or unmounts changes no mount table: list again on each signal of gvfs's MountTracker,
+    // as Arke does (crates/platform/src/linux/gvfs_devices.rs:323 `watch`, any signal of the interface, from any
+    // sender and path). Event-only; with no session bus, or no gvfs on it, nothing ever arrives
+    QDBusConnection::sessionBus().connect(QString(), QString(), QStringLiteral("org.gtk.vfs.MountTracker"), QString(),
+                                          this, SLOT(gvfsMountsChanged()));
 
     m_mountsFd = ::open("/proc/self/mountinfo", O_RDONLY | O_CLOEXEC);
     if (m_mountsFd >= 0) {
@@ -162,42 +152,96 @@ bool Picker::eventFilter(QObject *watched, QEvent *event)
     }
 }
 
+// Arke's favorites on Linux: the tiles are the user's own folders that exist (Desktop, Downloads, Documents,
+// Pictures, Music, Videos; Arke settings/favorites.rs:13 `tiles`, platform/linux/shell.rs:94 `folder_places`),
+// named as Arke names them (crates/app/locales/browse.yml place.*); the list under them takes the folders bookmarked
+// in the file managers: GTK's bookmarks as Arke reads them (platform/linux/bookmarks.rs); Arke reads no KDE places
+// file, so Dolphin's user-places.xbel is not listed
 void Picker::loadPlaces()
 {
-    QVariantList out;
-    out.append(placeItem(tr("最近"), QStringLiteral("recent:///"), QStringLiteral("clock"), QStringLiteral("recent")));
-    QList<Place> places = readPlaces(placesFile());
-    if (places.isEmpty()) {
-        for (auto loc : {QStandardPaths::HomeLocation, QStandardPaths::DesktopLocation, QStandardPaths::DocumentsLocation,
-                         QStandardPaths::DownloadLocation, QStandardPaths::PicturesLocation, QStandardPaths::MusicLocation,
-                         QStandardPaths::MoviesLocation}) {
-            const QString p = QStandardPaths::writableLocation(loc);
-            if (QFileInfo(p).isDir())
-                places.append({QStandardPaths::displayName(loc), p, QString(), true});
-        }
-        places.append({tr("根目录"), QStringLiteral("/"), QStringLiteral("folder-root"), true});
+    struct Known { QStandardPaths::StandardLocation loc; const char *label; const char *icon; };
+    static const Known known[] = {
+        {QStandardPaths::DesktopLocation, QT_TR_NOOP("桌面"), "monitor"},
+        {QStandardPaths::DownloadLocation, QT_TR_NOOP("下载"), "download"},
+        {QStandardPaths::DocumentsLocation, QT_TR_NOOP("文档"), "file-text"},
+        {QStandardPaths::PicturesLocation, QT_TR_NOOP("图片"), "image"},
+        {QStandardPaths::MusicLocation, QT_TR_NOOP("音乐"), "file-music"},
+        {QStandardPaths::MoviesLocation, QT_TR_NOOP("视频"), "film"},
+    };
+    const QString home = QDir::homePath();
+    QVariantList tiles;
+    QStringList taken;
+    for (const Known &k : known) {
+        const QString p = QStandardPaths::writableLocation(k.loc);
+        // a fresh account without xdg-user-dirs may have none; the home folder itself is never a tile
+        if (p.isEmpty() || p == home || !QFileInfo(p).isDir() || taken.contains(p))
+            continue;
+        taken.append(p);
+        tiles.append(placeItem(tr(k.label), p, QString::fromLatin1(k.icon), QStringLiteral("favorite")));
     }
-    for (const Place &p : std::as_const(places)) {
-        QString icon = lucideFor(p.icon, p.path);
-        if (p.path == QDir::homePath())
-            icon = QStringLiteral("house");
-        out.append(placeItem(p.label, p.path, icon, QStringLiteral("place")));
-    }
-    if (out != m_places) {
-        m_places = out;
+    QVariantList rows;
+    const auto addRow = [&](const QString &path, const QString &label, const QString &icon) {
+        if (path.isEmpty() || taken.contains(path))
+            return;
+        taken.append(path);
+        const QString name = label.isEmpty() ? (path == QLatin1String("/") ? path : path.section(QLatin1Char('/'), -1)) : label;
+        rows.append(placeItem(name, path, icon, QStringLiteral("favorite")));
+    };
+    const QString config = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+    for (const QString &p : readGtkBookmarks(config, home))
+        addRow(p, QString(), QStringLiteral("folder"));
+    if (tiles != m_favorites || rows != m_favoriteRows) {
+        m_favorites = tiles;
+        m_favoriteRows = rows;
         emit placesChanged();
     }
 }
 
+// This PC and Network as Arke lists them on Linux (app/src/platform/linux/shell.rs:134 `drive_places`, :170
+// `share_places`; workspace/sidebar/tree.rs:1487 `in_this_pc`, :1503 `in_network_section`): This PC is the home
+// folder named after itself, then the local drives with the root first as "文件系统"; Network has the network mounts
+// named by their source and the SMB shares gvfs mounted as "<share> on <server>". A drive row carries its free space.
+// Every local drive draws as a disk until UDisks tells removable ones apart (table A15, queued)
 void Picker::loadDevices()
 {
-    QVariantList out;
-    for (const Mount &m : currentMounts())
-        out.append(placeItem(m.label, m.path, QStringLiteral("usb"), QStringLiteral("device")));
-    if (out != m_devices) {
-        m_devices = out;
+    const QString home = QDir::homePath();
+    QVariantList pc;
+    pc.append(placeItem(home == QLatin1String("/") ? tr("用户文件夹") : home.section(QLatin1Char('/'), -1), home,
+                        QStringLiteral("house"), QStringLiteral("profile")));
+    QVariantList net;
+    for (const Drive &d : currentDrives(home)) {
+        if (d.remote) {
+            net.append(placeItem(d.label, d.path, QStringLiteral("server"), QStringLiteral("drive")));
+            continue;
+        }
+        QVariantMap row = placeItem(d.root ? tr("文件系统") : (d.label.isEmpty() ? tr("本地磁盘") : d.label), d.path,
+                                    QStringLiteral("hard-drive"), QStringLiteral("drive"));
+        // free space as Arke words it (core/format.rs:69 `format_size_base`, workspace/sidebar/tree.rs:1323)
+        if (d.total > 0) {
+            row.insert(QStringLiteral("freeText"), formatSize(d.free));
+            row.insert(QStringLiteral("used"), 1.0 - double(d.free) / double(d.total));
+        }
+        pc.append(row);
+    }
+    for (const Share &s : gvfsShares(gvfsRoot()))
+        net.append(placeItem(tr("%1 上的 %2").arg(s.server, s.share), s.folder, QStringLiteral("network"), QStringLiteral("share")));
+    if (pc != m_thisPc || net != m_network) {
+        m_thisPc = pc;
+        m_network = net;
         emit devicesChanged();
     }
+}
+
+void Picker::gvfsMountsChanged()
+{
+    loadDevices();
+}
+
+void Picker::toggleSection(const QString &section)
+{
+    m_store.setSectionCollapsed(section, !m_store.collapsedSections().contains(section));
+    m_store.save();
+    emit collapsedSectionsChanged();
 }
 
 QString Picker::homePath() const

@@ -5,6 +5,7 @@
 #include "ViewStore.h"
 #include "fixtures.h"
 
+#include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
 #include <QTest>
@@ -22,25 +23,19 @@ QString write(const QTemporaryDir &dir, const QString &name, const QByteArray &b
     return p;
 }
 
+void writeFile(const QString &path, const QByteArray &body)
+{
+    QFile f(path);
+    f.open(QIODevice::WriteOnly);
+    f.write(body);
+}
+
 } // namespace
 
 class TstDesktopFiles : public QObject
 {
     Q_OBJECT
 private slots:
-    void places()
-    {
-        QTemporaryDir d;
-        const QString p = write(d, QStringLiteral("p.xbel"), kPlacesXbel);
-        const QList<Place> pl = readPlaces(p);
-        QCOMPARE(pl.size(), 2);
-        QCOMPARE(pl[0].path, QStringLiteral("/home/hx"));
-        QCOMPARE(pl[0].icon, QStringLiteral("user-home"));
-        QVERIFY(pl[0].system);
-        QCOMPARE(pl[1].path, QStringLiteral("/home/hx/下载"));
-        QVERIFY(readPlaces(d.filePath(QStringLiteral("missing"))).isEmpty());
-    }
-
     void recent()
     {
         QTemporaryDir d;
@@ -109,19 +104,132 @@ private slots:
         QCOMPARE(s.folderView(QStringLiteral("/d%1").arg(ViewStore::maxFolders + 19)).sort, QStringLiteral("size"));
     }
 
-    void mounts()
+    // Arke crates/platform/src/linux/bookmarks.rs tests
+    void bookmarkLinesGiveLocalPathsInOrder()
     {
-        const QByteArray info =
-            "22 1 259:2 / / rw,relatime shared:1 - btrfs /dev/nvme0n1p2 rw\n"
-            "90 22 8:17 / /run/media/hx/My\\040Disk rw,nosuid shared:50 - exfat /dev/sdb1 rw\n"
-            "91 22 0:50 / /run/media/hx/net rw - fuse.sshfs host:/ rw\n"
-            "92 22 8:18 /sub /mnt/bind rw - ext4 /dev/sdb2 rw\n"
-            "93 22 8:19 / /mnt/data rw - ext4 /dev/sdc1 rw\n";
-        const QList<Mount> m = parseMountInfo(info);
-        QCOMPARE(m.size(), 2);
-        QCOMPARE(m[0].path, QStringLiteral("/run/media/hx/My Disk"));
-        QCOMPARE(m[0].label, QStringLiteral("My Disk"));
-        QCOMPARE(m[1].path, QStringLiteral("/mnt/data"));
+        const QString text = QStringLiteral("file:///home/me/Projects\n"
+                                            "file:///home/me/My%20Music Tunes\n"
+                                            "\n"
+                                            "sftp://host/srv Server\n"
+                                            "smb://nas/share\n"
+                                            "file:///home/me/Projects Again\n"
+                                            "file:///mnt/%E6%96%87%E4%BB%B6\n");
+        QCOMPARE(parseGtkBookmarks(text), (QStringList{"/home/me/Projects", "/home/me/My Music", QStringLiteral("/mnt/文件")}));
+    }
+
+    void theBookmarksFileIsFoundUnderConfigThenInTheOldPlace()
+    {
+        QTemporaryDir dir;
+        const QString config = dir.filePath("cfg"), home = dir.filePath("home");
+        QDir().mkpath(config + "/gtk-3.0");
+        QDir().mkpath(home);
+        QCOMPARE(readGtkBookmarks(config, home), QStringList{});
+        writeFile(home + "/.gtk-bookmarks", "file:///old\n");
+        QCOMPARE(readGtkBookmarks(config, home), QStringList{"/old"});
+        writeFile(config + "/gtk-3.0/bookmarks", "file:///new Label\n");
+        QCOMPARE(readGtkBookmarks(config, home), QStringList{"/new"});
+    }
+
+    // Arke crates/platform/src/linux/mounts.rs tests, the same table
+    static QByteArray arkeMountInfo()
+    {
+        return "22 1 259:2 / / rw,relatime shared:1 - ext4 /dev/nvme0n1p2 rw,errors=remount-ro\n"
+               "23 22 0:21 / /proc rw,nosuid shared:12 - proc proc rw\n"
+               "24 22 259:1 / /boot/efi rw,relatime shared:30 - vfat /dev/nvme0n1p1 rw,fmask=0077\n"
+               "25 22 8:17 / /mnt/hdd16tb_01 rw,relatime shared:31 - ext4 /dev/sdb1 rw\n"
+               "26 22 7:0 / /snap/bare/5 ro,nodev shared:32 - squashfs /dev/loop0 ro\n"
+               "27 22 8:33 / /media/me/My\\040Stick rw,nosuid shared:40 - vfat /dev/sdc1 rw,uid=1000\n"
+               "28 22 0:50 / /home/me/nas rw,relatime shared:41 - nfs4 nas:/export rw,vers=4.2\n"
+               "29 22 0:51 / /srv/data rw shared:42 master:1 - xfs /dev/sdd1 rw,x-gvfs-show\n"
+               "30 22 0:52 / /home/me/.cache/doc rw shared:43 - fuse.portal portal rw\n"
+               "31 22 8:49 / /mnt/.hidden rw shared:44 - ext4 /dev/sde1 rw\n";
+    }
+
+    void mountinfoLinesGiveTheirMount()
+    {
+        const QList<Mount> m = parseMountInfo(arkeMountInfo());
+        QCOMPARE(m.size(), 10);
+        QCOMPARE(m[5].path, QStringLiteral("/media/me/My Stick"));
+        QCOMPARE(m[5].fsType, QStringLiteral("vfat"));
+        QCOMPARE(m[5].device, QStringLiteral("/dev/sdc1"));
+        QVERIFY(m[5].options.contains(QStringLiteral("uid=1000")));
+        QCOMPARE(m[7].fsType, QStringLiteral("xfs")); // optional fields (master:1) don't shift the rest
+        QVERIFY(m[6].isNetwork());
+        QVERIFY(!m[3].isNetwork());
+    }
+
+    void theUserSeesTheRootAndDisksButNotTheSystem()
+    {
+        QStringList listed;
+        for (const Mount &m : parseMountInfo(arkeMountInfo()))
+            if (m.isListed(QStringLiteral("/home/me")))
+                listed << m.path;
+        QCOMPARE(listed, (QStringList{"/", "/mnt/hdd16tb_01", "/media/me/My Stick", "/home/me/nas", "/srv/data"}));
+    }
+
+    void drivesPutTheRootFirstAndShareTheirSource()
+    {
+        // the root mounted last still comes first; a point mounted twice shows its last mount
+        const QByteArray info = "25 22 8:17 / /mnt/a rw - ext4 /dev/sdb1 rw\n"
+                                "22 1 259:2 / / rw - btrfs /dev/nvme0n1p2 rw\n"
+                                "28 22 0:50 / /home/me/nas rw - nfs4 nas:/export rw\n"
+                                "40 25 8:18 / /mnt/a rw - ext4 /dev/sdb2 rw\n";
+        const QList<Drive> d = listedDrives(parseMountInfo(info), QStringLiteral("/home/me"),
+                                            [](const QString &dev) { return dev == QLatin1String("/dev/sdb2") ? QStringLiteral("Data") : QString(); });
+        QCOMPARE(d.size(), 3);
+        QVERIFY(d[0].root);
+        QCOMPARE(d[0].path, QStringLiteral("/"));
+        QCOMPARE(d[1].path, QStringLiteral("/home/me/nas"));
+        QVERIFY(d[1].remote);
+        QCOMPARE(d[1].label, QStringLiteral("nas:/export"));
+        QCOMPARE(d[2].path, QStringLiteral("/mnt/a"));
+        QCOMPARE(d[2].label, QStringLiteral("Data"));
+        QVERIFY(!d[2].remote);
+    }
+
+    void escapesAreUndone()
+    {
+        QCOMPARE(udevUnescape(QStringLiteral("My\\x20Disk")), QStringLiteral("My Disk"));
+        QCOMPARE(udevUnescape(QStringLiteral("a\\xZZ")), QStringLiteral("a\\xZZ"));
+    }
+
+    void deviceLabelFollowsTheByLabelLinks()
+    {
+        QTemporaryDir dir;
+        QVERIFY(QFile(dir.filePath("sdz1")).open(QIODevice::WriteOnly));
+        QDir().mkpath(dir.filePath("by-label"));
+        QVERIFY(QFile::link(dir.filePath("sdz1"), dir.filePath("by-label/My\\x20Disk")));
+        QCOMPARE(deviceLabel(dir.filePath("sdz1"), dir.filePath("by-label")), QStringLiteral("My Disk"));
+        QCOMPARE(deviceLabel(QStringLiteral("nas:/export"), dir.filePath("by-label")), QString());
+    }
+
+    // Arke crates/core/src/format.rs tests for format_size_base (base 1024)
+    void sizesHaveOneDecimalOnlyBelowTen()
+    {
+        QCOMPARE(formatSize(0), QStringLiteral("0 B"));
+        QCOMPARE(formatSize(1023), QStringLiteral("1023 B"));
+        QCOMPARE(formatSize(1024), QStringLiteral("1.0 KB"));
+        QCOMPARE(formatSize(1536), QStringLiteral("1.5 KB"));
+        QCOMPARE(formatSize(10 * 1024), QStringLiteral("10 KB"));
+        QCOMPARE(formatSize(qint64(9.5 * 1024 * 1024 * 1024)), QStringLiteral("9.5 GB"));
+        QCOMPARE(formatSize(qint64(123) * 1024 * 1024 * 1024), QStringLiteral("123 GB"));
+        QCOMPARE(formatSize(qint64(2) * 1024 * 1024 * 1024 * 1024), QStringLiteral("2.0 TB"));
+    }
+
+    void gvfsSharesAreNamedByServerAndShare()
+    {
+        QTemporaryDir dir;
+        for (const char *n : {"smb-share:server=nas,share=media,user=bob", "smb-share:domain=W,server=pc%20one,share=d%24",
+                              "mtp:host=phone", "sftp:host=srv"})
+            QVERIFY(QDir().mkpath(dir.filePath(QString::fromUtf8(n))));
+        const QList<Share> s = gvfsShares(dir.path());
+        QCOMPARE(s.size(), 2);
+        // in the order of their folders, as Arke's smb.rs sorts them
+        QCOMPARE(s[0].server, QStringLiteral("pc one"));
+        QCOMPARE(s[0].share, QStringLiteral("d$"));
+        QVERIFY(s[0].folder.endsWith(QStringLiteral("share=d%24")));
+        QCOMPARE(s[1].server, QStringLiteral("nas"));
+        QCOMPARE(s[1].share, QStringLiteral("media"));
     }
 };
 

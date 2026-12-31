@@ -36,7 +36,7 @@ An `org.freedesktop.impl.portal.FileChooser` backend for xdg-desktop-portal plus
 command line, in one resident Qt Quick process built on HX-UI-Qt. Phase 1 of HengXin666/HX-Erabu#1; the file
 manager (phase 2) and HX-CF-Drive locations (phase 3) grow on the same core.
 
-- Places from KDE (`user-places.xbel`), recent files, mounted drives, a folder tree, the folder as a list or a
+- Places as Arke lists them (your folders, GTK bookmarks, drives, network shares), recent files, mounted drives, a folder tree, the folder as a list or a
   grid with thumbnails from the shared `~/.cache/thumbnails`, filter as you type, a path bar that turns into a
   text field with completion (Ctrl+L), hidden files with KDE's setting (Ctrl+H), build caches such as
   `node_modules` folded away, preview (F3), drag in and out, everything on the keyboard.

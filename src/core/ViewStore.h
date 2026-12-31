@@ -1,10 +1,11 @@
-// Remembered per folder (sort, view) and per app (last folder), kept in one small JSON file (StateFile, schema 1)
+// Remembered per folder (sort, view), per app (last folder) and for the window (folded sidebar sections), kept in one small JSON file (StateFile, schema 1)
 #pragma once
 
 #include "update/state_file.h"
 
 #include <QJsonObject>
 #include <QString>
+#include <QStringList>
 
 namespace erabu {
 
@@ -24,6 +25,9 @@ public:
     void setFolderView(const QString &dir, const FolderView &v);
     QString lastFolder(const QString &appId) const;
     void setLastFolder(const QString &appId, const QString &dir);
+    // the sidebar sections folded to their headings ("favorites", "thisPc", "network")
+    QStringList collapsedSections() const;
+    void setSectionCollapsed(const QString &section, bool collapsed);
     // atomic; false when it could not write, or the file is of a newer build (then it is left as it is)
     bool save();
     bool readOnly() const { return m_readOnly; }
@@ -35,6 +39,7 @@ private:
     hxui::update::StateFile m_file;
     QJsonObject m_dirs;
     QJsonObject m_apps;
+    QJsonObject m_ui; // "ui": sidebar state; an additive key, carried by older builds' StateFile
     qint64 m_tick = 0;
     bool m_readOnly = false;
 };
