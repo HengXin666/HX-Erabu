@@ -71,6 +71,15 @@ if(ERABU_BUILD_TESTS)
     set_target_properties(tst_extract PROPERTIES AUTOMOC ON)
     add_test(NAME tst_extract COMMAND tst_extract)
 
+    # browsing into archives and extracting from the menu, on the real engine (a zip the test writes)
+    add_executable(tst_archivebrowse tests/tst_archivebrowse.cpp Picker.cpp PickerFlow.cpp Picker.h Session.h
+        ArchiveBrowser.cpp ArchiveBrowser.h ArchiveTasks.cpp ArchiveTasks.h EngineTask.cpp EngineTask.h)
+    target_include_directories(tst_archivebrowse PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(tst_archivebrowse PRIVATE Erabu::Core Qt6::Concurrent Qt6::Quick Qt6::Test)
+    set_target_properties(tst_archivebrowse PROPERTIES AUTOMOC ON)
+    add_test(NAME tst_archivebrowse COMMAND tst_archivebrowse)
+    set_tests_properties(tst_archivebrowse PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+
     # qml/KeepSelection.qml on a real DetailList: the selection stays on its files while the rows move
     add_executable(tst_keepselection tests/tst_keepselection.cpp)
     target_compile_definitions(tst_keepselection PRIVATE ERABU_QML_DIR="${PROJECT_SOURCE_DIR}/qml")
