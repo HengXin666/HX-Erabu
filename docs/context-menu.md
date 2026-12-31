@@ -1,0 +1,94 @@
+# Context menu and file operations
+
+How HX-Erabu's right-click menu is built, how to add actions to it (archives and other extensions), and the
+file operations behind it.
+
+## Layers
+
+| Layer | Files | What it does |
+|---|---|---|
+| Table | `src/core/MenuRegistry.*` | `MenuAction` rows (id, text, Lucide icon, shortcut, group, order, targets, MIME types, `visible` / `enabled` / `checked` / `children` predicates, `run`). `build(context)` gives the entry tree; `trigger(id, context)` runs one. Qt Core only, tested in `tests/tst_menu.cpp`. |
+| Built-in actions | `src/core/StandardMenu.*` | The file manager's own rows (open, open with, cut / copy / paste, copy path, rename, trash, delete, new, terminal, select all / invert, sort, hidden files, properties). Each calls `StandardMenuHooks::run`. |
+| Actions | `src/app/FileActions.*` | QML singleton `FileActions`: builds the context of a click, runs the actions, the clipboard, file jobs, conflicts, undo, open with, terminal, properties. View-only actions come back as `viewRequested(id, paths, arg)`. |
+| View | `qml/FileUi.qml` | HX-UI-Qt 0.15 `Menu { model }`, the conflict / delete / properties dialogs, `TaskPanel`, toasts with 撤销, file keys. |
+
+The view only draws `FileActions.menu(view)` (a `Menu.model` array) and sends `triggered(id)` back, so a newer
+menu component replaces `qml/FileUi.qml`'s `Menu` and nothing else.
+
+## Contexts
+
+`MenuTarget`: `Empty` (empty space; the folder shown is the subject), `File`, `Folder` (one item), `Multi`
+(several). A right click on an unselected row selects it first (DetailList / ThumbnailGrid do this). Groups, in
+order, with a separator between groups that have entries: `Open, OpenWith, Extension, Archive, Clipboard, Edit,
+Create, Tools, Select, View, Properties`.
+
+## Adding actions (archives)
+
+Register in C++ once at start-up (after `FileActions` exists, before the first menu), e.g. from the archive
+feature's own setup function called in `main.cpp`:
+
+```cpp
+#include "FileActions.h"
+
+void addArchiveActions(erabu::FileActions &actions, ArchiveService &archives)
+{
+    using namespace erabu;
+    static const QStringList kArchives = {
+        QStringLiteral("application/zip"), QStringLiteral("application/x-7z-compressed"),
+        QStringLiteral("application/vnd.rar"), QStringLiteral("application/x-rar"),
+        QStringLiteral("application/x-tar"), QStringLiteral("application/x-compressed-tar"), /* ... */};
+    actions.registry().add({
+        .id = QStringLiteral("archive.extractHere"),          // unique, no "/"
+        .text = QObject::tr("解压到这里"),
+        .icon = QStringLiteral("package"),                     // Lucide name (HX-UI Icon)
+        .group = MenuGroup::Archive,
+        .order = 0,
+        .targets = kAnyItem,                                   // File | Folder | Multi (Empty: never with mimeTypes)
+        .mimeTypes = kArchives,                                // every selected item must match (inheritance and
+                                                               // "type/*" understood); leave empty and use `visible`
+                                                               // for content sniffing (disguised archives)
+        .run = [&archives](const MenuContext &c, const QString &) { archives.extract(c.paths(), c.folder); },
+    });
+    // a submenu: children() returns entries whose ids are relative; run gets the chosen child's id
+    actions.registry().add({
+        .id = QStringLiteral("archive.extractTo"), .text = QObject::tr("解压到…"), .group = MenuGroup::Archive, .order = 1,
+        .targets = kAnyItem, .mimeTypes = kArchives,
+        .children = [](const MenuContext &c) { /* e.g. "<包名>/", "选择文件夹…" */ return QList<MenuEntry>{}; },
+        .run = [](const MenuContext &c, const QString &child) { /* ... */ },
+    });
+}
+```
+
+- `visible(context)` runs every time the menu opens on the GUI thread: keep it cheap (no full reads; a header
+  sniff of a few bytes for one or two items is fine).
+- `run` runs on the GUI thread: start your own job there. File jobs of the core (`FileJob`) can be reused;
+  `FileActions` shows only its own jobs in the panel today.
+- An action without `run` comes back to QML as `viewRequested(id, paths, child)`.
+- Replacing a built-in: `add()` with the same id replaces it; `remove(id)` hides it.
+
+## File operations (`src/core/FileJob.*`, `src/core/Trash.*`)
+
+- Kinds: `Copy`, `Move`, `Trash`, `Delete`, `Rename`, `Mkdir`, `Touch`, `Undo`. Each `FileJob` runs on its own
+  thread (low priority); `progressed`, `conflictAsked`, `finished` arrive on the GUI thread.
+- Copy uses `copy_file_range` (reflinks and server-side copy where the filesystem has them), else read / write;
+  permissions and times are kept, symlinks copied as links. A move is `rename(2)` on one drive, else copy then
+  delete the source (a partial copy is removed and the source kept).
+- Cancel lands between 4 MiB chunks; the file being written is removed.
+- Conflicts: `KeepBoth` (`name (2).ext`, double extensions such as `.tar.gz` kept whole), `Overwrite` (the old
+  target goes to the trash first, so undo brings it back), `Skip`, `Cancel`, optionally for all. Folders merge;
+  only files ask. A copy into its own folder makes `name (2)` without asking.
+- Trash: freedesktop.org Trash spec, shared with Dolphin: `$XDG_DATA_HOME/Trash` for the home drive,
+  `$topdir/.Trash/$uid` (sticky, admin-made) or `$topdir/.Trash-$uid` elsewhere; the `.trashinfo` is created with
+  `O_EXCL` first, then one rename. A drive with no usable trash is reported (`noTrash`) and the UI asks before a
+  permanent delete.
+- Undo: every job returns its inverse steps (`MoveBack`, `Remove`, `Restore`); `FileActions` keeps the last 50.
+  Removing what a job made deletes empty files / folders and trashes anything with content.
+
+## Clipboard and open with
+
+- `src/core/FileClipboard.*`: writes `text/uri-list`, `application/x-kde-cutselection` (`1` cut / `0` copy),
+  `x-special/gnome-copied-files` and plain paths; reads Dolphin's and Nautilus's. A pasted cut clears the clipboard.
+- `src/core/MimeApps.*`: the mime-apps spec (desktop-specific `mimeapps.list` first, config then data dirs,
+  defaults / added / removed, `mimeinfo.cache`, parent types). `commandLines()` expands `%f %F %u %U %i %c %k`.
+  "其他程序…" asks the OpenURI portal with `ask=true` (KDE's own chooser).
+- Terminal: kdeglobals `[General] TerminalService` / `TerminalApplication`, else konsole and common terminals.

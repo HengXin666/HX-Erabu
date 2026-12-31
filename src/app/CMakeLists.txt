@@ -27,7 +27,8 @@ qt_add_qml_module(hx-erabu
     URI HxErabu
     VERSION 1.0
     QML_FILES ${ERABU_QML}
-    SOURCES Picker.cpp PickerFlow.cpp Picker.h ArchiveBrowser.cpp ArchiveBrowser.h ArchiveTasks.cpp ArchiveTasks.h Vault.cpp Vault.h
+    SOURCES Picker.cpp PickerFlow.cpp Picker.h FileActions.cpp FileActions.h ArchiveBrowser.cpp ArchiveBrowser.h
+        ArchiveMenu.cpp ArchiveMenu.h ArchiveTasks.cpp ArchiveTasks.h Vault.cpp Vault.h
 )
 
 target_include_directories(hx-erabu PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -90,4 +91,12 @@ if(ERABU_BUILD_TESTS)
     set_target_properties(tst_keepselection PROPERTIES AUTOMOC ON)
     add_test(NAME tst_keepselection COMMAND tst_keepselection)
     set_tests_properties(tst_keepselection PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+
+    # FileActions without QML: menus, the clipboard in Dolphin's formats, jobs, conflicts, undo, open with
+    add_executable(tst_fileactions tests/tst_fileactions.cpp FileActions.cpp FileActions.h)
+    target_include_directories(tst_fileactions PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(tst_fileactions PRIVATE Erabu::Core Qt6::DBus Qt6::Gui Qt6::Qml Qt6::Test)
+    set_target_properties(tst_fileactions PROPERTIES AUTOMOC ON)
+    add_test(NAME tst_fileactions COMMAND tst_fileactions)
+    set_tests_properties(tst_fileactions PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
 endif()

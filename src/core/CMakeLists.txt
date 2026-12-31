@@ -1,7 +1,9 @@
-# erabucore: request parsing, filters, KDE file readers, folder listing, desktop integration files, the archive engine; Qt Core (+ libarchive), unit tested
+# erabucore: request parsing, filters, KDE file readers, folder listing, file jobs, trash, menus, open-with, desktop integration files, the archive engine; Qt Core (+ libarchive), unit tested
 add_library(erabucore STATIC
     ArchiveIndex.cpp ArchiveIndex.h
     DesktopFiles.cpp DesktopFiles.h
+    FileClipboard.cpp FileClipboard.h
+    FileJob.cpp FileJob.h
     FileFilter.cpp FileFilter.h
     FolderListing.cpp FolderListing.h
     FolderModel.cpp FolderModel.h
@@ -9,10 +11,14 @@ add_library(erabucore STATIC
     HideRules.cpp HideRules.h
     IconTheme.cpp IconTheme.h
     Integration.cpp Integration.h integration.qrc
+    MenuRegistry.cpp MenuRegistry.h
+    MimeApps.cpp MimeApps.h
     Mounts.cpp Mounts.h
     NaturalSort.cpp NaturalSort.h
     PickRequest.cpp PickRequest.h
+    StandardMenu.cpp StandardMenu.h
     ThumbnailCache.cpp ThumbnailCache.h
+    Trash.cpp Trash.h
     ViewStore.cpp ViewStore.h
     archive/ArchiveEngine.h archive/Internal.h
     archive/Codec.cpp archive/Detect.cpp archive/Engine.cpp archive/Jobs.cpp archive/Libarchive.cpp

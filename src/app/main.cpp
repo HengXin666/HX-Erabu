@@ -21,6 +21,7 @@
 #include "EngineTask.h"
 #include "ExtractUi.h"
 #include "ExtractCli.h"
+#include "FileActions.h"
 #include "SecretService.h"
 #include "ImageProviders.h"
 #include "Integration.h"
@@ -185,6 +186,8 @@ int main(int argc, char *argv[])
 
     erabu::Picker picker(erabu::ViewStore::defaultFile());
     erabu::Picker::setInstance(&picker);
+    erabu::FileActions actions;
+    erabu::FileActions::setInstance(&actions);
     erabu::ArchiveTasks tasks(erabu::makeEngineTask);
     erabu::ArchiveTasks::setInstance(&tasks);
     picker.archive()->setTasks(&tasks);
