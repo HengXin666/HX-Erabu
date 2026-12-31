@@ -21,6 +21,8 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+#include <algorithm>
+
 Q_LOGGING_CATEGORY(lcPicker, "hx.erabu.picker")
 
 namespace erabu {
@@ -357,6 +359,17 @@ void Picker::setView(const QString &v)
     if (v == m_view.view)
         return;
     m_view.view = v;
+    m_store.setFolderView(folder(), m_view);
+    emit viewChanged();
+}
+
+void Picker::showIcons(int size)
+{
+    size = std::clamp(size, 48, 256);
+    if (m_view.view == QLatin1String("grid") && m_view.icon == size)
+        return;
+    m_view.view = QStringLiteral("grid");
+    m_view.icon = size;
     m_store.setFolderView(folder(), m_view);
     emit viewChanged();
 }

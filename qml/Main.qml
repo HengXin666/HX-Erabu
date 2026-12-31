@@ -52,6 +52,70 @@ AppWindow {
             peek.show(e.path, e.path, e.mime, e.sizeText);
     }
     function openVault() { vaultDialog.open(); }
+    // Arke's icon sizes (crates/app/src/explorer/icons.rs): Ctrl+wheel and pinch stops (LADDER, 170-184) and the tile
+    // width of each named size (ANCHORS, 116-123, and crates/ui/src/theme.rs:662-695), widths between them interpolated
+    // as IconSize::tile does (icons.rs:210-217)
+    readonly property var iconLadder: [48, 56, 64, 76, 88, 104, 124, 144, 168, 192, 224, 256]
+    readonly property var tileAnchors: [[48, 84], [64, 96], [88, 116], [192, 220], [256, 284]]
+    function tileWidth(px) {
+        let k = tileAnchors.findIndex(a => px <= a[0]);
+        if (k <= 0)
+            return k === 0 ? tileAnchors[0][1] : tileAnchors[tileAnchors.length - 1][1];
+        const [a, wa] = tileAnchors[k - 1], [b, wb] = tileAnchors[k];
+        const t = (px - a) / (b - a);
+        return Math.round(wa * (1 - t) + wb * t);
+    }
+    // ZoomTarget::order / step (icons.rs:94-113) without the List view Erabu does not have: Details, then the ladder
+    function zoomStep(larger) {
+        const details = Picker.view !== "grid", at = Picker.iconSize;
+        if (larger) {
+            const next = details ? iconLadder[0] : iconLadder.find(s => s > at);
+            if (next !== undefined) Picker.showIcons(next);
+        } else if (!details) {
+            const prev = iconLadder.slice().reverse().find(s => s < at);
+            if (prev !== undefined) Picker.showIcons(prev);
+            else Picker.view = "list";
+        }
+    }
+    // take_steps (icons.rs:62-71): whole steps out of the movement carried over, at most 16 at a time
+    property real zoomCarry: 0
+    function zoomBy(notches) {
+        zoomCarry += notches;
+        const whole = Math.max(-16, Math.min(16, Math.trunc(zoomCarry)));
+        zoomCarry -= whole;
+        for (let k = 0; k < Math.abs(whole); ++k)
+            zoomStep(whole > 0);
+    }
+    // Ctrl+numpad plus (crates/app/src/explorer/header.rs:131-161): each column as wide as its label and the rows on screen
+    // need; false where there are no columns to fit (the Icons view), so the key passes on as Arke's cx.propagate()
+    function fitColumns() {
+        const v = view.item;
+        if (!v || Picker.view === "grid" || !v.columns || !v.columns.length)
+            return false;
+        const head = v.headerItem ? v.headerItem.height : 0;
+        const first = Math.max(0, v.indexAt(8, v.contentY + head + 1));
+        const last = Math.min(Picker.files.count - 1, first + Math.ceil(v.height / v.rowHeight) + 1);
+        if (last < first) // without rows nothing is measured: the columns stay as they are (header.rs:146)
+            return true;
+        v.columns.forEach((c, k) => {
+            // fitted_width (header.rs:163-179): the label in the strong weight with room for the sort arrow and the
+            // key's place, (s_4 + icon_sm) * 2, the widest of it and the cells, then s_4 of air, ceiled. Erabu's
+            // column draws 12 px of padding on each side inside its width where Arke has the 12 px col_gap, so add it
+            metrics.font.weight = Font.DemiBold;
+            metrics.text = c.title || "";
+            let w = metrics.advanceWidth + (4 + 12) * 2;
+            metrics.font.weight = Font.Normal;
+            for (let i = first; i <= last; ++i) {
+                metrics.text = String(Picker.files.get(i)[c.role] ?? "");
+                w = Math.max(w, metrics.advanceWidth);
+            }
+            v.setColumnWidth(k, Math.ceil(w + 4) + 12 * 2);
+        });
+        return true;
+    }
+    TextMetrics { id: metrics; font.pixelSize: Theme.fontSmall }
+    // the view keys are not for a name being edited or a text field (rename editor, filter, file name, path bar)
+    readonly property bool viewKeys: !(view.item && view.item.renameIndex >= 0) && !search.activeFocus && !nameField.activeFocus && !path.editing
     function shotUi(kind) { fileUi.shot(kind); }
     function activate(index) {
         const e = Picker.files.get(index);
@@ -83,7 +147,12 @@ AppWindow {
     onClosing: close => { if (Picker.active) Picker.reject(); }
 
     Shortcut { sequences: [StandardKey.Cancel]; enabled: Picker.active && !Picker.browsing && !path.editing; onActivated: Picker.reject() }
-    Shortcut { sequence: "Ctrl+L"; onActivated: path.edit() }
+    // keys as Arke binds them (crates/app/src/commands.rs): focus_path_bar Ctrl+L / Alt+D, refresh F5 / Ctrl+R, the views
+    // Ctrl+Shift+6 and Ctrl+Shift+1-4 (commands.rs:548-582; shifted digits arrive as their symbols on some layouts, so both
+    // spellings; not while a name is being edited or a text field has the keys); the
+    // Browser Back / Forward keys and the mouse side buttons are Picker's (fix/mouse-nav), not Shortcuts here
+    Shortcut { sequences: ["Ctrl+L", "Alt+D"]; onActivated: path.edit() }
+    Shortcut { sequences: ["F5", "Ctrl+R"]; enabled: !Picker.archive.active; onActivated: Picker.files.reload() }
     Shortcut { sequence: "Ctrl+H"; onActivated: Picker.showHidden = !Picker.showHidden }
     Shortcut { sequence: "Ctrl+F"; onActivated: search.focusField() }
     Shortcut { sequence: "Alt+Up"; enabled: !search.activeFocus && !nameField.activeFocus && !path.editing; onActivated: Picker.up() }
@@ -91,8 +160,11 @@ AppWindow {
     Shortcut { sequence: "Backspace"; enabled: !!view.item && view.item.activeFocus && view.item.renameIndex < 0; onActivated: Picker.up() }
     Shortcut { sequence: "Alt+Left"; onActivated: Picker.back() }
     Shortcut { sequence: "Alt+Right"; onActivated: Picker.forward() }
-    Shortcut { sequence: "Ctrl+1"; onActivated: Picker.view = "list" }
-    Shortcut { sequence: "Ctrl+2"; onActivated: Picker.view = "grid" }
+    Shortcut { sequences: ["Ctrl+Shift+6", "Ctrl+^"]; enabled: win.viewKeys; onActivated: Picker.view = "list" }
+    Shortcut { sequences: ["Ctrl+Shift+1", "Ctrl+!"]; enabled: win.viewKeys; onActivated: Picker.showIcons(192) }
+    Shortcut { sequences: ["Ctrl+Shift+2", "Ctrl+@"]; enabled: win.viewKeys; onActivated: Picker.showIcons(88) }
+    Shortcut { sequences: ["Ctrl+Shift+3", "Ctrl+#"]; enabled: win.viewKeys; onActivated: Picker.showIcons(64) }
+    Shortcut { sequences: ["Ctrl+Shift+4", "Ctrl+$"]; enabled: win.viewKeys; onActivated: Picker.showIcons(48) }
     Shortcut { sequence: "F3"; onActivated: win.previewOn = !win.previewOn }
 
     Connections {
@@ -187,8 +259,25 @@ AppWindow {
                     anchors.margins: Picker.view === "grid" ? Theme.space2 : 0
                     sourceComponent: Picker.view === "grid" ? gridView : listView
                     onLoaded: pendingReveal.tryNow()
-                    // file keys the view leaves unhandled (Ctrl+C / X / V, Delete, Alt+Enter ...)
-                    Keys.onPressed: e => e.accepted = fileUi.key(e)
+                    // file keys the view leaves unhandled (Ctrl+C / X / V, Delete, Alt+Enter ...); Esc as Arke's escape
+                    // (selection.rs:584-611): Quick Look closes itself, then the filter is cleared, then the selection
+                    Keys.onPressed: e => {
+                        // the keys the rename editor leaves are not file keys: Ctrl+D must not trash the file being renamed
+                        if (item && item.renameIndex >= 0) {
+                            e.accepted = false;
+                            return;
+                        }
+                        if (e.key === Qt.Key_Escape && e.modifiers === Qt.NoModifier && item) {
+                            if (search.text !== "") search.text = "";
+                            else item.clearSelection();
+                            e.accepted = true;
+                        } else if (e.key === Qt.Key_Plus && (e.modifiers & Qt.ControlModifier) && !(e.modifiers & Qt.AltModifier)) {
+                            // Arke's fit_columns "ctrl-+" (commands.rs:598-605): the numpad key and Ctrl+Shift+= both give "+"
+                            e.accepted = win.fitColumns();
+                        } else {
+                            e.accepted = fileUi.key(e);
+                        }
+                    }
                 }
                 EmptyState {
                     anchors.centerIn: parent
@@ -304,6 +393,19 @@ AppWindow {
             acceptDrops: !Picker.folder.startsWith("recent:") && !Picker.archive.active
             onDropOnIndex: (i, urls, action) => win.dropFiles(i, urls, action)
             onCurrentIndexChanged: if (!keep.moving && Picker.mode === "save" && currentIndex >= 0 && !Picker.files.get(currentIndex).isDir) Picker.currentName = Picker.files.get(currentIndex).name
+            WheelHandler {
+                acceptedModifiers: Qt.ControlModifier
+                target: null
+                // wheel_notches (icons.rs:46-51): a notch is 120 eighths of a degree, a touchpad's 48 px one step
+                onWheel: ev => win.zoomBy(ev.pixelDelta.y !== 0 && ev.angleDelta.y === 0 ? ev.pixelDelta.y / 48 : ev.angleDelta.y / 120)
+            }
+            PinchHandler {
+                target: null
+                property real last: 1
+                onActiveChanged: last = 1
+                // PINCH_PER_STEP (icons.rs:36-38): 20 % of scale is one step
+                onActiveScaleChanged: { win.zoomBy((activeScale - last) / 0.2); last = activeScale; }
+            }
         }
     }
     Component {
@@ -313,7 +415,8 @@ AppWindow {
             sourceRole: "source"
             titleRole: "name"
             compactRole: "compact"
-            cellSize: 120
+            // the tile's width at this folder's icon size, as Arke's grid lays out its columns
+            cellSize: win.tileWidth(Picker.iconSize) - spacing
             aspect: 1
             fillMode: Image.PreserveAspectFit
             multiSelect: Picker.multiple
@@ -328,6 +431,19 @@ AppWindow {
             acceptDrops: !Picker.folder.startsWith("recent:") && !Picker.archive.active
             onDropOnIndex: (i, urls, action) => win.dropFiles(i, urls, action)
             onCurrentIndexChanged: if (!keep.moving && Picker.mode === "save" && currentIndex >= 0 && !Picker.files.get(currentIndex).isDir) Picker.currentName = Picker.files.get(currentIndex).name
+            WheelHandler {
+                acceptedModifiers: Qt.ControlModifier
+                target: null
+                // wheel_notches (icons.rs:46-51): a notch is 120 eighths of a degree, a touchpad's 48 px one step
+                onWheel: ev => win.zoomBy(ev.pixelDelta.y !== 0 && ev.angleDelta.y === 0 ? ev.pixelDelta.y / 48 : ev.angleDelta.y / 120)
+            }
+            PinchHandler {
+                target: null
+                property real last: 1
+                onActiveChanged: last = 1
+                // PINCH_PER_STEP (icons.rs:36-38): 20 % of scale is one step
+                onActiveScaleChanged: { win.zoomBy((activeScale - last) / 0.2); last = activeScale; }
+            }
         }
     }
 

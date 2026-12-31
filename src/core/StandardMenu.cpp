@@ -90,7 +90,7 @@ void addStandardActions(MenuRegistry &r, const StandardMenuHooks &hooks)
          .group = MenuGroup::Clipboard, .order = 2, .targets = T(MenuTarget::Folder),
          .enabled = [](const MenuContext &c) { return c.clipboardHasFiles && c.allWritable(); }});
     add({.id = QString::fromLatin1(action::CopyPath), .text = tr("复制路径"), .icon = QStringLiteral("link"),
-         .shortcut = QStringLiteral("Ctrl+Alt+C"), .group = MenuGroup::Clipboard, .order = 3, .targets = kAnyTarget,
+         .shortcut = QStringLiteral("Ctrl+Shift+C"), .group = MenuGroup::Clipboard, .order = 3, .targets = kAnyTarget,
          .visible = [](const MenuContext &c) { return !c.items.isEmpty() || !c.folder.startsWith(QLatin1String("recent:")); }});
 
     // edit
@@ -125,7 +125,7 @@ void addStandardActions(MenuRegistry &r, const StandardMenuHooks &hooks)
 
     // tools
     add({.id = QString::fromLatin1(action::Terminal), .text = tr("在终端打开"), .icon = QStringLiteral("terminal"),
-         .shortcut = QStringLiteral("Shift+F4"), .group = MenuGroup::Tools, .order = 0,
+         .group = MenuGroup::Tools, .order = 0, // no key, as Arke's open_terminal (commands.rs:238-243)
          .targets = T(MenuTarget::Empty) | T(MenuTarget::Folder),
          .visible = [](const MenuContext &c) { return !c.items.isEmpty() || !c.folder.startsWith(QLatin1String("recent:")); }});
 
@@ -156,7 +156,7 @@ void addStandardActions(MenuRegistry &r, const StandardMenuHooks &hooks)
          .targets = T(MenuTarget::Empty) | T(MenuTarget::Multi), .enabled = [](const MenuContext &c) { return c.rowCount > 0; },
          .where = MenuWhere::Anywhere});
     add({.id = QString::fromLatin1(action::InvertSelection), .text = tr("反选"), .icon = QStringLiteral("arrow-up-down"),
-         .shortcut = QStringLiteral("Ctrl+Shift+A"), .group = MenuGroup::Select, .order = 1,
+         .group = MenuGroup::Select, .order = 1, // no key, as Arke's invert_selection (commands.rs:606-611)
          .targets = T(MenuTarget::Empty) | T(MenuTarget::Multi), .enabled = [](const MenuContext &c) { return c.rowCount > 0; },
          .where = MenuWhere::Anywhere});
 

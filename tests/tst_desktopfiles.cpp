@@ -89,12 +89,14 @@ private slots:
         const QString file = d.filePath(QStringLiteral("s/views.json"));
         {
             ViewStore s(file);
-            s.setFolderView(QStringLiteral("/a"), FolderView{QStringLiteral("size"), false, QStringLiteral("grid")});
+            s.setFolderView(QStringLiteral("/a"), FolderView{QStringLiteral("size"), false, QStringLiteral("grid"), 192});
             s.setLastFolder(QStringLiteral("firefox"), QStringLiteral("/a"));
             QVERIFY(s.save());
         }
         ViewStore s(file);
         QCOMPARE(s.folderView(QStringLiteral("/a")).view, QStringLiteral("grid"));
+        QCOMPARE(s.folderView(QStringLiteral("/a")).icon, 192); // Arke's extra large icons, kept per folder
+        QCOMPARE(s.folderView(QStringLiteral("/b")).icon, 88); // a folder never set: large icons (Arke's default)
         QVERIFY(!s.folderView(QStringLiteral("/a")).ascending);
         QCOMPARE(s.folderView(QStringLiteral("/b")), FolderView{});
         QCOMPARE(s.lastFolder(QStringLiteral("firefox")), QStringLiteral("/a"));

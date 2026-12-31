@@ -39,6 +39,7 @@ FolderView ViewStore::folderView(const QString &dir) const
     v.sort = o.value(QStringLiteral("sort")).toString(v.sort);
     v.ascending = o.value(QStringLiteral("asc")).toBool(true);
     v.view = o.value(QStringLiteral("view")).toString(v.view);
+    v.icon = std::clamp(o.value(QStringLiteral("icon")).toInt(v.icon), 48, 256);
     return v;
 }
 
@@ -53,6 +54,7 @@ void ViewStore::setFolderView(const QString &dir, const FolderView &v)
     m_dirs.insert(dir, QJsonObject{{QStringLiteral("sort"), v.sort},
                                    {QStringLiteral("asc"), v.ascending},
                                    {QStringLiteral("view"), v.view},
+                                   {QStringLiteral("icon"), v.icon},
                                    {QStringLiteral("t"), static_cast<double>(++m_tick)}});
     if (m_dirs.size() <= maxFolders)
         return;

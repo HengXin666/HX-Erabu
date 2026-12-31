@@ -32,23 +32,23 @@ Item {
     function key(e) {
         const ctrl = e.modifiers & Qt.ControlModifier, shift = e.modifiers & Qt.ShiftModifier, alt = e.modifiers & Qt.AltModifier;
         let id = "";
-        if (ctrl && !shift && !alt && e.key === Qt.Key_C) id = "copy";
+        // Arke's keys (crates/app/src/commands.rs:473-531): copy Ctrl+C / Ctrl+Insert, paste Ctrl+V / Shift+Insert,
+        // delete Delete / Ctrl+D, copy_as_path Ctrl+Shift+C (the folder itself with nothing selected), new folder Ctrl+Shift+N
+        const paste = (ctrl && !shift && !alt && e.key === Qt.Key_V) || (shift && !ctrl && !alt && e.key === Qt.Key_Insert);
+        if ((ctrl && !shift && !alt && e.key === Qt.Key_C) || (ctrl && !shift && !alt && e.key === Qt.Key_Insert)) id = "copy";
         else if (ctrl && !shift && !alt && e.key === Qt.Key_X) id = "cut";
-        else if (ctrl && !shift && !alt && e.key === Qt.Key_V) { if (Picker.archive.active) return false; FileActions.paste(Picker.folder); return true; }
-        else if (ctrl && alt && e.key === Qt.Key_C) id = "copyPath";
+        else if (paste) { if (Picker.archive.active) return false; FileActions.paste(Picker.folder); return true; }
+        else if (ctrl && shift && !alt && e.key === Qt.Key_C) id = "copyPath";
         else if (e.key === Qt.Key_Delete) id = shift ? "delete" : "trash";
+        else if (ctrl && !shift && !alt && e.key === Qt.Key_D) id = "trash";
         else if (ctrl && shift && e.key === Qt.Key_N) { if (Picker.archive.active) return false; FileActions.create(Picker.folder, true); return true; }
-        else if (ctrl && shift && e.key === Qt.Key_A) id = "invertSelection";
         else if (alt && (e.key === Qt.Key_Return || e.key === Qt.Key_Enter)) id = "properties";
-        else if (shift && e.key === Qt.Key_F4) id = "terminal";
         if (id === "")
             return false;
-        if (id === "properties" && paths().length === 0) {
+        if ((id === "properties" || id === "copyPath") && paths().length === 0) {
             FileActions.run(id, state([]));
             return true;
         }
-        if (id === "terminal" && paths().length !== 1)
-            return FileActions.run(id, state([]));
         return run(id);
     }
     function editCommands() { commands.show(state(paths())); }
@@ -217,6 +217,10 @@ Item {
         confirmText: qsTr("永久删除")
         danger: true
         onAccepted: FileActions.deleteForGood(paths)
+        // Arke's confirm keys (crates/app/src/explorer/confirm.rs:57-62): Y confirms, N cancels, also with Shift still held
+        // from the Shift+Delete that asked (#2469); Y only where OK is the default (confirm.rs:148-152), so not in the question about items that do not fit a trash
+        Shortcut { enabled: del.visible && !del.noTrash; sequences: ["Y", "Shift+Y"]; onActivated: { del.close(); del.accepted(); } }
+        Shortcut { enabled: del.visible; sequences: ["N", "Shift+N"]; onActivated: { del.close(); del.rejected(); } }
     }
 
     Dialog {
@@ -253,6 +257,10 @@ Item {
         Shortcut { enabled: conflict.visible; sequence: "1"; onActivated: conflict.reply("keepBoth") }
         Shortcut { enabled: conflict.visible; sequence: "2"; onActivated: conflict.reply("overwrite") }
         Shortcut { enabled: conflict.visible; sequence: "3"; onActivated: conflict.reply("skip") }
+        // Ctrl+1 / 2 / 3: the same choice for every conflict (Arke's crates/app/src/explorer/conflict_dialog.rs:87-89)
+        Shortcut { enabled: conflict.visible; sequence: "Ctrl+1"; onActivated: { conflict.all = true; conflict.reply("keepBoth"); } }
+        Shortcut { enabled: conflict.visible; sequence: "Ctrl+2"; onActivated: { conflict.all = true; conflict.reply("overwrite"); } }
+        Shortcut { enabled: conflict.visible; sequence: "Ctrl+3"; onActivated: { conflict.all = true; conflict.reply("skip"); } }
     }
 
     Dialog {
