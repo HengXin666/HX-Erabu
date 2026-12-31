@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds dist/HX-Erabu-<version>-<arch>.AppImage and dist/SHA256SUMS: hx-erabu (Release) with its Qt deployed by
 # linuxdeploy + linuxdeploy-plugin-qt (Quick, DBus, wayland/xcb/offscreen platforms, svg image format for the VS
-# Code icons), the wayland shell and EGL integrations copied by hand, packed by appimagetool.
+# Code icons), the wayland shell and EGL integrations copied by hand, the static 7zz (fetch-7zz.sh) beside the
+# binary, packed by appimagetool.
 # Tools are pinned and sha256-checked (same releases as HX-Erabu, HX-Hako and HX-Island).
 #
 # Environment:
@@ -87,7 +88,7 @@ deploy_wayland_integrations() {
 verify_appdir() {
     local f missing=0 out bad
     log "check AppDir"
-    for f in usr/bin/hx-erabu usr/bin/qt.conf usr/lib/libQt6Quick.so.6 usr/lib/libQt6DBus.so.6 \
+    for f in usr/bin/hx-erabu usr/bin/7zz usr/share/doc/7zip/License.txt usr/bin/qt.conf usr/lib/libQt6Quick.so.6 usr/lib/libQt6DBus.so.6 \
         usr/lib/libQt6WaylandClient.so.6 usr/plugins/platforms/libqoffscreen.so usr/plugins/platforms/libqxcb.so \
         usr/plugins/wayland-shell-integration/libxdg-shell.so usr/plugins/wayland-graphics-integration-client \
         usr/plugins/imageformats/libqsvg.so usr/qml/QtQuick/Layouts usr/share/applications/hx-erabu.desktop \
@@ -169,6 +170,11 @@ main() {
             --plugin qt
     )
     deploy_wayland_integrations "${plugdir}" "${qt_libs}"
+    # 7-Zip for encrypted 7z / RAR / volume sets, next to hx-erabu (ArchiveEngine finds it there)
+    log "7zz"
+    SEVENZIP_CACHE="${TOOLS}" "${HERE}/fetch-7zz.sh" "${APPDIR}/usr/bin"
+    mkdir -p "${APPDIR}/usr/share/doc/7zip"
+    mv "${APPDIR}/usr/bin/7zz-License.txt" "${APPDIR}/usr/share/doc/7zip/License.txt"
     if command -v rsvg-convert >/dev/null; then
         # AppImage thumbnails (.DirIcon) and some launchers want a PNG
         mkdir -p "${APPDIR}/usr/share/icons/hicolor/256x256/apps"

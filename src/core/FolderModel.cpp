@@ -1,16 +1,13 @@
 #include "FolderModel.h"
 
-#include "DesktopFiles.h"
+#include "FolderWorker.h"
 #include "IconTheme.h"
-#include "NaturalSort.h"
 #include "ThumbnailCache.h"
 
-#include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QLocale>
 #include <QMimeDatabase>
-#include <QPointer>
-#include <QThreadPool>
 #include <QUrl>
 
 #include <algorithm>
@@ -30,6 +27,14 @@ QString sizeText(qint64 bytes)
     return QLocale::system().formattedDataSize(bytes, 1, QLocale::DataSizeTraditionalFormat);
 }
 
+QString mimeIconName(const QString &mime)
+{
+    static const QMimeDatabase db;
+    return db.mimeTypeForName(mime).iconName();
+}
+
+constexpr qsizetype kLazyCap = 4096;
+
 } // namespace
 
 QSet<QString> &FolderModel::decodableMimes()
@@ -45,23 +50,64 @@ void FolderModel::setDecodableMimes(const QStringList &mimes)
 
 FolderModel::FolderModel(QObject *parent) : QAbstractListModel(parent)
 {
-    m_relist.setSingleShot(true);
-    m_relist.setInterval(120);
-    connect(&m_relist, &QTimer::timeout, this, &FolderModel::startListing);
-    connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_relist.start(); });
-    connect(&m_watcher, &QFileSystemWatcher::fileChanged, this, [this] { m_relist.start(); });
+    m_thread.setObjectName(QStringLiteral("erabu-folder"));
+    m_worker = new FolderWorker([this](Update u) {
+        // worker thread: hand the update to this object's thread; dropped if this model is gone by then
+        QMetaObject::invokeMethod(
+            this, [this, u = std::move(u)]() mutable { applyUpdate(std::move(u)); }, Qt::QueuedConnection);
+    });
+    m_worker->moveToThread(&m_thread);
+    connect(&m_thread, &QThread::finished, m_worker, &QObject::deleteLater);
+    m_thread.start(QThread::LowPriority);
 }
 
-FolderModel::~FolderModel() = default;
+FolderModel::~FolderModel()
+{
+    // the rows are freed on the worker (100k entries took 59 ms on the GUI thread)
+    QMetaObject::invokeMethod(m_worker, [w = m_worker, t = &m_thread, v = std::exchange(m_view, nullptr)]() mutable {
+        v.reset();
+        w->close();
+        t->quit(); // after the frees above, in this queue's order
+    }, Qt::QueuedConnection);
+    m_thread.wait();
+}
 
 int FolderModel::rowCount(const QModelIndex &parent) const
 {
-    return parent.isValid() ? 0 : static_cast<int>(m_rows.size());
+    return parent.isValid() || !m_view ? 0 : m_view->size();
 }
 
 const Entry *FolderModel::entry(int row) const
 {
-    return row >= 0 && row < m_rows.size() ? &m_rows.at(row) : nullptr;
+    return m_view && row >= 0 && row < m_view->size() ? &m_view->at(row) : nullptr;
+}
+
+QString FolderModel::pathOf(int row) const
+{
+    return entry(row) ? m_view->store->path(m_view->rows[size_t(row)]) : QString();
+}
+
+const FolderModel::Lazy &FolderModel::lazy(int row) const
+{
+    const QString path = pathOf(row);
+    if (auto it = m_lazy.constFind(path); it != m_lazy.cend())
+        return *it;
+    if (m_lazy.size() >= kLazyCap)
+        m_lazy.clear();
+    const Entry &e = m_view->at(row);
+    Lazy l;
+    l.mime = mimeForName(e.name, e.isDir);
+    if (e.isDir) {
+        const QString svg = m_theme ? m_theme->folderIcon(e.name) : QString();
+        l.icon = svg.isEmpty() ? themeIconUrl(QStringLiteral("folder")) : QUrl::fromLocalFile(svg).toString();
+    } else {
+        const QString svg = m_theme ? m_theme->fileIcon(e.name) : QString();
+        l.icon = svg.isEmpty() ? themeIconUrl(mimeIconName(l.mime)) : QUrl::fromLocalFile(svg).toString();
+        // a thumbnail only where one can be shown: images Qt decodes, else a cached thumbnail (videos, PDFs);
+        // probed here, for rows a view shows, instead of for every file while listing
+        l.thumbable = decodableMimes().contains(l.mime) || !thumbnailFile(path).isEmpty();
+    }
+    return *m_lazy.insert(path, std::move(l));
 }
 
 QVariant FolderModel::data(const QModelIndex &index, int role) const
@@ -69,26 +115,32 @@ QVariant FolderModel::data(const QModelIndex &index, int role) const
     const Entry *e = entry(index.row());
     if (!e)
         return {};
+    const int row = index.row();
     switch (role) {
     case Qt::DisplayRole:
     case NameRole:
     case TitleRole: return e->name;
-    case PathRole: return e->path;
-    case UrlRole: return QUrl::fromLocalFile(e->path);
+    case PathRole: return pathOf(row);
+    case UrlRole: return QUrl::fromLocalFile(pathOf(row));
     case IsDirRole: return e->isDir;
     case SizeRole: return e->size;
-    case SizeTextRole: return e->isDir ? QString() : sizeText(e->size);
-    case ModifiedRole: return e->modified;
-    case ModifiedTextRole: return QLocale::system().toString(e->modified, QStringLiteral("yyyy-MM-dd HH:mm"));
-    case MimeRole: return e->mime;
-    case IconRole: return e->icon;
+    case SizeTextRole:
+    case SubtitleRole: return e->isDir || !e->statted ? QString() : sizeText(e->size);
+    case ModifiedRole: return e->mtime == kUnknownTime ? QDateTime() : QDateTime::fromMSecsSinceEpoch(e->mtime);
+    case ModifiedTextRole:
+        return e->mtime == kUnknownTime
+                   ? QString()
+                   : QLocale::system().toString(QDateTime::fromMSecsSinceEpoch(e->mtime), QStringLiteral("yyyy-MM-dd HH:mm"));
+    case MimeRole: return lazy(row).mime;
+    case IconRole: return lazy(row).icon;
     case ThumbRole:
-    case SourceRole:
-        return e->thumbable ? QStringLiteral("image://erabu-thumb/") + QString::fromUtf8(QUrl::toPercentEncoding(e->path, "/"))
-                            : e->icon;
-    case SubtitleRole: return e->isDir ? QString() : sizeText(e->size);
+    case SourceRole: {
+        const Lazy &l = lazy(row);
+        return l.thumbable ? QStringLiteral("image://erabu-thumb/") + QString::fromUtf8(QUrl::toPercentEncoding(pathOf(row), "/"))
+                           : l.icon;
+    }
     case DimRole: return e->hidden || e->noise;
-    case CompactRole: return !e->thumbable;
+    case CompactRole: return !lazy(row).thumbable;
     default: return {};
     }
 }
@@ -103,53 +155,17 @@ QHash<int, QByteArray> FolderModel::roleNames() const
             {CompactRole, "compact"}};
 }
 
-QList<Entry> FolderModel::list(const QString &folder, const IconTheme *theme, const HideRules &rules, QString *error)
+QList<Entry> FolderModel::list(const QString &folder, const IconTheme *, const HideRules &rules, QString *error)
 {
-    QList<Entry> out;
-    QFileInfoList infos;
-    if (folder == QLatin1String(kRecentFolder)) {
-        for (const RecentFile &r : readRecent(recentFile())) {
-            const QFileInfo fi(r.path);
-            if (fi.exists())
-                infos.append(fi);
-        }
-    } else {
-        const QDir dir(folder);
-        if (!dir.exists()) {
-            if (error)
-                *error = QStringLiteral("not-found");
-            return out;
-        }
-        infos = dir.entryInfoList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot, QDir::NoSort);
-        if (infos.isEmpty() && !dir.isReadable() && error)
-            *error = QStringLiteral("denied");
-    }
-    static const QMimeDatabase db;
-    out.reserve(infos.size());
-    for (const QFileInfo &fi : infos) {
-        Entry e;
-        e.name = fi.fileName();
-        e.path = fi.absoluteFilePath();
-        e.isDir = fi.isDir();
-        e.size = e.isDir ? 0 : fi.size();
-        e.modified = fi.lastModified();
-        e.hidden = e.name.startsWith(QLatin1Char('.'));
-        e.noise = rules.hides(e.name);
-        if (e.isDir) {
-            e.mime = QStringLiteral("inode/directory");
-            const QString svg = theme ? theme->folderIcon(e.name) : QString();
-            e.icon = svg.isEmpty() ? themeIconUrl(QStringLiteral("folder")) : QUrl::fromLocalFile(svg).toString();
-        } else {
-            const QMimeType mt = db.mimeTypeForFile(fi, QMimeDatabase::MatchExtension);
-            e.mime = mt.name();
-            const QString svg = theme ? theme->fileIcon(e.name) : QString();
-            e.icon = svg.isEmpty() ? themeIconUrl(mt.iconName()) : QUrl::fromLocalFile(svg).toString();
-            // a thumbnail only where one can be shown: images Qt decodes, else a cached thumbnail (videos, PDFs)
-            e.thumbable = decodableMimes().contains(e.mime) || !thumbnailFile(e.path).isEmpty();
-        }
-        out.append(std::move(e));
-    }
-    return out;
+    std::vector<Entry> v = listFolder(folder, rules, error);
+    return QList<Entry>(std::make_move_iterator(v.begin()), std::make_move_iterator(v.end()));
+}
+
+void FolderModel::release(std::vector<ViewPtr> views)
+{
+    if (views.empty())
+        return;
+    QMetaObject::invokeMethod(m_worker, [v = std::move(views)]() mutable { v.clear(); }, Qt::QueuedConnection);
 }
 
 void FolderModel::setFolder(const QString &folder)
@@ -157,211 +173,171 @@ void FolderModel::setFolder(const QString &folder)
     const QString clean = folder.isEmpty() || folder == QLatin1String(kRecentFolder) ? folder : QDir::cleanPath(folder);
     if (clean == m_folder)
         return;
-    if (!m_watcher.directories().isEmpty())
-        m_watcher.removePaths(m_watcher.directories());
     m_folder = clean;
-    m_text.clear();
+    m_params.text.clear();
+    ++m_session;
+    ++m_paramsSeq;
     emit filterTextChanged();
     emit folderChanged();
     beginResetModel();
-    m_all.clear();
-    m_rows.clear();
+    release({std::exchange(m_view, nullptr)});
+    m_lazy.clear();
     endResetModel();
     emit countChanged();
-    if (!m_folder.isEmpty()) {
-        m_watcher.addPath(m_folder == QLatin1String(kRecentFolder) ? recentFile() : m_folder);
-        startListing();
-    }
+    m_error.clear();
+    m_loading = !m_folder.isEmpty();
+    m_settled = m_folder.isEmpty();
+    emit loadingChanged();
+    QMetaObject::invokeMethod(m_worker, [w = m_worker, s = m_session, f = m_folder, p = m_params, q = m_paramsSeq] {
+        w->open(s, f, p, q);
+    }, Qt::QueuedConnection);
 }
 
 void FolderModel::reload()
 {
-    startListing();
-}
-
-void FolderModel::startListing()
-{
     if (m_folder.isEmpty())
         return;
-    const quint64 gen = ++m_generation;
-    if (!m_loading) {
-        m_loading = true;
+    m_settled = false;
+    QMetaObject::invokeMethod(m_worker, &FolderWorker::reload, Qt::QueuedConnection);
+}
+
+void FolderModel::pushParams()
+{
+    ++m_paramsSeq;
+    if (m_folder.isEmpty())
+        return;
+    m_settled = false;
+    QMetaObject::invokeMethod(m_worker, [w = m_worker, p = m_params, q = m_paramsSeq] { w->setParams(q, p); },
+                              Qt::QueuedConnection);
+}
+
+// Replays the worker's steps. Each step's model signals go out with the View it names, so a view never reads a row
+// that does not exist yet. Updates of an older folder are dropped whole; the views replaced are freed on the worker
+void FolderModel::applyUpdate(Update u)
+{
+    std::vector<ViewPtr> garbage;
+    if (u.session != m_session) {
+        for (Step &s : u.steps)
+            garbage.push_back(std::move(s.after));
+        release(std::move(garbage));
+        return;
+    }
+    const int before = rowCount();
+    const int hiddenBefore = hiddenCount();
+    if (u.base != m_view.get() && !u.steps.empty()) {
+        // not the View the worker planned from (it never happens in order; be safe): start over from its result
+        const ViewPtr last = u.steps.back().after;
+        u.steps = {{Step::Reset, 0, last->size() - 1, last}};
+    }
+    if (u.changedNames)
+        m_lazy.clear();
+    const bool moves = std::any_of(u.steps.cbegin(), u.steps.cend(), [](const Step &s) {
+        return s.kind == Step::Insert || s.kind == Step::Remove || s.kind == Step::Layout;
+    });
+    if (moves)
+        emit aboutToReorder();
+    for (Step &s : u.steps) {
+        garbage.push_back(m_view);
+        switch (s.kind) {
+        case Step::Swap: m_view = std::move(s.after); break;
+        case Step::Reset:
+            beginResetModel();
+            m_view = std::move(s.after);
+            endResetModel();
+            break;
+        case Step::Insert:
+            beginInsertRows({}, s.first, s.last);
+            m_view = std::move(s.after);
+            endInsertRows();
+            break;
+        case Step::Remove:
+            beginRemoveRows({}, s.first, s.last);
+            m_view = std::move(s.after);
+            endRemoveRows();
+            break;
+        case Step::Layout:
+            emit layoutAboutToBeChanged({}, QAbstractItemModel::VerticalSortHint);
+            m_view = std::move(s.after);
+            emit layoutChanged({}, QAbstractItemModel::VerticalSortHint);
+            break;
+        case Step::Changed:
+            m_view = std::move(s.after);
+            if (s.last >= s.first)
+                emit dataChanged(index(s.first), index(s.last));
+            break;
+        }
+    }
+    release(std::move(garbage));
+    if (moves)
+        emit reordered();
+    if (rowCount() != before || hiddenCount() != hiddenBefore)
+        emit countChanged();
+    if (u.loading != m_loading || u.error != m_error) {
+        m_loading = u.loading;
+        m_error = u.error;
         emit loadingChanged();
     }
-    QPointer<FolderModel> self(this);
-    const QString folder = m_folder;
-    const HideRules rules = m_rules;
-    QSharedPointer<const IconTheme> theme = m_theme;
-    QThreadPool::globalInstance()->start([self, gen, folder, rules, theme] {
-        QString error;
-        QList<Entry> entries = list(folder, theme.data(), rules, &error);
-        QMetaObject::invokeMethod(
-            qApp, [self, gen, entries = std::move(entries), error] {
-                if (self)
-                    self->finishListing(gen, entries, error);
-            },
-            Qt::QueuedConnection);
-    });
-}
-
-void FolderModel::finishListing(quint64 generation, const QList<Entry> &entries, const QString &error)
-{
-    if (generation != m_generation)
-        return;
-    m_all = entries;
-    m_error = error;
-    m_loading = false;
-    apply(false);
-    emit loadingChanged();
-    emit listed();
-}
-
-bool FolderModel::accepts(const Entry &e) const
-{
-    if (e.hidden && !m_showHidden)
-        return false;
-    if (e.noise && !m_showNoise)
-        return false;
-    if (m_dirsOnly && !e.isDir)
-        return false;
-    if (!e.isDir && !m_type.matches(e.name, e.mime))
-        return false;
-    return m_text.isEmpty() || e.name.contains(m_text, Qt::CaseInsensitive);
-}
-
-QList<Entry> FolderModel::sorted(QList<Entry> rows) const
-{
-    const QString key = m_sortKey;
-    const bool asc = m_ascending;
-    std::stable_sort(rows.begin(), rows.end(), [&](const Entry &a, const Entry &b) {
-        if (a.isDir != b.isDir)
-            return a.isDir;
-        int c = 0;
-        if (key == QLatin1String("size"))
-            c = a.size < b.size ? -1 : a.size > b.size ? 1 : 0;
-        else if (key == QLatin1String("modified"))
-            c = a.modified < b.modified ? -1 : a.modified > b.modified ? 1 : 0;
-        else if (key == QLatin1String("type"))
-            c = a.mime.compare(b.mime);
-        if (c == 0)
-            c = naturalCompare(a.name, b.name);
-        return asc ? c < 0 : c > 0;
-    });
-    return rows;
-}
-
-// Moves m_rows to the filtered and sorted m_all with row inserts and removals, so views keep their scroll
-// position and selection; falls back to a reset when the surviving rows changed order
-void FolderModel::apply(bool forceReset)
-{
-    QList<Entry> next;
-    int hidden = 0;
-    for (const Entry &e : m_all) {
-        if (accepts(e))
-            next.append(e);
-        else if (e.hidden || e.noise)
-            ++hidden;
+    if (u.listed)
+        emit listed();
+    const bool nowSettled = u.idle && u.paramsSeq == m_paramsSeq;
+    if (nowSettled && !m_settled) {
+        m_settled = true;
+        emit settled();
     }
-    next = sorted(std::move(next));
-    m_hiddenCount = hidden;
-
-    QHash<QString, qsizetype> nextPos;
-    for (qsizetype i = 0; i < next.size(); ++i)
-        nextPos.insert(next[i].path, i);
-    bool reset = forceReset || m_rows.isEmpty();
-    if (!reset) {
-        qsizetype last = -1;
-        for (const Entry &e : std::as_const(m_rows)) {
-            const qsizetype p = nextPos.value(e.path, -1);
-            if (p < 0)
-                continue;
-            if (p < last) {
-                reset = true;
-                break;
-            }
-            last = p;
-        }
-    }
-    if (reset) {
-        beginResetModel();
-        m_rows = std::move(next);
-        endResetModel();
-        emit countChanged();
-        return;
-    }
-    for (qsizetype i = m_rows.size() - 1; i >= 0; --i) {
-        if (!nextPos.contains(m_rows[i].path)) {
-            beginRemoveRows({}, static_cast<int>(i), static_cast<int>(i));
-            m_rows.removeAt(i);
-            endRemoveRows();
-        }
-    }
-    for (qsizetype i = 0; i < next.size(); ++i) {
-        if (i < m_rows.size() && m_rows[i].path == next[i].path) {
-            const Entry &o = m_rows[i];
-            if (o.size != next[i].size || o.modified != next[i].modified || o.icon != next[i].icon) {
-                m_rows[i] = next[i];
-                emit dataChanged(index(static_cast<int>(i)), index(static_cast<int>(i)));
-            }
-            continue;
-        }
-        beginInsertRows({}, static_cast<int>(i), static_cast<int>(i));
-        m_rows.insert(i, next[i]);
-        endInsertRows();
-    }
-    emit countChanged();
 }
 
 void FolderModel::setShowHidden(bool on)
 {
-    if (on == m_showHidden)
+    if (on == m_params.showHidden)
         return;
-    m_showHidden = on;
+    m_params.showHidden = on;
     emit showHiddenChanged();
-    apply(false);
+    pushParams();
 }
 
 void FolderModel::setShowNoise(bool on)
 {
-    if (on == m_showNoise)
+    if (on == m_params.showNoise)
         return;
-    m_showNoise = on;
+    m_params.showNoise = on;
     emit showNoiseChanged();
-    apply(false);
+    pushParams();
 }
 
 void FolderModel::setDirectoriesOnly(bool on)
 {
-    if (on == m_dirsOnly)
+    if (on == m_params.dirsOnly)
         return;
-    m_dirsOnly = on;
+    m_params.dirsOnly = on;
     emit directoriesOnlyChanged();
-    apply(false);
+    pushParams();
 }
 
 void FolderModel::setFilterText(const QString &text)
 {
-    if (text == m_text)
+    if (text == m_params.text)
         return;
-    m_text = text;
+    m_params.text = text;
     emit filterTextChanged();
-    apply(false);
+    pushParams();
 }
 
 void FolderModel::setTypeFilter(const FileFilter &filter)
 {
-    m_type = FilterMatcher(filter);
-    apply(false);
+    if (filter == m_params.type)
+        return;
+    m_params.type = filter;
+    pushParams();
 }
 
 void FolderModel::sortBy(const QString &key, bool ascending)
 {
-    if (key == m_sortKey && ascending == m_ascending)
+    if (key == m_params.sortKey && ascending == m_params.ascending)
         return;
-    m_sortKey = key;
-    m_ascending = ascending;
+    m_params.sortKey = key;
+    m_params.ascending = ascending;
     emit sortChanged();
-    apply(true);
+    pushParams();
 }
 
 QVariantMap FolderModel::get(int row) const
@@ -378,11 +354,35 @@ QVariantMap FolderModel::get(int row) const
 
 int FolderModel::indexOfName(const QString &name) const
 {
-    for (qsizetype i = 0; i < m_rows.size(); ++i) {
-        if (m_rows[i].name == name)
-            return static_cast<int>(i);
+    for (int i = 0; i < rowCount(); ++i) {
+        if (m_view->at(i).name == name)
+            return i;
     }
     return -1;
+}
+
+QStringList FolderModel::namesOf(const QVariantList &rows) const
+{
+    QStringList out;
+    out.reserve(rows.size());
+    for (const QVariant &r : rows) {
+        if (const Entry *e = entry(r.toInt()))
+            out << e->name;
+    }
+    return out;
+}
+
+QVariantList FolderModel::rowsOfNames(const QStringList &names) const
+{
+    QVariantList out;
+    if (names.isEmpty())
+        return out;
+    QSet<QString> want(names.cbegin(), names.cend());
+    for (int i = 0; i < rowCount() && !want.isEmpty(); ++i) {
+        if (want.remove(m_view->at(i).name))
+            out << i;
+    }
+    return out;
 }
 
 } // namespace erabu

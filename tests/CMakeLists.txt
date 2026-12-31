@@ -7,3 +7,17 @@ foreach(name IN LISTS ERABU_TESTS)
     add_test(NAME ${name} COMMAND ${name})
     set_tests_properties(${name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
 endforeach()
+
+# the archive engine: fixtures are generated at test time with 7zz/zip/ffmpeg when present (QSKIP otherwise); the
+# RAR samples in fixtures/rar come from rarfile's test suite (ISC, see fixtures/rar/README)
+add_executable(erabu-extract extract_main.cpp ${PROJECT_SOURCE_DIR}/src/app/ExtractCli.cpp)
+target_include_directories(erabu-extract PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
+target_link_libraries(erabu-extract PRIVATE erabucore)
+add_executable(tst_archive tst_archive.cpp)
+target_link_libraries(tst_archive PRIVATE erabucore Qt6::Test)
+set_target_properties(tst_archive PROPERTIES AUTOMOC ON)
+target_compile_definitions(tst_archive PRIVATE ERABU_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+    ERABU_EXTRACT_CLI="$<TARGET_FILE:erabu-extract>")
+add_dependencies(tst_archive erabu-extract)
+add_test(NAME tst_archive COMMAND tst_archive)
+set_tests_properties(tst_archive PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;HX_ERABU_VAULT_FILE=1" TIMEOUT 300)
