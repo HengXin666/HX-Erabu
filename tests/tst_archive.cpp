@@ -648,6 +648,40 @@ private Q_SLOTS:
         QVERIFY(QFile::rename(dir + QStringLiteral("/moved"), names.constLast()));
     }
 
+    // independent whole archives with numbers in their names are no volume set (i0.zip, i1.zip, i10.zip .. i15.zip)
+    void standaloneNumbered_data()
+    {
+        QTest::addColumn<QString>("ext");
+        QTest::newRow("zip") << QStringLiteral("zip");
+        QTest::newRow("7z") << QStringLiteral("7z");
+    }
+    void standaloneNumbered()
+    {
+        QFETCH(QString, ext);
+        const QString one = make(QStringLiteral("standalone.") + ext, {QStringLiteral("-t") + ext});
+        if (one.isEmpty())
+            QSKIP("no 7zz");
+        const QString dir = path(QStringLiteral("standalone-") + ext);
+        QDir(dir).removeRecursively();
+        const QByteArray bytes = readFile(one);
+        for (int i = 0; i <= 15; ++i)
+            writeFile(dir + QStringLiteral("/i%1.").arg(i) + ext, bytes);
+        auto alone = [&](const QString &name) {
+            const Detection d = detect(dir + QLatin1Char('/') + name);
+            QVERIFY2(d.isArchive(), qPrintable(name + QStringLiteral(": ") + d.description));
+            QVERIFY2(d.volumes.missing.isEmpty(), qPrintable(name + QStringLiteral(" missing: ") + d.volumes.missing.join(QLatin1Char(' '))));
+            QVERIFY2(d.volumes.volumes.size() <= 1, qPrintable(name + QStringLiteral(" grouped: ") + d.volumes.volumes.join(QLatin1Char(' '))));
+            extractsPayload(d, {}, QStringLiteral("standalone-%1-%2").arg(ext, name));
+        };
+        for (const QString &n : {QStringLiteral("i10."), QStringLiteral("i1."), QStringLiteral("i0."), QStringLiteral("i15.")})
+            alone(n + ext);
+        // only the two-digit ones left: a padded reading (i01 .. i09 missing) is still refused by the bytes
+        for (int i = 0; i <= 9; ++i)
+            QVERIFY(QFile::remove(dir + QStringLiteral("/i%1.").arg(i) + ext));
+        alone(QStringLiteral("i10.") + ext);
+        alone(QStringLiteral("i12.") + ext);
+    }
+
     void rarVolumesApate()
     {
         if (!rarDecode || mp4.isEmpty())
