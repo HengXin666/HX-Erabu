@@ -4,6 +4,7 @@
 #include "ArchiveMenu.h"
 #include "ArchiveTasks.h"
 #include "EngineTask.h"
+#include "FileActions.h"
 #include "Picker.h"
 
 #include <QDataStream>
@@ -243,6 +244,27 @@ private slots:
         QVERIFY(done.wait(20000));
         QCOMPARE(readAll(chosen + QStringLiteral("/readme.txt")), QByteArray("hello archive\n"));
         QVERIFY(!QFileInfo::exists(chosen + QStringLiteral("/CG")));
+        picker.reject();
+    }
+
+    // the app's own path: FileActions (what the QML menu calls) carries the archive rows for an archive on disk
+    void fileActionsMenuHasArchiveRows()
+    {
+        Picker picker(m_dir.filePath(QStringLiteral("views.json")));
+        ArchiveTasks tasks(makeEngineTask);
+        picker.archive()->setTasks(&tasks);
+        FileActions actions;
+        DetectCache detect(2000);
+        addArchiveActions(actions.registry(), *picker.archive(), detect);
+        actions.setArchiveView([&picker](const QString &f) { return picker.archive()->contains(f); },
+                               [&picker](const QString &p) { return picker.archive()->isFolder(p); });
+        picker.browse(m_dir.path());
+        const QVariantMap view{{QStringLiteral("folder"), m_dir.path()}, {QStringLiteral("paths"), QStringList{m_zip}}};
+        QStringList ids;
+        for (const QVariant &v : actions.menu(view))
+            ids.append(v.toMap().value(QStringLiteral("id")).toString());
+        QVERIFY2(ids.contains(QStringLiteral("archive.open")), qPrintable(ids.join(u',')));
+        QVERIFY(ids.contains(QStringLiteral("archive.extractSubdir")));
         picker.reject();
     }
 
