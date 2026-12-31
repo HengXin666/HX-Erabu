@@ -27,6 +27,7 @@ void registerTypes()
         qRegisterMetaType<Result>();
         qRegisterMetaType<Progress>();
         qRegisterMetaType<SniffResult>();
+        qRegisterMetaType<Conflict>();
         return true;
     }();
     Q_UNUSED(done);
@@ -158,8 +159,7 @@ void ExtractJob::start()
     };
     if (opt.conflicts == ConflictPolicy::Ask)
         opt.resolve = [p, self](const Conflict &c) {
-            const QString target = c.target;
-            post(self.data(), [self, target] { if (self) Q_EMIT self->conflict(target, QString()); });
+            post(self.data(), [self, c] { if (self) Q_EMIT self->conflict(c); });
             const std::optional<int> a = p->conflict.wait(p->control);
             return a ? ConflictAnswer(*a) : ConflictAnswer::Cancel;
         };

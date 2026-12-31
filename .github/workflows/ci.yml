@@ -19,7 +19,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends ninja-build xvfb xauth dbus libgl1-mesa-dri libegl1 \
             libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
             libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 fonts-noto-cjk fonts-noto-core \
-            breeze-icon-theme libglib2.0-bin libarchive-dev zip ffmpeg xz-utils
+            breeze-icon-theme libglib2.0-bin libarchive-dev liblzma-dev zip ffmpeg xz-utils
 
       - name: 7-Zip (7zz, pinned; the archive tests make 7z/RAR fixtures with it)
         run: |
