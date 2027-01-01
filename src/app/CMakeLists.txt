@@ -18,11 +18,16 @@ qt_add_executable(hx-erabu
 )
 
 file(GLOB ERABU_QML CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/qml/*.qml)
+# the file list's components (qml/components/list: the views, their header, rows, status row, look), one type each,
+# in the same module; ListStyle is a singleton of looks only
+file(GLOB ERABU_LIST_QML CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/qml/components/list/*.qml)
+list(APPEND ERABU_QML ${ERABU_LIST_QML})
 list(SORT ERABU_QML)
 foreach(f ${ERABU_QML})
     get_filename_component(n ${f} NAME)
     set_source_files_properties(${f} PROPERTIES QT_RESOURCE_ALIAS ${n})
 endforeach()
+set_source_files_properties(${PROJECT_SOURCE_DIR}/qml/components/list/ListStyle.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 qt_add_qml_module(hx-erabu
     URI HxErabu
@@ -30,6 +35,7 @@ qt_add_qml_module(hx-erabu
     QML_FILES ${ERABU_QML}
     SOURCES Picker.cpp PickerFlow.cpp Picker.h FileActions.cpp FileActions.h ArchiveBrowser.cpp ArchiveBrowser.h
         ArchiveMenu.cpp ArchiveMenu.h ArchiveTasks.cpp ArchiveTasks.h Vault.cpp Vault.h CompressActions.cpp CompressActions.h
+        ListOps.cpp ListOps.h ListStatus.cpp ListStatus.h
 )
 
 target_include_directories(hx-erabu PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

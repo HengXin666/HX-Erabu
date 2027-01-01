@@ -13,13 +13,19 @@ struct FolderView
 {
     QString sort = QStringLiteral("name"); // name | size | modified | type
     bool ascending = true;
-    QString view = QStringLiteral("list"); // list | grid
+    QString view = QStringLiteral("list"); // list (Arke's Details) | grid (Icons) | flow (Arke's List, #364)
     // the Icons view's size, the edge of a tile's picture in px: Arke's IconSize (crates/app/src/explorer/icons.rs:157-184),
     // 48 small, 64 medium, 88 large (the default), 192 extra large, up to 256
     int icon = 88;
+    // the Details columns picked in this folder (ListColumns::toJson; folder_views.rs:78-79, #732 #1020); empty: the
+    // app-wide ones
+    QJsonObject columns;
+    // grouped by the sort column (folder_views.rs: its grouping, #478); off by default as Arke's group_by
+    bool grouped = false;
     bool operator==(const FolderView &o) const
     {
-        return sort == o.sort && ascending == o.ascending && view == o.view && icon == o.icon;
+        return sort == o.sort && ascending == o.ascending && view == o.view && icon == o.icon && columns == o.columns
+               && grouped == o.grouped;
     }
 };
 
@@ -34,6 +40,9 @@ public:
     // the sidebar sections folded to their headings ("favorites", "thisPc", "network")
     QStringList collapsedSections() const;
     void setSectionCollapsed(const QString &section, bool collapsed);
+    // other window-wide state under "ui": "columns" (the app-wide Details columns), "tags" (tag colors)
+    QJsonObject uiObject(const QString &key) const;
+    void setUiObject(const QString &key, const QJsonObject &o);
     // atomic; false when it could not write, or the file is of a newer build (then it is left as it is)
     bool save();
     bool readOnly() const { return m_readOnly; }

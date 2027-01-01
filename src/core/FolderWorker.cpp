@@ -214,6 +214,7 @@ bool FolderWorker::readNames(qint64 deadlineNs)
         if (name[0] == '.' && (name[1] == 0 || (name[1] == '.' && name[2] == 0)))
             continue;
         Entry e = makeEntry(QFile::decodeName(name), de->d_type == DT_DIR, m_rules);
+        e.isLink = de->d_type == DT_LNK;
         if (de->d_type == DT_LNK || de->d_type == DT_UNKNOWN)
             statEntry(e, name, fd);
         m_items.push_back(std::move(e));
@@ -597,7 +598,11 @@ void FolderWorker::applyFsChanges()
         const std::vector<Entry> &cur = items();
         for (const QString &name : names) {
             Entry probe = makeEntry(name, false, m_rules);
-            const bool exists = statEntry(probe, (m_prefix + QFile::encodeName(name)).constData());
+            const QByteArray native = m_prefix + QFile::encodeName(name);
+            struct statx lx;
+            probe.isLink = statx(AT_FDCWD, native.constData(), AT_STATX_DONT_SYNC | AT_SYMLINK_NOFOLLOW, STATX_TYPE, &lx) == 0
+                           && S_ISLNK(lx.stx_mode);
+            const bool exists = statEntry(probe, native.constData());
             const auto it = m_index.constFind(name);
             const qint64 at = it == m_index.cend() ? -1 : qint64(*it);
             if (exists ? at < 0 || !cur[size_t(at)].sameData(probe) : at >= 0)

@@ -7,6 +7,8 @@
 
 #include "ArchiveBrowser.h"
 #include "FolderModel.h"
+#include "ListColumns.h"
+#include "TagColors.h"
 #include "Session.h"
 #include "ViewStore.h"
 
@@ -50,6 +52,10 @@ class Picker : public PickerHost
     Q_PROPERTY(QString view READ view WRITE setView NOTIFY viewChanged)
     Q_PROPERTY(int iconSize READ iconSize NOTIFY viewChanged)
     Q_PROPERTY(erabu::FolderModel *files READ files CONSTANT)
+    // the Details view's columns of the folder shown (ListColumns: the folder's own once changed there)
+    Q_PROPERTY(erabu::ListColumns *columns READ columns CONSTANT)
+    // grouped by the sort column, remembered per folder (Arke explorer/groups.rs, folder_views.rs #478)
+    Q_PROPERTY(bool grouped READ grouped WRITE setGrouped NOTIFY viewChanged)
     Q_PROPERTY(erabu::ArchiveBrowser *archive READ archive CONSTANT)
     Q_PROPERTY(QAbstractItemModel *tree READ tree NOTIFY treeChanged)
     // the sidebar as Arke lays it out on Linux (docs: /workspace/work/erabu/arke-parity/places-windows.md D1-D6)
@@ -108,6 +114,9 @@ public:
     // Icons at this size (Ctrl+Shift+1-4, Ctrl+wheel), remembered for the folder with its view
     Q_INVOKABLE void showIcons(int size);
     FolderModel *files() { return &m_files; }
+    ListColumns *columns() { return &m_columns; }
+    bool grouped() const { return m_view.grouped; }
+    void setGrouped(bool on);
     ArchiveBrowser *archive() { return &m_archive; }
     QAbstractItemModel *tree() const;
     QVariantList favorites() const { return m_favorites; }
@@ -185,6 +194,10 @@ private:
     QString m_name;
     QList<Choice> m_choices;
     FolderModel m_files;
+    ListColumns m_columns;
+    TagColors m_tagColors;
+    void applyColumns();
+    bool m_applyingColumns = false;
     ArchiveBrowser m_archive{&m_files}; // browsing only: folders inside archives
     QFileSystemModel *m_tree = nullptr;
     QStringList m_history;

@@ -47,11 +47,14 @@ struct Entry
     bool statted = false;      // size and mtime are real
     bool locked = false;       // inside an archive: encrypted, no password known yet
     qint64 packed = -1;        // inside an archive: compressed size, -1 unknown
+    qint64 btime = kUnknownTime; // creation (birth) time, ms since the epoch; kUnknownTime where the file system has none
+    quint32 mode = 0;          // st_mode of what the entry points to (permissions, the Permissions column); 0 unknown
+    bool isLink = false;       // a symlink (d_type or lstat), drawn with a link arrow and typed 文件夹快捷方式 for a folder
 
     bool sameData(const Entry &o) const
     {
         return size == o.size && mtime == o.mtime && isDir == o.isDir && statted == o.statted && locked == o.locked
-               && packed == o.packed;
+               && packed == o.packed && btime == o.btime && mode == o.mode && isLink == o.isLink;
     }
 };
 
@@ -72,7 +75,7 @@ struct ViewParams
     bool showNoise = false;
     bool dirsOnly = false;
     QString text;
-    QString sortKey = QStringLiteral("name"); // name | size | modified | type
+    QString sortKey = QStringLiteral("name"); // name | size | modified | type | created | extension | attributes
     bool ascending = true;
     FileFilter type;
 };

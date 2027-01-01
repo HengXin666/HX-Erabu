@@ -40,6 +40,8 @@ FolderView ViewStore::folderView(const QString &dir) const
     v.ascending = o.value(QStringLiteral("asc")).toBool(true);
     v.view = o.value(QStringLiteral("view")).toString(v.view);
     v.icon = std::clamp(o.value(QStringLiteral("icon")).toInt(v.icon), 48, 256);
+    v.columns = o.value(QStringLiteral("columns")).toObject();
+    v.grouped = o.value(QStringLiteral("group")).toBool(false);
     return v;
 }
 
@@ -51,11 +53,17 @@ void ViewStore::setFolderView(const QString &dir, const FolderView &v)
         m_dirs.remove(dir);
         return;
     }
-    m_dirs.insert(dir, QJsonObject{{QStringLiteral("sort"), v.sort},
-                                   {QStringLiteral("asc"), v.ascending},
-                                   {QStringLiteral("view"), v.view},
-                                   {QStringLiteral("icon"), v.icon},
-                                   {QStringLiteral("t"), static_cast<double>(++m_tick)}});
+    QJsonObject o{{QStringLiteral("sort"), v.sort},
+                  {QStringLiteral("asc"), v.ascending},
+                  {QStringLiteral("view"), v.view},
+                  {QStringLiteral("icon"), v.icon},
+                  {QStringLiteral("t"), static_cast<double>(++m_tick)}};
+    // additive keys: an older build reads the rest and keeps them out of its own writes only for folders it changes
+    if (!v.columns.isEmpty())
+        o.insert(QStringLiteral("columns"), v.columns);
+    if (v.grouped)
+        o.insert(QStringLiteral("group"), true);
+    m_dirs.insert(dir, o);
     if (m_dirs.size() <= maxFolders)
         return;
     // drop the folders touched longest ago
@@ -92,6 +100,19 @@ void ViewStore::setSectionCollapsed(const QString &section, bool collapsed)
     if (collapsed)
         now.append(section);
     m_ui.insert(QStringLiteral("collapsed"), QJsonArray::fromStringList(now));
+}
+
+QJsonObject ViewStore::uiObject(const QString &key) const
+{
+    return m_ui.value(key).toObject();
+}
+
+void ViewStore::setUiObject(const QString &key, const QJsonObject &o)
+{
+    if (o.isEmpty())
+        m_ui.remove(key);
+    else
+        m_ui.insert(key, o);
 }
 
 bool ViewStore::save()

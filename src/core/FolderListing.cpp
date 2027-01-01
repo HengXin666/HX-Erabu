@@ -1,10 +1,14 @@
 #include "FolderListing.h"
 
+#include "ListText.h"
+#include "NaturalSort.h"
+
 #include "DesktopFiles.h"
 #include "HideRules.h"
 #include "NaturalSort.h"
 
 #include <QFile>
+#include <QHash>
 #include <QFileInfo>
 #include <QMimeDatabase>
 
@@ -40,16 +44,20 @@ Entry makeEntry(const QString &name, bool isDir, const HideRules &rules)
 bool statEntry(Entry &e, const char *path, int dirFd)
 {
     struct statx sx;
+    constexpr unsigned kMask = STATX_TYPE | STATX_MODE | STATX_SIZE | STATX_MTIME | STATX_BTIME;
     // follows symlinks like QFileInfo::size/isDir did; DONT_SYNC: a network mount answers from its cache
-    if (statx(dirFd, path, AT_STATX_DONT_SYNC, STATX_TYPE | STATX_SIZE | STATX_MTIME, &sx) != 0) {
+    if (statx(dirFd, path, AT_STATX_DONT_SYNC, kMask, &sx) != 0) {
         // a dangling symlink: show the link itself
-        if (statx(dirFd, path, AT_STATX_DONT_SYNC | AT_SYMLINK_NOFOLLOW,
-                  STATX_TYPE | STATX_SIZE | STATX_MTIME, &sx) != 0)
+        if (statx(dirFd, path, AT_STATX_DONT_SYNC | AT_SYMLINK_NOFOLLOW, kMask, &sx) != 0)
             return false;
+        e.isLink = S_ISLNK(sx.stx_mode);
     }
     e.isDir = S_ISDIR(sx.stx_mode);
     e.size = e.isDir ? 0 : qint64(sx.stx_size);
     e.mtime = qint64(sx.stx_mtime.tv_sec) * 1000 + sx.stx_mtime.tv_nsec / 1000000;
+    // the Date created column (Arke's Col::Created): the birth time where the file system keeps one
+    e.btime = (sx.stx_mask & STATX_BTIME) ? qint64(sx.stx_btime.tv_sec) * 1000 + sx.stx_btime.tv_nsec / 1000000 : kUnknownTime;
+    e.mode = sx.stx_mode & 07777;
     e.statted = true;
     return true;
 }
@@ -66,8 +74,6 @@ namespace {
 
 bool needsMime(const ViewParams &p)
 {
-    if (p.sortKey == QLatin1String("type"))
-        return true;
     return std::any_of(p.type.patterns.cbegin(), p.type.patterns.cend(),
                        [](const FilterPattern &f) { return f.kind == FilterPattern::Mime; });
 }
@@ -82,10 +88,17 @@ void fillMimes(const Store &store, std::vector<QString> &mimes, quint32 from = 0
     }
 }
 
-enum class SortKey { Name, Size, Modified, Type };
+enum class SortKey { Name, Size, Modified, Type, Created, Extension, Attributes };
 
 SortKey sortKeyOf(const QString &k)
 {
+    // Arke's SortColumn (crates/core/src/sort.rs:21-47) as far as Erabu has the columns
+    if (k == QLatin1String("created"))
+        return SortKey::Created;
+    if (k == QLatin1String("extension"))
+        return SortKey::Extension;
+    if (k == QLatin1String("attributes"))
+        return SortKey::Attributes;
     if (k == QLatin1String("size"))
         return SortKey::Size;
     if (k == QLatin1String("modified"))
@@ -95,12 +108,41 @@ SortKey sortKeyOf(const QString &k)
     return SortKey::Name;
 }
 
+// the type texts the Type column shows, by store index: Arke sorts by the shown text (sort.rs:889-953 type_text,
+// TypeKeys), natural order, taken once per sort
+using TypeKeys = std::shared_ptr<const std::vector<QString>>;
+TypeKeys typeKeysFor(const Store &store, SortKey key)
+{
+    if (key != SortKey::Type && key != SortKey::Extension)
+        return nullptr;
+    auto keys = std::make_shared<std::vector<QString>>(store.items.size());
+    QHash<QString, QString> byExt;
+    for (size_t i = 0; i < store.items.size(); ++i) {
+        const Entry &e = store.items[i];
+        const QString ext = listtext::extensionKey(e.name, e.isDir);
+        if (key == SortKey::Extension) {
+            (*keys)[i] = ext;
+            continue;
+        }
+        if (e.isDir) {
+            (*keys)[i] = naturalSortKey(listtext::typeLabel(e.name, true, e.isLink));
+            continue;
+        }
+        auto it = byExt.constFind(ext);
+        if (it == byExt.cend() || ext.isEmpty())
+            it = byExt.insert(ext, naturalSortKey(listtext::typeLabel(e.name, false, false)));
+        (*keys)[i] = *it;
+    }
+    return keys;
+}
+
 struct Less
 {
     const std::vector<Entry> &items;
     const std::vector<QString> *mimes;
     SortKey key;
     bool asc;
+    TypeKeys types;
 
     bool operator()(quint32 a, quint32 b) const
     {
@@ -114,7 +156,12 @@ struct Less
         switch (key) {
         case SortKey::Size: c = x.size < y.size ? -1 : x.size > y.size ? 1 : 0; break;
         case SortKey::Modified: c = x.mtime < y.mtime ? -1 : x.mtime > y.mtime ? 1 : 0; break;
-        case SortKey::Type: c = (*mimes)[a].compare((*mimes)[b]); break;
+        case SortKey::Created: c = x.btime < y.btime ? -1 : x.btime > y.btime ? 1 : 0; break;
+        case SortKey::Type:
+        case SortKey::Extension:
+            c = types ? (*types)[a].compare((*types)[b]) : (*mimes)[a].compare((*mimes)[b]);
+            break;
+        case SortKey::Attributes: c = x.mode < y.mode ? -1 : x.mode > y.mode ? 1 : 0; break;
         case SortKey::Name: break;
         }
         if (c == 0)
@@ -183,7 +230,8 @@ ViewPtr buildView(const std::shared_ptr<const Store> &store, const ViewParams &p
     v->store = store;
     const Filter f(params, wantMime ? &mimes : nullptr);
     v->rows = filtered(*store, f, 0, &v->hidden);
-    std::sort(v->rows.begin(), v->rows.end(), Less{store->items, &mimes, sortKeyOf(params.sortKey), params.ascending});
+    const SortKey key = sortKeyOf(params.sortKey);
+    std::sort(v->rows.begin(), v->rows.end(), Less{store->items, &mimes, key, params.ascending, typeKeysFor(*store, key)});
     return v;
 }
 
@@ -200,7 +248,8 @@ ViewPtr extendView(const ViewPtr &prev, const std::shared_ptr<const Store> &stor
     v->store = store;
     v->hidden = prev->hidden;
     std::vector<quint32> fresh = filtered(*store, f, firstNew, &v->hidden);
-    const Less less{store->items, &mimes, sortKeyOf(params.sortKey), params.ascending};
+    const SortKey key = sortKeyOf(params.sortKey);
+    const Less less{store->items, &mimes, key, params.ascending, typeKeysFor(*store, key)};
     std::sort(fresh.begin(), fresh.end(), less);
     v->rows.resize(prev->rows.size() + fresh.size());
     std::merge(prev->rows.cbegin(), prev->rows.cend(), fresh.cbegin(), fresh.cend(), v->rows.begin(), less);
@@ -408,6 +457,7 @@ std::vector<Entry> listFolder(const QString &folder, const HideRules &rules, QSt
         if (n[0] == '.' && (n[1] == 0 || (n[1] == '.' && n[2] == 0)))
             continue;
         Entry e = makeEntry(QFile::decodeName(n), de->d_type == DT_DIR, rules);
+        e.isLink = de->d_type == DT_LNK;
         statEntry(e, n, dirfd(d));
         out.push_back(std::move(e));
     }
