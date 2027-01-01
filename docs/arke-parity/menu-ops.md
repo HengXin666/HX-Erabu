@@ -17,7 +17,7 @@ HX-Erabu 位置: `FA` = src/app/FileActions.cpp, `SM` = src/core/StandardMenu.cp
 | 6 | 打开方式 ▸ (程序 + 选择其他应用 ChooseApp) | build.rs:851, open_with.rs | FA:422 openWithEntries, FA:905 | 有 |
 | 7 | 以文件夹方式打开 (OpenAsFolder, 压缩包) | build.rs:856 | ArchiveMenu (用户自有压缩包菜单) | 有 (压缩包 agent) |
 | 8 | 解压到 / 解压到此处 / 压缩 (ExtractToFolder/ExtractHere/Compress) | build.rs:863-883 | ArchiveMenu / CompressActions | 有 (压缩包 agent) |
-| 9 | 解压到另一窗格 / 压缩到另一窗格 (ExtractToPeer/CompressToPeer) | build.rs:895-900 | SM 行位已留 | 不做 (交压缩包 agent) |
+| 9 | 解压到另一窗格 / 压缩到另一窗格 (ExtractToPeer/CompressToPeer) | build.rs:895-900 | ArchiveMenu archive.extractToPeer, CompressActions archive.compressToPeer (#66) | 有 (压缩包 PR #66; 分屏时显示) |
 | 10 | 新建文件夹 (NewFolderIn, 单个文件夹) / 新建 ▸ 文件·文件夹 (NewFileIn) | build.rs:908-913 | SM:152 | 有 |
 | 11 | 在此文件夹中搜索 (SearchInFolder) | build.rs:921 | SM:167 (canSearch) | 有 |
 | 12 | 移到新文件夹 (MoveToNewFolder) | build.rs:931 | SM:184, FA:857 | 已补 |
@@ -152,4 +152,4 @@ HX-Erabu 位置: `FA` = src/app/FileActions.cpp, `SM` = src/core/StandardMenu.cp
 
 ## 统计
 
-106 行: 有 20, 已补 53, 部分 10, 缺 14, 不一致 2, 不做 7 (Windows 外壳/云文件/格式化/磁盘清理/设为背景/导入设置/网络搜索/Nemo·Thunar·Caja·脚本/路径栏与预览区域)。
+106 行: 有 21, 已补 53, 部分 10, 缺 14, 不一致 2, 不做 6 (Windows 外壳/云文件/格式化/磁盘清理/设为背景/导入设置/网络搜索/Nemo·Thunar·Caja·脚本/路径栏与预览区域)。
