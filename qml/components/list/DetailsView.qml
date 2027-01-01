@@ -45,6 +45,8 @@ ListView {
     signal contextRequested(int index, real x, real y)
     signal renameCommitted(int index, string text)
     signal dropOnIndex(int index, var urls, int action)
+    // "分组依据" (menu/build.rs:667-713 group_submenu): off, or by the sort's column
+    signal groupByRequested(bool grouped)
 
     // ---- layout (layout.rs:103-117 columns): Name takes what the others leave, between nameMin and nameMax ----
     readonly property real othersWidth: columns.reduce((s, c) => s + ListStyle.colGap + c.width, 0)
@@ -198,6 +200,55 @@ ListView {
         function onDataChanged() { if (root.grouped) Qt.callLater(root.refreshGroups); }
         function onFolderChanged() { root.foldedGroups = []; }
     }
+
+    // ---- the header's menu (menu/build.rs:1181-1225 open_header_menu): fit the column clicked (greyed past the
+    // last one) or all of them, every switchable column with a check, put the order back ----
+    function openHeaderMenu(px, py, key) {
+        const entries = [
+            { id: "fit:" + key, text: qsTr("调整此列宽度以适应内容"), enabled: key !== "" },
+            { id: "fitall", text: qsTr("调整所有列宽以适应内容") },
+            { separator: true }
+        ];
+        (columnSet ? columnSet.switchable : []).forEach(c =>
+            entries.push({ id: "col:" + c.key, text: c.title, checkable: true, checked: c.shown }));
+        entries.push({ separator: true });
+        entries.push({ id: "reset", text: qsTr("重置列顺序"), enabled: !!columnSet && !columnSet.orderIsDefault });
+        listMenu.model = entries;
+        listMenu.popup(root, px, py);
+    }
+    // ---- a group heading's menu (menu/build.rs:1226-1255 open_group_menu): fold or unfold them all, group by ----
+    function openGroupMenu(px, py) {
+        const distinct = groupValues.filter((g, k, all) => all.indexOf(g) === k);
+        listMenu.model = [
+            { id: "foldall", text: qsTr("折叠所有分组"), enabled: foldedGroups.length < distinct.length },
+            { id: "unfoldall", text: qsTr("展开所有分组"), enabled: foldedGroups.length > 0 },
+            { separator: true },
+            { text: qsTr("分组依据"), children: [
+                { id: "group:off", text: qsTr("不分组"), checkable: true, checked: !grouped },
+                { id: "group:sort", text: qsTr("与排序相同"), checkable: true, checked: grouped } ] }
+        ];
+        listMenu.popup(root, px, py);
+    }
+    function runMenu(id) {
+        const s = String(id);
+        if (s.startsWith("fit:"))
+            fitColumn(s.slice(4));
+        else if (s === "fitall")
+            fitAll();
+        else if (s.startsWith("col:") && columnSet)
+            columnSet.toggle(s.slice(4));
+        else if (s === "reset" && columnSet)
+            columnSet.resetOrder();
+        else if (s === "foldall")
+            foldAll(true);
+        else if (s === "unfoldall")
+            foldAll(false);
+        else if (s === "group:off")
+            groupByRequested(false);
+        else if (s === "group:sort")
+            groupByRequested(true);
+    }
+    Menu { id: listMenu; onTriggered: id => root.runMenu(id) }
 
     // ---- the marquee's rows (marquee.rs:328-351 marquee_rows): the box must reach into the rows' width ----
     function hitsIn(left, top, right, bottom) {

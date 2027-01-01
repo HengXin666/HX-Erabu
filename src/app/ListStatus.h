@@ -17,7 +17,8 @@ class ListStatus : public QObject
 {
     Q_OBJECT
     QML_ELEMENT
-    Q_PROPERTY(erabu::FolderModel *model READ model WRITE setModel NOTIFY modelChanged)
+    // a FolderModel (QObject here: the core types are not registered with QML)
+    Q_PROPERTY(QObject *model READ modelObject WRITE setModelObject NOTIFY modelChanged)
     Q_PROPERTY(QVariantList rows READ rows WRITE setRows NOTIFY rowsChanged)
     // the key that shows hidden items, for the hint ("" for none)
     Q_PROPERTY(QString hiddenKey READ hiddenKey WRITE setHiddenKey NOTIFY textsChanged)
@@ -32,6 +33,8 @@ public:
 
     FolderModel *model() const { return m_model; }
     void setModel(FolderModel *m);
+    QObject *modelObject() const { return m_model; }
+    void setModelObject(QObject *o) { setModel(qobject_cast<FolderModel *>(o)); }
     QVariantList rows() const { return m_rows; }
     void setRows(const QVariantList &rows);
     QString hiddenKey() const { return m_hiddenKey; }
