@@ -269,15 +269,39 @@ Item {
         Shortcut { enabled: conflict.visible; sequence: "Ctrl+3"; onActivated: { conflict.all = true; conflict.reply("skip"); } }
     }
 
-    Dialog {
+    // 属性: Arke's Properties window, one per request (components/preview/PropertiesDialog.qml)
+    Component {
+        id: propsWindow
+        PropertiesDialog {
+            onOpenRequested: (p, isDir) => { if (isDir) Picker.navigate(p); else Picker.accept([p]); }
+            onOpenInNewTabRequested: p => { if (typeof Picker.openTab === "function") Picker.openTab(p, false); else Picker.navigate(p); }
+            onOpenWithRequested: p => FileActions.run("openWith/other", ui.state([p]))
+            onCopyPathRequested: list => FileActions.run("copyPath", ui.state(list))
+            onRevealRequested: p => { Picker.navigate(p.slice(0, p.lastIndexOf("/")) || "/"); Picker.reveal(p.slice(p.lastIndexOf("/") + 1)); }
+        }
+    }
+    QtObject {
         id: props
+        function show(list) {
+            // an item inside an archive: what the archive's index says (archivedProps, Arke properties/archived.rs);
+            // on the disk: the Properties window
+            if (Picker.archive.active && Picker.archive.contains(list[0])) {
+                archivedProps.show(list);
+                return;
+            }
+            const w = propsWindow.createObject(null, { paths: list, transientParent: ui.Window.window });
+            if (w) w.show();
+        }
+    }
+    Dialog {
+        id: archivedProps
         property var info: ({})
         property string sizeText: ""
         title: info.name || ""
         iconName: info.icon || "info"
         dialogWidth: 460
         function show(list) {
-            info = Picker.archive.active && Picker.archive.contains(list[0]) ? Picker.archive.properties(list) : FileActions.properties(list);
+            info = Picker.archive.properties(list);
             sizeText = info.size || "";
             open();
         }
@@ -285,30 +309,30 @@ Item {
         Connections {
             target: FileActions
             function onPropertiesMeasured(bytes, files, folders) {
-                props.sizeText = Qt.locale().formattedDataSize(bytes, 1, Locale.DataSizeTraditionalFormat)
+                archivedProps.sizeText = Qt.locale().formattedDataSize(bytes, 1, Locale.DataSizeTraditionalFormat)
                     + qsTr(" (%1 字节) · %2 个文件, %3 个文件夹").arg(Number(bytes).toLocaleString(Qt.locale(), "f", 0)).arg(files).arg(folders);
             }
         }
         ColumnLayout {
             Layout.fillWidth: true
             spacing: Theme.space1
-            KeyValueRow { Layout.fillWidth: true; visible: !!props.info.type; key: qsTr("类型"); value: props.info.type || "" }
-            KeyValueRow { Layout.fillWidth: true; key: qsTr("位置"); value: props.info.location || ""; mono: true; copyable: true }
-            KeyValueRow { Layout.fillWidth: true; visible: !!props.info.linkTarget; key: qsTr("指向"); value: props.info.linkTarget || ""; mono: true }
-            KeyValueRow { Layout.fillWidth: true; key: qsTr("大小"); value: props.sizeText; wrap: true }
+            KeyValueRow { Layout.fillWidth: true; visible: !!archivedProps.info.type; key: qsTr("类型"); value: archivedProps.info.type || "" }
+            KeyValueRow { Layout.fillWidth: true; key: qsTr("位置"); value: archivedProps.info.location || ""; mono: true; copyable: true }
+            KeyValueRow { Layout.fillWidth: true; visible: !!archivedProps.info.linkTarget; key: qsTr("指向"); value: archivedProps.info.linkTarget || ""; mono: true }
+            KeyValueRow { Layout.fillWidth: true; key: qsTr("大小"); value: archivedProps.sizeText; wrap: true }
             // in an archive (Arke properties/archived.rs): what its index says
-            KeyValueRow { Layout.fillWidth: true; visible: !!props.info.packed; key: qsTr("压缩后大小"); value: props.info.packed || "" }
-            KeyValueRow { Layout.fillWidth: true; visible: !!props.info.ratio; key: qsTr("比率"); value: props.info.ratio || "" }
-            KeyValueRow { Layout.fillWidth: true; visible: !!props.info.crc; key: "CRC-32"; value: props.info.crc || ""; mono: true }
-            KeyValueRow { Layout.fillWidth: true; visible: !!props.info.locked; key: ""; value: props.info.locked || "" }
-            KeyValueRow { Layout.fillWidth: true; visible: !!props.info.fixed; key: ""; value: props.info.fixed || "" }
-            KeyValueRow { Layout.fillWidth: true; visible: !!props.info.modified; key: qsTr("修改时间"); value: props.info.modified || "" }
-            KeyValueRow { Layout.fillWidth: true; visible: !!props.info.accessed; key: qsTr("访问时间"); value: props.info.accessed || "" }
-            KeyValueRow { Layout.fillWidth: true; visible: !!props.info.created; key: qsTr("创建时间"); value: props.info.created || "" }
-            KeyValueRow { Layout.fillWidth: true; visible: !!props.info.permissions; key: qsTr("权限"); value: props.info.permissions || ""; mono: true }
-            KeyValueRow { Layout.fillWidth: true; visible: !!props.info.owner; key: qsTr("所有者"); value: props.info.owner || ""; mono: true }
+            KeyValueRow { Layout.fillWidth: true; visible: !!archivedProps.info.packed; key: qsTr("压缩后大小"); value: archivedProps.info.packed || "" }
+            KeyValueRow { Layout.fillWidth: true; visible: !!archivedProps.info.ratio; key: qsTr("比率"); value: archivedProps.info.ratio || "" }
+            KeyValueRow { Layout.fillWidth: true; visible: !!archivedProps.info.crc; key: "CRC-32"; value: archivedProps.info.crc || ""; mono: true }
+            KeyValueRow { Layout.fillWidth: true; visible: !!archivedProps.info.locked; key: ""; value: archivedProps.info.locked || "" }
+            KeyValueRow { Layout.fillWidth: true; visible: !!archivedProps.info.fixed; key: ""; value: archivedProps.info.fixed || "" }
+            KeyValueRow { Layout.fillWidth: true; visible: !!archivedProps.info.modified; key: qsTr("修改时间"); value: archivedProps.info.modified || "" }
+            KeyValueRow { Layout.fillWidth: true; visible: !!archivedProps.info.accessed; key: qsTr("访问时间"); value: archivedProps.info.accessed || "" }
+            KeyValueRow { Layout.fillWidth: true; visible: !!archivedProps.info.created; key: qsTr("创建时间"); value: archivedProps.info.created || "" }
+            KeyValueRow { Layout.fillWidth: true; visible: !!archivedProps.info.permissions; key: qsTr("权限"); value: archivedProps.info.permissions || ""; mono: true }
+            KeyValueRow { Layout.fillWidth: true; visible: !!archivedProps.info.owner; key: qsTr("所有者"); value: archivedProps.info.owner || ""; mono: true }
         }
-        buttons: [ Button { kind: "primary"; text: qsTr("关闭"); onClicked: props.close() } ]
+        buttons: [ Button { kind: "primary"; text: qsTr("关闭"); onClicked: archivedProps.close() } ]
     }
 
     Rectangle {

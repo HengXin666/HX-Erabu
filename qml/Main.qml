@@ -47,15 +47,30 @@ AppWindow {
         FileActions.transfer(paths, target, action === Qt.MoveAction);
     }
     function selectForShot(i) { if (view.item) view.item.select(i, 0); }
-    // Space: Quick Look on the current file; inside an archive it is taken out to the cache first
+    // Space: Quick Look on the cursor's item (components/preview/QuickLookWindow.qml); inside an archive the file is
+    // taken out to the cache first (Picker.archive.previewReady)
     function peekCurrent() {
         const e = currentEntry;
-        if (!e || e.isDir)
+        if (!e)
             return;
-        if (Picker.archive.active)
-            Picker.archive.preview(e.path);
-        else
-            peek.show(e.path, e.path, e.mime, e.sizeText);
+        peek.focusBack = view.item;
+        lookFollow();
+        peek.open();
+    }
+    // Quick Look follows the cursor (preview.rs:446-477, follow_cursor)
+    function lookFollow() {
+        const e = currentEntry;
+        if (!e) { peek.path = ""; return; }
+        peek.fallback = e;
+        if (Picker.archive.active && !e.isDir) Picker.archive.preview(e.path);
+        else peek.path = e.path;
+    }
+    // what the preview pane and Quick Look ask of the window
+    function previewAction(kind, path, isDir) {
+        if (kind === "open") { if (isDir) Picker.navigate(path); else Picker.accept([path]); }
+        else if (kind === "reveal") { Picker.navigate(path.slice(0, path.lastIndexOf("/")) || "/"); Picker.reveal(path.slice(path.lastIndexOf("/") + 1)); }
+        else if (kind === "password") Picker.navigate(path);
+        else FileActions.run(kind, fileUi.state([path]));
     }
     function openVault() { vaultDialog.open(); }
     // Arke's icon sizes (crates/app/src/explorer/icons.rs): Ctrl+wheel and pinch stops (LADDER, 170-184) and the tile
@@ -232,10 +247,10 @@ AppWindow {
     // the pane's archive (qml/components/archive)
     ArchivePane {
         browser: Picker.archive
+        // an archived file taken out for Quick Look: show it while it is still the cursor's item
         onPreviewReady: (path, localFile) => {
-            const i = Picker.files.indexOfName(path.slice(path.lastIndexOf("/") + 1));
-            const e = i >= 0 ? Picker.files.get(i) : null;
-            peek.show(path, localFile, e ? e.mime : "", e ? e.sizeText : "");
+            if (win.currentEntry && win.currentEntry.path === path)
+                peek.path = localFile;
         }
         onNotice: text => win.toast(text, "error")
         onTold: text => win.toast(text, "info", 6000)
@@ -397,12 +412,26 @@ AppWindow {
                 }
             }
 
-            Rectangle { visible: win.previewOn; Layout.fillHeight: true; width: 1; color: Theme.border }
-            Preview {
+            PreviewPane {
                 visible: win.previewOn
                 Layout.preferredWidth: 280
                 Layout.fillHeight: true
-                entry: win.currentEntry
+                // preview.rs:446-477 preview_target: the cursor's item while it is selected, else the only selected one
+                path: {
+                    const v = view.item, e = win.currentEntry, sel = win.selectedPaths;
+                    if (e && v && sel.includes(e.path))
+                        return e.path;
+                    return sel.length === 1 ? sel[0] : "";
+                }
+                selection: win.selectedPaths
+                fallback: win.currentEntry || ({})
+                showHidden: Picker.showHidden
+                onOpenRequested: (p, isDir) => win.previewAction("open", p, isDir)
+                onOpenWithRequested: p => win.previewAction("openWith/other", p)
+                onCopyPathRequested: p => win.previewAction("copyPath", p)
+                onPropertiesRequested: p => win.previewAction("properties", p)
+                onRevealRequested: p => win.previewAction("reveal", p)
+                onPasswordRequested: p => win.previewAction("password", p)
             }
         }
 
@@ -562,54 +591,36 @@ AppWindow {
         onAccepted: Picker.accept([])
     }
 
-    PreviewOverlay {
+    QuickLookWindow {
         id: peek
-        property string path: ""
-        property string file: ""
-        property string mime: ""
-        readonly property bool isImage: mime.startsWith("image/")
-        readonly property bool isText: mime.startsWith("text/") || ["application/json", "application/xml", "application/x-shellscript", "application/javascript"].includes(mime)
-        function show(p, f, m, size) {
-            path = p; file = f; mime = m;
-            title = p.slice(p.lastIndexOf("/") + 1);
-            subtitle = size || "";
-            iconName = isImage ? "image" : "file-text";
-            textView.text = isText ? Picker.archive.readText(f) : "";
-            open();
+        index: view.item ? view.item.currentIndex : -1
+        count: Picker.files.count
+        sideBySide: Picker.view === "grid"
+        onStepRequested: d => {
+            const v = view.item;
+            if (!v) return;
+            const i = Math.max(0, Math.min(Picker.files.count - 1, v.currentIndex + d));
+            v.select(i, 0);
+            v.positionViewAtIndex(i, ListView.Contain);
         }
-        contentPadding: !isImage
-        onOpenRequested: { close(); Picker.accept([path]); }
-        Image {
-            anchors.fill: parent
-            visible: peek.isImage
-            source: peek.isImage && peek.file !== "" ? "file://" + encodeURI(peek.file) : ""
-            fillMode: Image.PreserveAspectFit
-            asynchronous: true
-            autoTransform: true
+        onJumpRequested: where => {
+            const v = view.item;
+            if (!v || Picker.files.count === 0) return;
+            const page = Math.max(1, Math.floor(v.height / (v.rowHeight || 28)) - 1);
+            const i = where === "home" ? 0 : where === "end" ? Picker.files.count - 1
+                    : Math.max(0, Math.min(Picker.files.count - 1, v.currentIndex + (where === "pageDown" ? page : -page)));
+            v.select(i, 0);
+            v.positionViewAtIndex(i, ListView.Contain);
         }
-        Flickable {
-            anchors.fill: parent
-            visible: peek.isText
-            clip: true
-            contentHeight: textView.implicitHeight
-            boundsBehavior: Flickable.StopAtBounds
-            Text {
-                id: textView
-                width: parent.width
-                color: Theme.foreground
-                font.family: Theme.fontMono
-                font.pixelSize: Theme.fontSmall
-                wrapMode: Text.WrapAnywhere
-                textFormat: Text.PlainText
-            }
-        }
-        EmptyState {
-            anchors.centerIn: parent
-            visible: !peek.isImage && !peek.isText
-            iconName: "file"
-            title: qsTr("这种文件没有预览")
-            text: qsTr("按 打开 用它的程序打开")
-        }
+        onOpenRequested: (p, isDir) => { const e = win.currentEntry; win.previewAction("open", e ? e.path : p, isDir); }
+        onOpenWithRequested: p => { const e = win.currentEntry; win.previewAction("openWith/other", e ? e.path : p); }
+        onRevealRequested: p => win.previewAction("reveal", p)
+        onPasswordRequested: p => win.previewAction("password", p)
+    }
+    Connections {
+        target: view.item
+        ignoreUnknownSignals: true
+        function onCurrentIndexChanged() { if (peek.opened) win.lookFollow(); }
     }
 
     ArchiveAskDialog { id: askDialog; browser: Picker.archive; tasks: ArchiveTasks }

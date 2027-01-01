@@ -26,6 +26,7 @@ add_library(erabucore STATIC
     PathText.cpp PathText.h
     Pinyin.cpp Pinyin.h pinyin.qrc
     PickRequest.cpp PickRequest.h
+    PreviewData.cpp PreviewData.h
     SearchQuery.cpp SearchQuery.h
     StandardMenu.cpp StandardMenu.h
     SubfolderSearch.cpp SubfolderSearch.h
