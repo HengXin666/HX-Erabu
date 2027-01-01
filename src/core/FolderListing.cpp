@@ -143,6 +143,7 @@ struct Less
     SortKey key;
     bool asc;
     TypeKeys types;
+    const QHash<QString, qint64> *dirSizes = nullptr;
 
     bool operator()(quint32 a, quint32 b) const
     {
@@ -154,7 +155,13 @@ struct Less
             return (asc || key == SortKey::Type) ? x.isDir : y.isDir;
         int c = 0;
         switch (key) {
-        case SortKey::Size: c = x.size < y.size ? -1 : x.size > y.size ? 1 : 0; break;
+        case SortKey::Size: {
+            // folders by the sizes walked for them (sort.rs:700-705), files by their own
+            const qint64 sx = x.isDir && dirSizes ? dirSizes->value(x.name) : x.size;
+            const qint64 sy = y.isDir && dirSizes ? dirSizes->value(y.name) : y.size;
+            c = sx < sy ? -1 : sx > sy ? 1 : 0;
+            break;
+        }
         case SortKey::Modified: c = x.mtime < y.mtime ? -1 : x.mtime > y.mtime ? 1 : 0; break;
         case SortKey::Created: c = x.btime < y.btime ? -1 : x.btime > y.btime ? 1 : 0; break;
         case SortKey::Type:
@@ -231,7 +238,7 @@ ViewPtr buildView(const std::shared_ptr<const Store> &store, const ViewParams &p
     const Filter f(params, wantMime ? &mimes : nullptr);
     v->rows = filtered(*store, f, 0, &v->hidden);
     const SortKey key = sortKeyOf(params.sortKey);
-    std::sort(v->rows.begin(), v->rows.end(), Less{store->items, &mimes, key, params.ascending, typeKeysFor(*store, key)});
+    std::sort(v->rows.begin(), v->rows.end(), Less{store->items, &mimes, key, params.ascending, typeKeysFor(*store, key), params.dirSizes.get()});
     return v;
 }
 
@@ -249,7 +256,7 @@ ViewPtr extendView(const ViewPtr &prev, const std::shared_ptr<const Store> &stor
     v->hidden = prev->hidden;
     std::vector<quint32> fresh = filtered(*store, f, firstNew, &v->hidden);
     const SortKey key = sortKeyOf(params.sortKey);
-    const Less less{store->items, &mimes, key, params.ascending, typeKeysFor(*store, key)};
+    const Less less{store->items, &mimes, key, params.ascending, typeKeysFor(*store, key), params.dirSizes.get()};
     std::sort(fresh.begin(), fresh.end(), less);
     v->rows.resize(prev->rows.size() + fresh.size());
     std::merge(prev->rows.cbegin(), prev->rows.cend(), fresh.cbegin(), fresh.cend(), v->rows.begin(), less);

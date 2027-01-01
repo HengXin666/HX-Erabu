@@ -244,6 +244,7 @@ void FolderModel::setFolder(const QString &folder)
         m_total->cancel();
     m_walkable = -1;
     m_params.text.clear();
+    m_params.dirSizes.reset();
     ++m_session;
     ++m_paramsSeq;
     emit filterTextChanged();
@@ -377,8 +378,10 @@ void FolderModel::applyUpdate(Update u)
         m_error = u.error;
         emit loadingChanged();
     }
-    if (u.listed)
+    if (u.listed) {
         emit listed();
+        resortLater(); // a listing carries no folder sizes (sort_filter.rs:160-162)
+    }
     const bool nowSettled = u.idle && u.paramsSeq == m_paramsSeq;
     if (nowSettled && !m_settled) {
         m_settled = true;
@@ -436,8 +439,11 @@ void FolderModel::sortBy(const QString &key, bool ascending)
         return;
     m_params.sortKey = key;
     m_params.ascending = ascending;
+    if (key != QLatin1String("size"))
+        m_params.dirSizes.reset();
     emit sortChanged();
     pushParams();
+    resortLater();
     if (m_grouped && rowCount() > 0)
         emit dataChanged(index(0), index(rowCount() - 1), {GroupRole});
 }
@@ -536,6 +542,7 @@ void FolderModel::setFolderSizes(bool on)
     if (!on)
         m_sizes->cancel();
     emit folderSizesChanged();
+    resortLater();
     if (rowCount() > 0)
         emit dataChanged(index(0), index(rowCount() - 1), {SizeTextRole, SizeSubtleRole, SubtitleRole});
     emit totalsChanged();
@@ -582,6 +589,50 @@ void FolderModel::onSized(const QString &path)
     if (r >= 0 && pathOf(r) == path)
         emit dataChanged(index(r), index(r), {SizeTextRole, SizeSubtleRole, SubtitleRole});
     emit totalsChanged();
+    // sizes.rs:1366-1368: "Re-sort when sorting by size"
+    resortLater();
+}
+
+void FolderModel::resortLater()
+{
+    if (m_resortQueued || m_params.sortKey != QLatin1String("size"))
+        return;
+    m_resortQueued = true;
+    QMetaObject::invokeMethod(this, [this] {
+        m_resortQueued = false;
+        resortBySize();
+    }, Qt::QueuedConnection);
+}
+
+void FolderModel::resortBySize()
+{
+    // sort_filter.rs:157-215 ensure_sorted: by size, folders sort by the sizes known; any new size sorts again, the
+    // same sizes leave the order as it is (sizes.rs:1343-1346)
+    if (m_params.sortKey != QLatin1String("size") || !m_view || m_external || m_folder == QLatin1String(kRecentFolder))
+        return;
+    QHash<QString, qint64> known;
+    if (m_folderSizes) {
+        const Store &store = *m_view->store;
+        for (quint32 i = 0; i < store.items.size(); ++i) {
+            const Entry &e = store.items[i];
+            if (!e.isDir)
+                continue;
+            const FolderSizes::Size s = m_sizes->size(store.path(i));
+            if (s.state == FolderSizes::Size::Known)
+                known.insert(e.name, s.bytes);
+        }
+    }
+    const bool had = m_params.dirSizes && !m_params.dirSizes->isEmpty();
+    if (known.isEmpty() ? !had : (had && known == *m_params.dirSizes))
+        return;
+    m_params.dirSizes = known.isEmpty() ? nullptr : std::make_shared<const QHash<QString, qint64>>(std::move(known));
+    pushParams();
+}
+
+void FolderModel::stopTotal()
+{
+    if (m_total)
+        m_total->cancel();
 }
 
 QVariantMap FolderModel::totals(const QVariantList &rows) const

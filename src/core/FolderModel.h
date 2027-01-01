@@ -98,6 +98,8 @@ public:
     // the folder's own size for the status row (explorer/status_total.rs): the files directly in it from the
     // listing, and whether there are subfolders to wait for; with `walk` their walk is asked for
     Q_INVOKABLE QVariantMap folderTotal(bool walk);
+    // the status row's total is hidden: stop its walk (status_total.rs: leaving the folder or searching)
+    Q_INVOKABLE void stopTotal();
     FolderSizes *sizes() const { return m_sizes; }
     Q_INVOKABLE void sortBy(const QString &key, bool ascending);
     Q_INVOKABLE QVariantMap get(int row) const;
@@ -166,6 +168,9 @@ private:
     mutable QHash<QString, Lazy> m_lazy;
     bool m_external = false; // the rows came from showEntries
     void onSized(const QString &path);
+    // sorting by size: the folders' sizes known now go to the worker, which sorts again (Arke ensure_sorted)
+    void resortLater();
+    void resortBySize();
     QVariant sizeCell(int row, bool subtle) const;
     QString groupOf(const Entry &e) const;
     TagColors *m_tagColors = nullptr;
@@ -174,6 +179,7 @@ private:
     bool m_folderSizes = true;
     bool m_grouped = false;
     int m_walkable = -1; // this folder's folders are walked: -1 not asked yet
+    bool m_resortQueued = false;
 };
 
 } // namespace erabu

@@ -15,6 +15,7 @@
 
 #include "FileFilter.h"
 
+#include <QHash>
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -78,6 +79,9 @@ struct ViewParams
     QString sortKey = QStringLiteral("name"); // name | size | modified | type | created | extension | attributes
     bool ascending = true;
     FileFilter type;
+    // sorting by size: the folders' sizes worked out so far, by name (Arke sort.rs:680-705 sorted_with_dir_sizes,
+    // "missing counts as 0"); null when not sorting by size
+    std::shared_ptr<const QHash<QString, qint64>> dirSizes;
 };
 
 // the rows the model shows: indices into an immutable Store, filtered and sorted
