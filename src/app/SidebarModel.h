@@ -60,6 +60,9 @@ class SidebarModel : public QAbstractListModel
     Q_PROPERTY(QString trashFolder READ trashFolder CONSTANT)
     // the path bar's leading › lists these (Arke path_bar.rs:638 `roots`): This PC's home folder and mounted drives
     // {label, path, icon, kind profile|drive, freeText}, Network's mounted places {label, path, icon, kind drive}
+    // the folders on the favorites, tiles and list (Arke settings/favorites.rs:57 `is_pinned`), for the Properties
+    // window's 添加到收藏夹 / 从收藏夹移除 (properties/commands.rs:216 `toggle_favorite`)
+    Q_PROPERTY(QStringList favoritePaths READ favoritePaths NOTIFY tilesChanged)
     Q_PROPERTY(QVariantList thisPc READ thisPc NOTIFY devicesChanged)
     Q_PROPERTY(QVariantList network READ network NOTIFY devicesChanged)
 
@@ -163,6 +166,8 @@ public:
     Q_INVOKABLE QString dropAction(const QString &key, bool shift, bool ctrl) const; // "" move copy add trash
     Q_INVOKABLE void drop(const QString &key, const QStringList &paths, const QString &action, int at = -1);
     Q_INVOKABLE void addFavorites(const QStringList &paths);
+    Q_INVOKABLE void setFavorite(const QString &path, bool on); // pin it (tiles, else the list) or take it off, undoable
+    QStringList favoritePaths() const;
     // "更改图标…": a picture on this computer as the favorite's icon, shown where the favorite is (Arke #1205)
     Q_INVOKABLE bool setFavoriteIcon(const QString &path, const QString &file);
     Q_INVOKABLE void moveTile(const QString &path, int to);

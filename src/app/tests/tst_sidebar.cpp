@@ -361,6 +361,23 @@ private slots:
         QCOMPARE(m.dropTarget("n:sftp://bob@nas.local/srv").value("kind").toString(), QString()); // not mounted
     }
 
+    // the Properties window's favorite button (Arke properties/commands.rs:216 `toggle_favorite`, favorites.rs:57)
+    void favoriteFromProperties()
+    {
+        SidebarModel m(config(), nullptr);
+        const QString b = m_home + "/Loli/b";
+        QVERIFY(m.favoritePaths().contains(m_home + "/Loli"));
+        QVERIFY(m.favoritePaths().contains(m_home + "/Desktop")); // a tile
+        QVERIFY(!m.favoritePaths().contains(m_home));             // the home folder is This PC's
+        QVERIFY(!m.favoritePaths().contains(b));
+        QSignalSpy changed(&m, &SidebarModel::tilesChanged);
+        m.setFavorite(b, true);
+        QTRY_VERIFY(m.favoritePaths().contains(b));
+        QVERIFY(changed.count() > 0);
+        m.setFavorite(b, false);
+        QTRY_VERIFY(!m.favoritePaths().contains(b));
+    }
+
     // Ctrl+B collapses the sidebar to its column of icons and back; the keyboard in it goes to the file list
     // (Arke rail.rs:242 `toggle_sidebar`, :322-336)
     void ctrlBCollapsesAndHandsTheKeys()

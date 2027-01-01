@@ -1960,6 +1960,29 @@ void SidebarModel::addFavorites(const QStringList &paths)
     drop(QStringLiteral("h:favorites"), paths, QStringLiteral("add"));
 }
 
+QStringList SidebarModel::favoritePaths() const
+{
+    QStringList out;
+    for (const QVariant &t : tiles())
+        out.append(t.toMap().value(QStringLiteral("path")).toString());
+    for (const UserPlaces::Entry &e : favoriteEntries()) {
+        const QString p = e.localPath();
+        if (!p.isEmpty() && !out.contains(p))
+            out.append(p);
+    }
+    return out;
+}
+
+void SidebarModel::setFavorite(const QString &path, bool on)
+{
+    if (path.isEmpty() || favoritePaths().contains(path) == on)
+        return;
+    if (on)
+        addFavorites({path});
+    else
+        unpin(path, true);
+}
+
 bool SidebarModel::setFavoriteIcon(const QString &path, const QString &file)
 {
     const QString local = file.startsWith(QLatin1String("file:")) ? QUrl(file).toLocalFile() : file;

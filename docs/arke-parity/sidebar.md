@@ -110,6 +110,7 @@ Arke 源码 rev `df73254` (crates/app/src/**、crates/platform/src/linux/**、cr
 | F12 | 收藏可以是文件 (#348) | menu.rs:613 `file_menu` | 缺 | **不做**: KDE 位置文件只收文件夹; Dolphin 也不把文件放进位置。后续如需要再单独存 |
 | F13 | 收藏行点击打开、中键新标签页 | favorites.rs:41 | 点击有 | **有/已补** 中键在 `canOpenTabs` 时 (待 s9) |
 | F14 | 磁贴/行 Tooltip "路径（中键在新标签页中打开）" | workspace.yml sidebar.tile_tooltip | 磁贴 Tooltip=路径 | **有** (中键提示待 s9) |
+| F15 | 属性窗口的 添加到收藏夹 / 从收藏夹移除 (文件夹) | properties/commands.rs:216 `toggle_favorite`, :233 `is_favorite`; settings/favorites.rs:57 `is_pinned` | #65 PropertiesDialog 有按钮, `canFavorite` 恒 false | **已补**: `SidebarModel.favoritePaths` (磁贴+列表, 不含主目录) / `setFavorite(path, on)` (可撤销); FileUi 的 PropertiesDialog `canFavorite: true` 接上 (tst_sidebar `favoriteFromProperties`) |
 
 ### T 磁贴 (tiles.rs)
 
@@ -277,9 +278,9 @@ Arke 源码 rev `df73254` (crates/app/src/**、crates/platform/src/linux/**、cr
 
 (脚本按每行最后一格的状态数, 2027-01-01 重数)
 
-- 行数: L7 S10 F14 T6 G8 B5 P18 N16 M20 R6 D6 K9 E6 = 131 行 Arke 对照 + X7 Dolphin 同步 (自有) = 138
+- 行数: L7 S10 F15 T6 G8 B5 P18 N16 M20 R6 D6 K9 E6 = 132 行 Arke 对照 + X7 Dolphin 同步 (自有) = 139
 - 有 (之前已一致): 19 — L5 S1-S4 F2 F14 T1 T2 P1 P3 P5 P6 P8 P9 N6 N7 R2 R5
-- 已补: 89 (含 rebase 到 #59 后补上的 K8 F6 轮转、E6 Ctrl+B/侧栏按钮统一; "已补 (Linux)/(待接)" 与本轮补上的 T5 添加槽、G7 拖动分组标题、D6 拖动悬停展开、E4 图标列悬停展开)
+- 已补: 90 (含 rebase 到 #59/#65 后补上的 K8 F6 轮转、E6 Ctrl+B/侧栏按钮统一、F15 属性窗口收藏按钮; "已补 (Linux)/(待接)" 与本轮补上的 T5 添加槽、G7 拖动分组标题、D6 拖动悬停展开、E4 图标列悬停展开)
 - 自有扩展 (挂载盘/未挂载分区, BRIEF 例外, 对应 Arke 行的 Linux 做法): 3 — P2 P4 P17
 - 部分: 3 — G8 (整组外框未画) R4 (子项淡入动画) K9 (无障碍展开状态)
 - Linux (Arke 在 Linux 上本身 Unsupported/空实现): 2 — P16 N12
