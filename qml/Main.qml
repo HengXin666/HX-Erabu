@@ -411,9 +411,8 @@ AppWindow {
         readonly property var item: side ? side.item : null
     }
 
-    // the window on the frame's colour (Arke theme.rs frame(): the title row and the sidebar), the folders on the paper
-    // card beside the sidebar (paper(), paper_gap, r_paper: theme.rs:501-509; the paper's own gap on its right and
-    // bottom, its left edge meeting the sidebar)
+    // the window on the frame's colour (Arke theme.rs:1591 frame(): the title row and the sidebar); each side's folder
+    // is a paper on it (SplitPanes, WindowFrame), as is the preview pane
     Rectangle {
         id: shell
         anchors.fill: parent
@@ -510,23 +509,10 @@ AppWindow {
                 }
                 onSettingsClicked: win.page = win.page === "settings" ? "" : "settings"
             }
-            Rectangle {
-                id: paper
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                Layout.rightMargin: Look.paperGap
-                Layout.bottomMargin: Look.paperGap
-                radius: Look.rPaper
-                color: Look.paper
-                // the sides and the preview pane on the paper (WindowFrame and PreviewPane come in below)
-                RowLayout { id: paperRow; anchors.fill: parent; anchors.margins: 1; spacing: 0 }
-            }
-
             // each side's tabs (in the title row, or on top of it) and its pane row (components/window); the file view
             // below is the side in use's
             WindowFrame {
                 id: frame
-                parent: paperRow
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 selectedPaths: win.selectedPaths
@@ -636,8 +622,13 @@ AppWindow {
             }
 
             PreviewPane {
-                parent: paperRow
                 visible: win.previewOn
+                // a paper of its own beside the sides' (Arke explorer/view.rs:650-668)
+                paper: Look.paper
+                bordered: false
+                radius: Look.rPaper
+                Layout.rightMargin: Look.paperGap
+                Layout.bottomMargin: Look.paperGap
                 Layout.preferredWidth: 280
                 Layout.fillHeight: true
                 // preview.rs:446-477 preview_target: the cursor's item while it is selected, else the only selected one

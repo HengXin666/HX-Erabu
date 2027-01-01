@@ -21,10 +21,18 @@ Item {
     property int dropZoneSide: 1
 
     // --- how it looks ---
+    // each side a paper on the window's frame (Arke explorer/view.rs:341-358 "the paper": r_paper, paper(), a
+    // paper_gap below it and to its right, workspace/panes.rs:466-470 the divider in the gap between two papers); the
+    // side in use of two faintly tinted (view.rs:355-357 active_tint). Transparent and no gap: the side fills its place
+    property color paperColor: "transparent"
+    property int paperGap: 0
+    property int paperRadius: 0
+    property color activeTint: "transparent"
     property int sideMinimum: 280
     property int handleSize: 8
     property color divider: Theme.border
     property color dividerHot: Theme.brand
+    property color dividerHover: divider // pointed at (Arke panes.rs:478-482: a line_strong pill in the gap)
     property color inactiveShade: "transparent" // a tint over the side not in use; transparent by default as Arke
     property color dropFill: Theme.brandSoft
     property color dropLine: Theme.brand
@@ -76,10 +84,29 @@ Item {
             sourceComponent: root.header
             onLoaded: item.side = side.index
         }
+        Rectangle {
+            id: paper
+            objectName: "paper"
+            anchors.top: head.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.rightMargin: root.paperGap
+            anchors.bottomMargin: root.paperGap
+            radius: root.paperRadius
+            color: root.paperColor
+            Rectangle {
+                anchors.fill: parent
+                radius: parent.radius
+                color: root.activeTint
+                visible: root.twoDrawn && root.activeSide === side.index
+            }
+        }
         Loader {
             id: sub
-            anchors.top: head.bottom
-            width: parent.width
+            anchors.top: paper.top
+            anchors.left: paper.left
+            anchors.right: paper.right
             height: item ? item.implicitHeight : 0
             sourceComponent: root.subHeader
             onLoaded: item.side = side.index
@@ -87,9 +114,9 @@ Item {
         Item {
             id: slotItem
             anchors.top: sub.bottom
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
+            anchors.left: paper.left
+            anchors.right: paper.right
+            anchors.bottom: paper.bottom
         }
         Rectangle { anchors.fill: parent; color: root.inactiveShade; visible: root.split && root.activeSide !== side.index }
         // a press anywhere in the side: it comes in use. The handler sits on an item over the content, so it sees the
@@ -145,7 +172,7 @@ Item {
             width: handle.hot ? 3 : 1
             height: parent.height
             radius: handle.hot ? 1.5 : 0
-            color: drag.active ? root.dividerHot : root.divider
+            color: drag.active ? root.dividerHot : handle.hot ? root.dividerHover : root.divider
         }
         HoverHandler { id: hover; cursorShape: Qt.SplitHCursor }
         DragHandler {

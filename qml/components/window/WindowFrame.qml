@@ -158,6 +158,14 @@ Item {
         activeSide: frame.panes.activeSide
         header: frame.showTabs && !frame.tabsInTitle ? strip : null
         subHeader: frame.sideRow
+        // each side a paper on the frame (Look: Arke theme.rs:501-509, 1591-1680)
+        paperColor: Look.paper
+        paperGap: Look.paperGap
+        paperRadius: Look.rPaper
+        activeTint: Look.activePaperTint
+        // the papers' gap is the divider; pointed at, a line (panes.rs:466-482)
+        divider: "transparent"
+        dividerHover: Look.lineStrong
         onRatioEdited: r => frame.panes.ratio = r
         onRatioReset: frame.panes.resetRatio()
         onSideActivated: s => frame.panes.activateSide(s)
