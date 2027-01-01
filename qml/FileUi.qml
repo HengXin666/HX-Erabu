@@ -296,6 +296,11 @@ Item {
     Component {
         id: propsWindow
         PropertiesDialog {
+            id: propsDlg
+            // 添加到收藏夹 / 从收藏夹移除 on the sidebar's favorites (Arke properties/commands.rs:216, view.rs:273)
+            canFavorite: true
+            isFavorite: propsDlg.paths.length === 1 && Sidebar.favoritePaths.indexOf(propsDlg.paths[0]) >= 0
+            onFavoriteRequested: (p, add) => Sidebar.setFavorite(p, add)
             onOpenRequested: (p, isDir) => { if (isDir) Picker.navigate(p); else Picker.accept([p]); }
             onOpenInNewTabRequested: p => { if (typeof Picker.openTab === "function") Picker.openTab(p, false); else Picker.navigate(p); }
             onOpenWithRequested: p => FileActions.run("openWith/other", ui.state([p]))

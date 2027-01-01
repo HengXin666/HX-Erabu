@@ -20,11 +20,20 @@ struct Mount
     QString fsType;      // ext4, nfs4, fuse.sshfs
     QStringList options; // the mount's options, then its file system's (ro, x-gvfs-show)
     QString label;       // last part of the mount point
+    QString root;        // the folder of the file system mounted here: "/", or a bind mount's folder (mountinfo field 4)
+    QString devNo;       // major:minor of the file system (mountinfo field 3): a bind mount shares its disk's
 
     bool isNetwork() const;
     // the root; /media, /run/media and /mnt; mounts inside home; anything marked x-gvfs-show. Never x-gvfs-hide,
     // the system's own file systems, or a point under a hidden folder (Arke Mount::is_listed)
     bool isListed(const QString &home) const;
+    // the owner's rule, wider than Arke's (docs/arke-parity/sidebar.md "全部挂载"): every storage the machine has
+    // mounted, also /data/games or /srv/p8 outside Arke's places; not what the system keeps for itself (/proc, /sys,
+    // /dev, /run but /run/media, snaps, tmpfs, overlays), not an AppImage's or a portal's FUSE mount, nothing in a
+    // hidden folder, never x-gvfs-hide
+    bool isStorage() const;
+    // the file system mounted whole, not a folder of it bound elsewhere (btrfs: its own subvolume)
+    bool isWhole() const;
 };
 
 // a drive as the sidebar shows it
@@ -34,6 +43,8 @@ struct Drive
     QString label;  // the device's label (/dev/disk/by-label), else the mount point's name; the source for a share
     bool root = false;
     bool remote = false;
+    QString device; // the mount's source
+    QString fsType;
     qint64 free = -1; // bytes this user may write; -1 when not asked (never for a network mount: it can block)
     qint64 total = -1;
 };
@@ -56,6 +67,23 @@ QList<Drive> listedDrives(const QList<Mount> &mounts, const QString &home,
                           const std::function<QString(const QString &)> &labelOf);
 // the same from the mount table and /dev/disk/by-label, with the space of each local drive
 QList<Drive> currentDrives(const QString &home);
+// every storage mount (Mount::isStorage) as a drive, named and ordered as listedDrives names and orders Arke's, each
+// file system once: a second mount of the same file system and a folder of it bound elsewhere are left out, unless
+// Arke's rule lists that one itself (a bind mount in home, as /home/hx/Storage)
+QList<Drive> storageDrives(const QList<Mount> &mounts, const QString &home,
+                           const std::function<QString(const QString &)> &labelOf);
+QList<Drive> currentStorageDrives(const QString &home);
+
+// what the kernel tells of the disk behind a device, for ejecting (Arke udisks.rs:446 `Class`, :455 `class_of`):
+// an optical drive (sr0, scd1), the disk's removable flag, on the USB bus. `sys` is /sys
+struct DiskClass
+{
+    bool optical = false;
+    bool removable = false;
+    bool usb = false;
+    bool ejectable() const { return optical || removable || usb; } // Arke udisks.rs:491 `is_ejectable`
+};
+DiskClass diskClass(const QString &device, const QString &sys = QStringLiteral("/sys"));
 
 // the label udev gives the device `source` in `byLabelDir` (/dev/disk/by-label); empty when none
 QString deviceLabel(const QString &source, const QString &byLabelDir = QStringLiteral("/dev/disk/by-label"));

@@ -84,6 +84,36 @@ bool Mount::isListed(const QString &home) const
     return userPlace && !hidden;
 }
 
+bool Mount::isStorage() const
+{
+    if (options.contains(QLatin1String("x-gvfs-hide")) || oneOf(fsType, systemTypes))
+        return false;
+    // an AppImage shows its own files as a FUSE mount named after it (fuse.HX-Erabu.AppImage)
+    if (fsType.endsWith(QLatin1String(".AppImage")) || device.endsWith(QLatin1String(".AppImage")))
+        return false;
+    if (path == QLatin1String("/"))
+        return true;
+    if (under(path, QStringLiteral("/run/media")))
+        return true;
+    for (const char *top : {"/proc", "/sys", "/dev", "/run", "/snap", "/var/lib/snapd", "/var/lib/docker", "/var/lib/containers"})
+        if (under(path, QLatin1String(top)))
+            return false;
+    const QStringList parts = path.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    return std::none_of(parts.cbegin(), parts.cend(), [](const QString &c) { return c.startsWith(QLatin1Char('.')); });
+}
+
+bool Mount::isWhole() const
+{
+    if (root.isEmpty() || root == QLatin1String("/"))
+        return true;
+    // btrfs mounts a subvolume by its path: /@home with subvol=/@home is that subvolume whole
+    if (fsType == QLatin1String("btrfs"))
+        for (const QString &o : options)
+            if (o.startsWith(QLatin1String("subvol=")) && o.mid(7) == root)
+                return true;
+    return false;
+}
+
 QList<Mount> parseMountInfo(const QByteArray &mountinfo)
 {
     QList<Mount> out;
@@ -105,6 +135,8 @@ QList<Mount> parseMountInfo(const QByteArray &mountinfo)
                 if (!o.isEmpty())
                     m.options.append(QString::fromUtf8(unescape(o)));
         m.label = m.path.section(QLatin1Char('/'), -1);
+        m.root = QString::fromUtf8(unescape(f.at(3)));
+        m.devNo = QString::fromUtf8(f.at(2));
         out.append(m);
     }
     return out;
@@ -162,6 +194,99 @@ QList<Drive> currentDrives(const QString &home)
         }
     }
     return drives;
+}
+
+QList<Drive> storageDrives(const QList<Mount> &mounts, const QString &home,
+                           const std::function<QString(const QString &)> &labelOf)
+{
+    // a point mounted twice shows what is mounted last (Arke shell.rs:141)
+    QList<const Mount *> listed;
+    for (const Mount &m : mounts) {
+        if (!m.isStorage())
+            continue;
+        listed.removeIf([&](const Mount *o) { return o->path == m.path; });
+        listed.append(&m);
+    }
+    // each file system once: the first whole mount of it; a folder of it bound elsewhere only where Arke lists it
+    QList<const Mount *> kept;
+    QStringList seen;
+    for (const Mount *m : std::as_const(listed)) {
+        const bool network = m->isNetwork();
+        const QString key = m->devNo + QLatin1Char('|') + m->root;
+        if (!network && m->isWhole()) {
+            if (!m->devNo.isEmpty() && seen.contains(key))
+                continue;
+            seen.append(key);
+        } else if (!network && !m->isListed(home)) {
+            continue;
+        }
+        kept.append(m);
+    }
+    std::stable_sort(kept.begin(), kept.end(), [](const Mount *a, const Mount *b) {
+        return a->path == QLatin1String("/") && b->path != QLatin1String("/");
+    });
+    QList<Drive> out;
+    for (const Mount *m : std::as_const(kept)) {
+        Drive d;
+        d.path = m->path;
+        d.root = m->path == QLatin1String("/");
+        d.remote = m->isNetwork();
+        d.device = m->device;
+        d.fsType = m->fsType;
+        if (d.remote)
+            d.label = m->device;
+        else if (!d.root) {
+            d.label = labelOf ? labelOf(m->device) : QString();
+            if (d.label.isEmpty())
+                d.label = m->label;
+        }
+        out.append(d);
+    }
+    return out;
+}
+
+QList<Drive> currentStorageDrives(const QString &home)
+{
+    QList<Drive> drives = storageDrives(currentMounts(), home, [](const QString &s) { return deviceLabel(s); });
+    for (Drive &d : drives) {
+        if (d.remote)
+            continue; // a share that doesn't answer would hold up the list
+        const QStorageInfo s(d.path);
+        if (s.isValid() && s.isReady()) {
+            d.free = s.bytesAvailable();
+            d.total = s.bytesTotal();
+        }
+    }
+    return drives;
+}
+
+DiskClass diskClass(const QString &device, const QString &sys)
+{
+    DiskClass c;
+    if (!device.startsWith(QLatin1Char('/')))
+        return c;
+    const QString real = QFileInfo(device).canonicalFilePath();
+    const QString name = (real.isEmpty() ? device : real).section(QLatin1Char('/'), -1);
+    if (name.isEmpty())
+        return c;
+    const auto digits = [](QStringView s) {
+        return !s.isEmpty() && std::all_of(s.begin(), s.end(), [](QChar ch) { return ch.isDigit(); });
+    };
+    c.optical = (name.startsWith(QLatin1String("sr")) && digits(QStringView(name).mid(2)))
+                || (name.startsWith(QLatin1String("scd")) && digits(QStringView(name).mid(3)));
+    const QString link = QFileInfo(sys + QStringLiteral("/class/block/") + name).canonicalFilePath();
+    if (link.isEmpty())
+        return c;
+    const QStringList parts = link.split(QLatin1Char('/'));
+    c.usb = std::any_of(parts.cbegin(), parts.cend(), [](const QString &part) { return part.startsWith(QLatin1String("usb")); });
+    // a partition's flag is its disk's, one folder up
+    QString disk = link;
+    if (QFileInfo::exists(link + QStringLiteral("/partition")))
+        disk = QFileInfo(link).absolutePath();
+    QFile f(disk + QStringLiteral("/removable"));
+    if (f.open(QIODevice::ReadOnly))
+        c.removable = f.readAll().trimmed() == "1";
+    return c;
 }
 
 QString udevUnescape(const QString &linkName)

@@ -10,7 +10,7 @@ QtObject {
     property var paneState: null
     property Item list: null
     property Item sidebar: null
-    property bool sidebarShown: true
+    property bool sidebarShown: true   // false while the sidebar is its column of icons: it takes no keys then (sidebar_keys.rs:354)
     property Item paneRow: null      // a PaneRow: its pathBox and focusButtons()
     property var pathModel: null     // the PathBarModel: edit() / leave()
     property Item searchBox: null    // a SearchBox: focusField()
@@ -27,7 +27,11 @@ QtObject {
         return pathModel && pathModel.editing ? "pathBar" : "list";
     }
     function focus(region) {
-        if (region === "sidebar" && sidebar) sidebar.forceActiveFocus(Qt.TabFocusReason);
+        // a SidebarPane puts the keyboard on its marked row (focusSidebar); Esc there hands it back (leaveRequested)
+        if (region === "sidebar" && sidebar) {
+            if (typeof sidebar.focusSidebar === "function") sidebar.focusSidebar();
+            else sidebar.forceActiveFocus(Qt.TabFocusReason);
+        }
         else if (region === "pathBar" && pathModel) pathModel.edit();
         else if (region === "toolbar" && paneRow) paneRow.focusButtons();
         else if (region === "search" && searchBox) searchBox.focusField();

@@ -186,7 +186,7 @@ Arke 没有 "标签页", 是一页卡片; 照搬。
 | 7.4 | 头部: 照片本身的图 (其它图标) 96 px | properties/view.rs:94-231, read.rs:134-175 | 部分 (图标名) | 已补 |
 | 7.5 | 名称框: 就地重命名, Enter/离开生效, Esc 复原; 失败在框下 | properties/rename.rs, properties.rs:525-536 | 缺 | 已补 (扩展名变更确认与提权重命名不做: 归文件操作区域 #49 的 rename 流程) |
 | 7.6 | 名称下的一两行: 类型 · 大小 (计数中 " …") · 尺寸 · 相机 · 包含; 多项 "N 个项目 · 大小"; 驱动器 "文件系统 · 已用 X，共 Y" | properties/facts.rs:77-128 | 缺 | 已补 |
-| 7.7 | 快捷操作: 打开 / 在新标签页中打开 (文件夹) / 打开方式… (文件) / 复制路径 / 添加到收藏夹|从收藏夹移除 (文件夹) / 在文件夹中显示 (文件) | properties/view.rs:233-311 | 缺 | 已补; 收藏按钮需 `canFavorite` (侧栏 PR 提供收藏 API 后接上) |
+| 7.7 | 快捷操作: 打开 / 在新标签页中打开 (文件夹) / 打开方式… (文件) / 复制路径 / 添加到收藏夹|从收藏夹移除 (文件夹) / 在文件夹中显示 (文件) | properties/view.rs:233-311 | 缺 | 已补; 收藏按钮由侧栏 #61 接上: `canFavorite: true`, `Sidebar.favoritePaths` / `Sidebar.setFavorite` (sidebar.md F15) |
 | 7.8 | 常规: 位置 (可点, 打开所在文件夹并选中) | facts.rs:130-143, cards.rs:270-287 | 有 (不可点) | 已改 |
 | 7.9 | 大小 "X（N 字节）", 计数中 " …" + 停止; 停止后 "X，至少" | facts.rs:46-57, 158-181, cards.rs:291-306 | 部分 (大小+字节) | 已补停止与 "至少" |
 | 7.10 | 磁盘大小 | facts.rs:182-191, read.rs:177 on_disk_of, linux file_details.rs | 缺 | 已补 (st_blocks×512) |

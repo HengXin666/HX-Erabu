@@ -10,7 +10,6 @@ import HxErabu
 AppWindow {
     id: win
     property bool previewOn: false
-    property bool sidebarShown: true
     // the pane row's toggles only ask; the window's controllers answer (docs/arke-parity/pathbar-toolbar.md T-signals)
     signal previewToggleRequested()
     signal splitToggleRequested()
@@ -161,12 +160,14 @@ AppWindow {
         canRefresh: Picker.folder !== ""
         backHistory: (Picker.folder, Picker.history(true))
         forwardHistory: (Picker.folder, Picker.history(false))
-        sidebarShown: win.sidebarShown
+        // the sidebar's button and Ctrl+B are one toggle: the sidebar to its column of icons and back (Arke rail.rs:242
+        // `toggle_sidebar`, the button :438); the state is SidebarModel.railed, remembered
+        sidebarShown: !Sidebar.railed
         onBackClicked: Picker.back()
         onForwardClicked: Picker.forward()
         onRefreshClicked: win.refresh()
         onHistoryPicked: (back, steps) => Picker.goHistory(back, steps)
-        onSidebarToggled: win.sidebarShown = !win.sidebarShown
+        onSidebarToggled: places.toggleRail()
         searchBox.onToList: if (view.item) { view.item.forceActiveFocus(); if (view.item.currentIndex < 0 && Picker.files.count > 0) view.item.select(0, 0); }
         searchBox.onActivateFirst: if (!searchCtl.showingResults && Picker.files.count > 0) win.activate(0)
         searchBox.onEscaped: if (view.item) view.item.forceActiveFocus()
@@ -208,13 +209,12 @@ AppWindow {
     Shortcut { sequences: ["F5", "Ctrl+R"]; onActivated: win.refresh() }
     Shortcut { sequence: "Ctrl+H"; onActivated: Picker.showHidden = !Picker.showHidden }
     // the search box (commands.rs:397-437): Ctrl+F this folder (back to it when already searching wider), Ctrl+Shift+F
-    // the subfolders, Alt+S one or the other; Ctrl+B the sidebar (commands.rs:297)
+    // the subfolders, Alt+S one or the other. Ctrl+B (commands.rs:297) is SidebarPane's own Shortcut on Sidebar.railed
     Shortcut { sequence: "Ctrl+F"; onActivated: { searchCtl.focusFilter(titleRow.searchBox.typing); titleRow.searchBox.focusField(); } }
     Shortcut { sequence: "Ctrl+Shift+F"; onActivated: { searchCtl.focusSearch(); titleRow.searchBox.focusField(); } }
     Shortcut { sequence: "Alt+S"; enabled: Picker.browsing; onActivated: { searchCtl.toggleMode(); titleRow.searchBox.focusField(); } }
-    Shortcut { sequence: "Ctrl+B"; onActivated: win.sidebarShown = !win.sidebarShown }
     // F6 / Shift+F6: list, sidebar, path bar, the pane row, search (commands.rs:303-312; components/toolbar/RegionFocus.qml)
-    RegionFocus { id: regions; paneState: paneBarState; list: view.item; sidebar: places; sidebarShown: win.sidebarShown
+    RegionFocus { id: regions; paneState: paneBarState; list: view.item; sidebar: places; sidebarShown: !Sidebar.railed
                   paneRow: paneRow; pathModel: pathBar; searchBox: titleRow.searchBox }
     Shortcut { sequence: "F6"; onActivated: regions.step(true, win.activeFocusItem) }
     Shortcut { sequence: "Shift+F6"; onActivated: regions.step(false, win.activeFocusItem) }
@@ -280,8 +280,8 @@ AppWindow {
             Layout.fillWidth: true
             paneState: paneBarState
             pathModel: pathBar
-            thisPc: Picker.thisPc
-            network: Picker.network
+            thisPc: Sidebar.thisPc
+            network: Sidebar.network
             resultsTag: searchCtl.resultsTag
             sortKey: Picker.files.sortKey
             ascending: Picker.files.ascending
@@ -321,14 +321,23 @@ AppWindow {
             Layout.fillHeight: true
             spacing: 0
 
-            PlacesPane {
+            // the left column (qml/components/sidebar, docs/arke-parity/sidebar.md)
+            SidebarPane {
                 id: places
-                visible: win.sidebarShown
                 onTrashRequested: fileUi.openTrash()
-                Layout.preferredWidth: 240
+                Layout.preferredWidth: implicitWidth
                 Layout.fillHeight: true
+                sidebar: Sidebar
+                picker: Picker
+                actions: FileActions
+                // drops go through Arke's drop policy as on the file list (FileUi.dropInto, FileActions.dropDecision)
+                dropPolicy: FileActions
+                dropInto: (list, target, kind) => fileUi.dropInto(list, target, kind)
+                folderIcon: (name, expanded) => Picker.folderIcon(name, expanded)
+                onHomeRequested: Picker.navigate("recent:///")
+                onLeaveRequested: if (view.item) view.item.forceActiveFocus()
             }
-            Rectangle { visible: win.sidebarShown; Layout.fillHeight: true; width: 1; color: Theme.border }
+            Rectangle { Layout.fillHeight: true; width: 1; color: Theme.border }
 
             Item {
                 Layout.fillWidth: true

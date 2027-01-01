@@ -38,6 +38,7 @@
 #include "Picker.h"
 #include "PortalService.h"
 #include "Shooter.h"
+#include "SidebarModel.h"
 #include "Stats.h"
 #include "Vault.h"
 #include "Watchdog.h"
@@ -290,7 +291,7 @@ int main(int argc, char *argv[])
     if (p.isSet(selfTest)) {
         const QString qml = selfTestQml(engine, {{"Picker", &picker}, {"FileActions", &actions}, {"ArchiveTasks", &tasks}, {"Vault", &vault}, {"Compressor", &compressor}});
         QTextStream(stdout) << "hx-erabu " << ERABU_VERSION << " ui " << (window ? "ok" : "FAILED") << " places "
-                            << picker.favorites().size() << " qml " << (qml.isEmpty() ? QStringLiteral("ok") : qml) << "\n";
+                            << (erabu::SidebarModel::instance() ? erabu::SidebarModel::instance()->rowCount() : 0) << " qml " << (qml.isEmpty() ? QStringLiteral("ok") : qml) << "\n";
         return window && qml.isEmpty() ? 0 : 1;
     }
     if (shooting) {

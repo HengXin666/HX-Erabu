@@ -52,6 +52,10 @@ public:
     QStringList recentLocations() const;
     void clearRecentLocations();
     static constexpr int maxRecent = 50;
+    // the sidebar's other state under "ui" (SidebarState): hidden sections and places, their order, the tiles,
+    // the favorites' groups, the width; additive keys, so older builds carry them as they are
+    QJsonValue uiValue(const QString &key) const { return m_ui.value(key); }
+    void setUiValue(const QString &key, const QJsonValue &value);
     // atomic; false when it could not write, or the file is of a newer build (then it is left as it is)
     bool save();
     bool readOnly() const { return m_readOnly; }
