@@ -256,6 +256,27 @@ private slots:
         QVERIFY(names(m).indexOf(QStringLiteral("项目A")) < names(m).indexOf(QStringLiteral("项目b")));
     }
 
+    // grouped by name, a Chinese name sits in the section of its pinyin initial, each section once (views.rs:1700-1740)
+    void chineseNamesGroupByPinyinInitial()
+    {
+        QTemporaryDir d;
+        for (const char *n : {"zebra.txt", "报告.docx", "apple.txt", "中文.md", "報表.xlsx", "ファイル.txt"})
+            touch(QDir(d.path()).filePath(QString::fromUtf8(n)));
+        FolderModel m;
+        m.setFolder(d.path());
+        m.setGrouped(true);
+        QVERIFY(settle(m));
+        QStringList groups;
+        for (int i = 0; i < m.rowCount(); ++i) {
+            const QString g = m.data(m.index(i), FolderModel::GroupRole).toString();
+            if (groups.isEmpty() || groups.constLast() != g)
+                groups.append(g);
+        }
+        QCOMPARE(groups, (QStringList{QStringLiteral("A"), QStringLiteral("B"), QStringLiteral("Z"), QStringLiteral("其他")}));
+        QCOMPARE(names(m).first(), QStringLiteral("apple.txt"));
+        QCOMPARE(names(m).last(), QString::fromUtf8("ファイル.txt"));
+    }
+
     void listsFiltersAndSorts()
     {
         QTemporaryDir d;

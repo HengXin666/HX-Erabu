@@ -554,6 +554,9 @@ void FolderModel::setGrouped(bool on)
         return;
     m_grouped = on;
     emit groupedChanged();
+    m_params.nameGroups = on;
+    if (m_params.sortKey == QLatin1String("name"))
+        pushParams();
     if (rowCount() > 0)
         emit dataChanged(index(0), index(rowCount() - 1), {GroupRole});
 }

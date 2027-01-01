@@ -220,21 +220,49 @@ Group sizeGroup(qint64 s)
     return {6, tr("巨大（超过 4 GB）")};
 }
 
-Group nameGroup(const QString &name)
+namespace {
+// the first letter of each character's most likely reading, U+4E00-U+9FFF ('?': none): Arke's pinyin table
+// (crates/core/src/pinyin.rs, data/pinyin.txt + pinyin-more.txt) cut to what grouping reads of it
+constexpr char kPinyinInitials[] =
+#include "PinyinTable.inc"
+    ;
+static_assert(sizeof(kPinyinInitials) == 0x9FFF - 0x4E00 + 2);
+} // namespace
+
+char pinyinInitial(char32_t c)
+{
+    // pinyin.rs:129-136 initial: none for anything but a Han character
+    if (c < 0x4E00 || c > 0x9FFF)
+        return 0;
+    const char l = kPinyinInitials[c - 0x4E00];
+    return l == '?' ? 0 : l;
+}
+
+int nameRank(const QString &name)
 {
     if (name.isEmpty())
-        return {27, tr("其他")};
+        return 27;
     char32_t c = name.at(0).isHighSurrogate() && name.size() > 1 ? QChar::surrogateToUcs4(name[0], name[1]) : name[0].unicode();
     // full-width digits and letters as their ASCII forms (sort.rs:193-198)
     if ((c >= 0xFF10 && c <= 0xFF19) || (c >= 0xFF21 && c <= 0xFF3A) || (c >= 0xFF41 && c <= 0xFF5A))
         c -= 0xFEE0;
     if (c >= '0' && c <= '9')
+        return 0;
+    if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))
+        return (c & ~0x20) - 'A' + 1;
+    // a Chinese name by its pinyin initial, Simplified and Traditional alike (groups.rs:1268, #1403: 报 and 報 are B)
+    if (const char up = pinyinInitial(c))
+        return up - 'A' + 1;
+    return 27;
+}
+
+Group nameGroup(const QString &name)
+{
+    const int r = nameRank(name);
+    if (r == 0)
         return {0, QStringLiteral("0–9")};
-    if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
-        const char up = char(c & ~0x20);
-        return {up - 'A' + 1, QString(QLatin1Char(up))};
-    }
-    // Arke goes by a Chinese name's pinyin initial (crates/core/src/pinyin.rs); Erabu has no pinyin table, so "其他"
+    if (r <= 26)
+        return {r, QString(QLatin1Char(char('A' + r - 1)))};
     return {27, tr("其他")};
 }
 

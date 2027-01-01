@@ -47,6 +47,10 @@ public:
     bool save();
     bool readOnly() const { return m_readOnly; }
     static QString defaultFile();
+    // the Downloads folder (XDG_DOWNLOAD_DIR, as Arke's places read it: platform/linux/shell.rs:109): with nothing
+    // remembered it opens newest first (folder_view.rs:312-331 is_downloads / unremembered_view); empty: none
+    void setDownloads(const QString &dir) { m_downloads = dir; }
+    static QString downloadsFolder();
     static constexpr int maxFolders = 500;
     static constexpr int schema = 1; // 0: the file before it had "version"
 
@@ -55,6 +59,7 @@ private:
     QJsonObject m_dirs;
     QJsonObject m_apps;
     QJsonObject m_ui; // "ui": sidebar state; an additive key, carried by older builds' StateFile
+    QString m_downloads = downloadsFolder();
     qint64 m_tick = 0;
     bool m_readOnly = false;
 };

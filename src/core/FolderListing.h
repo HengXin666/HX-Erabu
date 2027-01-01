@@ -78,6 +78,9 @@ struct ViewParams
     QString text;
     QString sortKey = QStringLiteral("name"); // name | size | modified | type | created | extension | attributes
     bool ascending = true;
+    // grouped while sorted by name: the letter groups lead, so a Chinese name sits with the Latin names of its pinyin
+    // initial (sort_filter.rs:106-116, #1403)
+    bool nameGroups = false;
     FileFilter type;
     // sorting by size: the folders' sizes worked out so far, by name (Arke sort.rs:680-705 sorted_with_dir_sizes,
     // "missing counts as 0"); null when not sorting by size

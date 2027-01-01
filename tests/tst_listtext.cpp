@@ -79,7 +79,13 @@ private slots:
         QCOMPARE(nameGroup(QStringLiteral("Zed")).label, QStringLiteral("Z"));
         QCOMPARE(nameGroup(QStringLiteral("7up")).label, QStringLiteral("0–9"));
         QCOMPARE(nameGroup(QStringLiteral("ｂ全角")).label, QStringLiteral("B"));
-        QCOMPARE(nameGroup(QStringLiteral("中文")).label, QStringLiteral("其他"));
+        // a Chinese name by its pinyin initial, Simplified and Traditional alike (groups.rs:1268, views.rs:1700-1740)
+        QCOMPARE(nameGroup(QStringLiteral("报告.docx")).label, QStringLiteral("B"));
+        QCOMPARE(nameGroup(QStringLiteral("報表.xlsx")).label, QStringLiteral("B"));
+        QCOMPARE(nameGroup(QStringLiteral("中文")).label, QStringLiteral("Z"));
+        QCOMPARE(nameGroup(QStringLiteral("银行")).label, QStringLiteral("Y"));
+        QCOMPARE(nameGroup(QStringLiteral("ファイル.txt")).label, QStringLiteral("其他"));
+        QCOMPARE(nameRank(QStringLiteral("報")), nameRank(QStringLiteral("banana")));
         QVERIFY(nameGroup(QStringLiteral("1")).rank < nameGroup(QStringLiteral("a")).rank);
     }
 

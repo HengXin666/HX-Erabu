@@ -1,5 +1,7 @@
 #include "ViewStore.h"
 
+#include <QDir>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QStandardPaths>
 
@@ -30,12 +32,24 @@ QString ViewStore::defaultFile()
     return QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + QStringLiteral("/hx-erabu/views.json");
 }
 
+QString ViewStore::downloadsFolder()
+{
+    // only one that is there and is not the home folder itself (a fresh account without xdg-user-dirs has none)
+    const QString d = QDir::cleanPath(QStandardPaths::writableLocation(QStandardPaths::DownloadLocation));
+    return !d.isEmpty() && d != QDir::cleanPath(QDir::homePath()) && QFileInfo(d).isDir() ? d : QString();
+}
+
 FolderView ViewStore::folderView(const QString &dir) const
 {
     FolderView v;
     const QJsonObject o = m_dirs.value(dir).toObject();
-    if (o.isEmpty())
+    if (o.isEmpty()) {
+        if (!m_downloads.isEmpty() && dir == m_downloads) {
+            v.sort = QStringLiteral("modified");
+            v.ascending = false;
+        }
         return v;
+    }
     v.sort = o.value(QStringLiteral("sort")).toString(v.sort);
     v.ascending = o.value(QStringLiteral("asc")).toBool(true);
     v.view = o.value(QStringLiteral("view")).toString(v.view);

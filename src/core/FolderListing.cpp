@@ -144,6 +144,7 @@ struct Less
     bool asc;
     TypeKeys types;
     const QHash<QString, qint64> *dirSizes = nullptr;
+    bool nameGroups = false;
 
     bool operator()(quint32 a, quint32 b) const
     {
@@ -169,7 +170,10 @@ struct Less
             c = types ? (*types)[a].compare((*types)[b]) : (*mimes)[a].compare((*mimes)[b]);
             break;
         case SortKey::Attributes: c = x.mode < y.mode ? -1 : x.mode > y.mode ? 1 : 0; break;
-        case SortKey::Name: break;
+        case SortKey::Name:
+            if (nameGroups)
+                c = listtext::nameRank(x.name) - listtext::nameRank(y.name);
+            break;
         }
         if (c == 0)
             c = x.key.compare(y.key);
@@ -238,7 +242,8 @@ ViewPtr buildView(const std::shared_ptr<const Store> &store, const ViewParams &p
     const Filter f(params, wantMime ? &mimes : nullptr);
     v->rows = filtered(*store, f, 0, &v->hidden);
     const SortKey key = sortKeyOf(params.sortKey);
-    std::sort(v->rows.begin(), v->rows.end(), Less{store->items, &mimes, key, params.ascending, typeKeysFor(*store, key), params.dirSizes.get()});
+    std::sort(v->rows.begin(), v->rows.end(), Less{store->items, &mimes, key, params.ascending, typeKeysFor(*store, key), params.dirSizes.get(),
+                                                    key == SortKey::Name && params.nameGroups});
     return v;
 }
 
@@ -256,7 +261,8 @@ ViewPtr extendView(const ViewPtr &prev, const std::shared_ptr<const Store> &stor
     v->hidden = prev->hidden;
     std::vector<quint32> fresh = filtered(*store, f, firstNew, &v->hidden);
     const SortKey key = sortKeyOf(params.sortKey);
-    const Less less{store->items, &mimes, key, params.ascending, typeKeysFor(*store, key), params.dirSizes.get()};
+    const Less less{store->items, &mimes, key, params.ascending, typeKeysFor(*store, key), params.dirSizes.get(),
+                    key == SortKey::Name && params.nameGroups};
     std::sort(fresh.begin(), fresh.end(), less);
     v->rows.resize(prev->rows.size() + fresh.size());
     std::merge(prev->rows.cbegin(), prev->rows.cend(), fresh.cbegin(), fresh.cend(), v->rows.begin(), less);

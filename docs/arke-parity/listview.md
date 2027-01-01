@@ -29,7 +29,7 @@ Arke rev df73254, 路径相对 `crates/app/src/`。HX-Erabu 路径相对仓库�
 | 1.18 | 表头右键菜单: 调整此列宽度以适应内容 (空白处灰) / 调整所有列宽 / 各可选列勾选 / 重置列顺序 | menu/build.rs:1181-1225 | 缺 | 已补: DetailsView.openHeaderMenu() + runMenu() |
 | 1.19 | 列设置 (显示/顺序/宽度) 按文件夹记忆, 未设过的跟全局 | folder_view.rs:340-360 columns_move, 506-525; folder_views.rs | 缺 | 已补: ViewStore "columns" (`src/core/ViewStore.cpp:43,62`), Picker::applyColumns + ListColumns::edited |
 | 1.20 | "同时应用到子文件夹" (排序浮层勾选) | folder_views.rs:8-13, folder_view.rs:1-12 | 缺 | 不做: 属排序/视图选项浮层 (sort_flyout.rs), 由工具栏一路迁移 |
-| 1.21 | 下载文件夹默认按修改时间分组 | folder_view.rs:314, 623-645 | 缺 | 不做: 依赖 1.20 的规则解析链与 Windows Known Folder, Linux 上无 Arke 等价源 (cfg windows) |
+| 1.21 | 下载文件夹 (无记忆视图时) 按修改时间新到旧排序 | folder_view.rs:312-331 is_downloads / unremembered_view, 623-645; platform/linux/shell.rs:109 (XDG Download → KnownFolder::Downloads) | 缺 | 已补: `ViewStore::downloadsFolder` (QStandardPaths::DownloadLocation 即 XDG_DOWNLOAD_DIR, 须存在且非家目录) + `folderView` 无记忆时给 modified 降序, 记住的视图优先 (tst_statefiles views_downloadsNewestFirst); 1.20 的子文件夹规则链仍不做 |
 | 1.22 | 链接目标在后台读并按列表缓存 | details.rs:12-13, 712-733 | 缺 | 不一致: 首次取数据时同步 QFile::symLinkTarget 并缓存 (`FolderModel.cpp:166`), 只对显示该列时求值 |
 
 ## 2. Details 视图: 行 (details.rs cells, view/list.rs, view/shells.rs, view/cells.rs, view/name_text.rs)
@@ -60,7 +60,7 @@ Arke rev df73254, 路径相对 `crates/app/src/`。HX-Erabu 路径相对仓库�
 | 3.2 | 日期分组: 今天/昨天/本周早些时候/上周/本月早些时候/上个月/今年早些时候/年份/未来/未知 | core sort.rs:247-303 | 缺 | 已补: ListText::dateGroup |
 | 3.3 | 大小分组: 空/微小/小/中/大/特大/巨大 | core sort.rs:219-232 | 缺 | 已补: ListText::sizeGroup |
 | 3.4 | 名称分组: 0–9, A–Z (全角同), 其他 | core sort.rs:186-213 | 缺 | 已补: ListText::nameGroup |
-| 3.5 | 中文名按拼音首字母分组 | core pinyin.rs | 缺 | 不做: 需内置拼音表 (Arke 自带数据), HX-Erabu 目前无, 中文名归 "其他"; 单独引入数据后再做 |
+| 3.5 | 中文名按拼音首字母分组, 简繁同组, 与同字母拉丁名同一节 (#1403) | core pinyin.rs:129-136 initial, data/pinyin.txt + pinyin-more.txt; groups.rs:1268; sort_filter.rs:106-116 | 缺 ("其他") | 已补: `scripts/gen-pinyin-initials.py` 从 Arke 数据生成 `src/core/PinyinTable.inc` (每字首字母 1 字节); `listtext::pinyinInitial/nameRank`; 按名称分组时 `ViewParams::nameGroups` 让字母组领先排序 (tst_listtext, tst_foldermodel chineseNamesGroupByPinyinInitial). 搜索的拼音匹配 (spellings, #217) 属搜索区, 不在本 PR |
 | 3.6 | 分组依据 › 其他列 (非排序列) | menu/build.rs:667-700 | 缺 | 不做: FolderModel 分组键=排序键; 独立分组列需二级排序, 与 1.9 一起做 |
 | 3.7 | 文件夹自成一组 | menu/build.rs:688-697 (#995) | 缺 | 不做: 依赖 "文件夹位置" 选项 (#309, sort_flyout), 该选项未迁移 |
 | 3.8 | 组标题: 名称 + 数量, 点箭头折叠/展开, 点标题选中整组 | groups.rs:14-20, 828-866 | 缺 | 已补: GroupHeading.qml, DetailsView.toggleGroup/selectGroup |
@@ -98,6 +98,7 @@ Arke rev df73254, 路径相对 `crates/app/src/`。HX-Erabu 路径相对仓库�
 | 5.8 | List 视图行内重命名 | view/flow.rs | 缺 | 不做 (本 PR): FlowView 未挂 InlineRename, F2 在 Details/Icons 可用 |
 | 5.9 | Ctrl+Shift+9 照片墙视图 | commands.rs:591-596, photos.rs, view/photos.rs | 缺 | 不做: 需按拍摄日期的时间线、缩略图批量解码与 EXIF 读取, 是独立的大块视图, 单独计划 |
 | 5.10 | 列视图 (Finder 式 Miller 列 + 预览列) | columns.rs:1-40 | 缺 | 不做: 独立视图含每级路径列、驱动器根列与右侧预览, 依赖预览区组件, 体量接近一个区域, 单独计划 |
+| 5.11 | List 视图拖出选中项 (按在已选项上保留选择) 与拖入: 落在文件夹上进该文件夹, 否则进当前文件夹 | view/flow.rs, view/list.rs (与 Details 同一套拖放) | 缺 | 已补: FlowView dragData/dragActions/DropArea + dropOnIndex, Main.qml 接 win.dropFiles |
 
 ## 6. 文件夹大小 (sizes.rs, asked_sizes.rs, status_total.rs)
 
@@ -108,7 +109,7 @@ Arke rev df73254, 路径相对 `crates/app/src/`。HX-Erabu 路径相对仓库�
 | 6.3 | F5 遗忘所有大小 | sizes.rs | 缺 | 已补: FolderModel::reload → FolderSizes::refresh (`FolderModel.cpp:293`) |
 | 6.4 | "计算文件夹大小" 关闭时选中文件夹可点 "计算大小" 单独算 | asked_sizes.rs:1-15, 87-135 | 缺 | 不做: HX-Erabu 无该设置开关 (设置页未迁移), 本地盘总是算; 网络盘选中文件夹的 "计算大小" 链接留待设置页 |
 | 6.5 | 状态行点项目数显示/隐藏本文件夹大小: "文件共 X" · "正在计算…" / "含子文件夹共 Y"; 提示 显示/隐藏文件夹大小 | status_total.rs:1-15, 52-160 | 缺 | 已补: ListStatus.totalShown/toggleTotal, FolderModel::folderTotal, StatusBar.qml Tooltip |
-| 6.6 | 离开文件夹隐藏并停止 | status_total.rs:13 | 缺 | 已补: ListStatus folderChanged 连接 |
+| 6.6 | 离开文件夹或搜索时隐藏并停止遍历 | status_total.rs:16 | 缺 | 已补: ListStatus folderChanged 与搜索时 `FolderModel::stopTotal` (`src/app/ListStatus.cpp`) |
 
 ## 7. 状态行 (status_chip.rs, view/context_bar.rs info_parts)
 
@@ -149,19 +150,30 @@ Arke rev df73254, 路径相对 `crates/app/src/`。HX-Erabu 路径相对仓库�
 | 10.2 | localized_names.rs | 读 desktop.ini 的本地化文件夹名 (#370) | 不做: 仅 Windows (`localized::may_have_name` 只认 desktop.ini), Linux 无对应 |
 | 10.3 | file_icons.rs / folder_icon.rs | 自绘彩色图标 | 不做: 见 2.13 |
 | 10.4 | view/tag_marks.rs 平铺上的单个大书签 | tag_marks.rs:10-12 | 不做: ThumbnailGrid 单元格未开放角标插槽, 需改 HX-UI |
+| 10.5 | explorer/hover_info.rs | 指针停在项上的提示: 类型、版本/像素/时长、大小、日期、标签、被截断的全名 (#865) | 部分: 只有截断时提示全名 (FlowView Tooltip); 完整提示不做: 需按类型读元数据 (程序版本、图片像素、视频时长), 属属性/预览一路 |
+| 10.6 | explorer/refresh_flash.rs | F5 后列表从空白淡入, 表示已是最新 (#612) | 缺, 待做: 需 FolderModel 报告"本次刷新的列表已到" 再让视图淡入; 本 PR 未做 |
+| 10.7 | explorer/typing.rs | 键入跳到名称开头匹配的项; 输入法组字框在光标项下 | 有 (ItemViewKit typeAheadRole); 输入法组字框不做: HX-UI ItemViewKit 未开放输入法组字, 需改 HX-UI |
+| 10.8 | explorer/point.rs | 单击模式下指针停留即选中 (#46) | 不做: 依赖设置页的 "单击打开" 开关, HX-Erabu 无单击模式 |
+| 10.9 | explorer/program_marks.rs | 其它程序的覆盖图标 (同步勾、加密锁) 画在名称后 (#743) | 不做: 来源是 Windows 覆盖图标处理器 (platform/windows/overlay_host.rs), Linux 无等价源 |
+| 10.10 | explorer/version_marks.rs | Git/SVN 状态标记在名称后 (#271) | 不做: 需后台 VCS 读取 (core vcs), 独立功能, 单独计划 |
+| 10.11 | explorer/selection_totals.rs | 选中合计: 总大小、文件/文件夹数、修改时间范围、按类型计数 | 已补: ListStatus.selection + ListText::selectionInfo (见 7.4); 按类型计数给预览区的部分不在本区域 |
 
 ## 统计
 
-- 行数: 95
-- 有 (迁移前已一致, 保持): 12
-- 已补 (本 PR): 56
+- 行数: 103
+- 有 (迁移前已一致, 保持): 13
+- 已补 (本 PR): 60
 - 不一致 (已写明差别): 2 (1.22 链接目标同步读, 5.6 List 视图列同宽)
-- 不做 (每条写了原因): 25
+- 部分: 1 (10.5 悬停提示只有截断全名)
+- 缺, 待做: 1 (10.6 刷新淡入)
+- 不做 (每条写了原因): 26
 
 ## 测试
 
 - `tests/tst_listtext.cpp` 日期/大小/类型/分组/状态行文案
 - `tests/tst_listcolumns.cpp` 默认列、切换、移动、重置、宽度夹取、压缩包列、JSON 往返
-- `tests/tst_foldersizes.cpp` 遍历求和 (不跟链接)、后台求值、共享缓存
+- `tests/tst_foldersizes.cpp` 遍历求和 (不跟链接)、后台求值、共享缓存、遍历中取消并销毁、描述符上限下 1100 个子文件夹、按大小排序
+- `tests/tst_statefiles.cpp` views_downloadsNewestFirst (1.21)
+- `tests/tst_foldermodel.cpp` chineseNamesGroupByPinyinInitial (3.5)
 - `src/app/tests/tst_listops.cpp` 框选选择、行区间、分组行位置
 - `src/app/tests/tst_listui.cpp` DetailsView / IconView / FlowView / StatusBar / EmptyFolder offscreen 实例化与交互

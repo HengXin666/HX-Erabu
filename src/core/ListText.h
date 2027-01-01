@@ -45,6 +45,11 @@ Group dateGroup(const QDateTime &t, const QDateTime &now);
 Group sizeGroup(qint64 bytes);
 // by name (sort.rs:186-213 name_bucket): 0-9, A-Z (full-width forms count as theirs), 其他
 Group nameGroup(const QString &name);
+// nameGroup's rank alone (0-9: 0, A-Z: 1-26, 其他: 27), for sorting
+int nameRank(const QString &name);
+// the uppercase first letter of a Han character's most likely pinyin reading (crates/core/src/pinyin.rs initial); 0 for
+// anything else
+char pinyinInitial(char32_t c);
 
 // The status row (crates/app/src/explorer/status_chip.rs, view/context_bar.rs:1036-1110 info_parts, status_total.rs)
 struct FolderInfo
