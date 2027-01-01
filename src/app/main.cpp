@@ -81,6 +81,9 @@ void isolateState(const QString &tag)
     qputenv("HX_ERABU_SETTINGS", QFile::encodeName(base + QStringLiteral("/settings.json")));
     qputenv("HX_ERABU_NO_WELCOME", "1"); // that file is new each time: not a first run for the welcome page
     QFile::remove(base + QStringLiteral("/settings.json"));
+    // and the state (views.json's session, the sidebar's): the light shots after the dark ones, or a second run, would
+    // come back with the last run's tabs and the no-folder shot (browse-start) would not open the home folder (#69)
+    QDir(base + QStringLiteral("/state")).removeRecursively();
 }
 
 // the record hx-appimage-install.sh wrote next to the AppImage; empty when not started as an AppImage
