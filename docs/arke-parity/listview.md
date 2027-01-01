@@ -66,7 +66,7 @@ Arke rev df73254, 路径相对 `crates/app/src/`。HX-Erabu 路径相对仓库�
 | 3.8 | 组标题: 名称 + 数量, 点箭头折叠/展开, 点标题选中整组 | groups.rs:14-20, 828-866 | 缺 | 已补: GroupHeading.qml, DetailsView.toggleGroup/selectGroup |
 | 3.9 | 组标题右键: 折叠所有分组 / 展开所有分组 / 分组依据 | menu/build.rs:1226-1255 | 缺 | 已补: DetailsView.openGroupMenu(), groupByRequested 信号 → Picker.grouped |
 | 3.10 | 换文件夹时清空折叠状态 | groups.rs:20-23 | 缺 | 已补: DetailsView onFolderChanged |
-| 3.11 | 键盘上下移动跳过折叠组内的行 | groups.rs (ListOf), selection.rs | 缺 | 不做: DetailsView 的行是 ListView 的委托, 折叠组行高为 0 但仍在索引里; 需要 ListOps 给出可见行序列并改键盘逻辑, 下一步做 |
+| 3.11 | 键盘上下移动跳过折叠组内的行 | groups.rs (ListOf), selection.rs | 缺 | 已补: DetailsView Keys 跳过 foldedGroups 的行, 到头则反向找最近可见行 |
 | 3.12 | 框选在分组列表中按组标题偏移计算 | marquee.rs:328-351 | 缺 | 已补: ListOps::rowTops/rowsBetween (tst_listops) |
 
 ## 4. 框选与选择 (explorer/marquee.rs, marquee/drawn.rs, selection.rs)
@@ -154,9 +154,9 @@ Arke rev df73254, 路径相对 `crates/app/src/`。HX-Erabu 路径相对仓库�
 
 - 行数: 82
 - 有 (迁移前已一致): 11
-- 已补: 46
+- 已补: 47
 - 不一致 (本 PR 后仍有差别, 已写明): 5 (1.22, 2.13→不做计, 5.3, 5.6 等见行内)
-- 不做 (含原因): 22
+- 不做 (含原因): 21
 
 ## 测试
 

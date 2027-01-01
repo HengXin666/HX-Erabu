@@ -368,6 +368,21 @@ ListView {
         }
         event.accepted = true;
         to = Math.max(0, Math.min(last, to));
+        // rows of a folded group have no line: the keys go past them (groups.rs ListOf), else stay
+        if (grouped && foldedGroups.length > 0) {
+            const dir = to >= cur ? 1 : -1;
+            let at = to;
+            while (at >= 0 && at <= last && foldedGroups.indexOf(groupValues[at]) >= 0)
+                at += dir;
+            if (at < 0 || at > last) {
+                at = to;
+                while (at >= 0 && at <= last && foldedGroups.indexOf(groupValues[at]) >= 0)
+                    at -= dir;
+            }
+            if (at < 0 || at > last)
+                return;
+            to = at;
+        }
         if (event.modifiers & Qt.ShiftModifier)
             select(to, Qt.ShiftModifier);
         else if (event.modifiers & Qt.ControlModifier)
