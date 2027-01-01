@@ -252,7 +252,9 @@ private slots:
         QVERIFY(saved.open(QIODevice::ReadOnly));
         QVERIFY(saved.readAll().contains("\"archives_as_folders\": true"));
 
-        // the page scrolls under the wheel
+        // the page scrolls under the wheel (a window too low for the page)
+        window->setHeight(260);
+        QTRY_COMPARE(panel->height(), 260.0);
         QQuickItem *list = nullptr;
         for (QQuickItem *i : panel->findChildren<QQuickItem *>())
             if (QByteArray(i->metaObject()->className()).startsWith("QQuickListView"))
@@ -268,10 +270,7 @@ private slots:
         QTRY_VERIFY(list->property("contentY").toReal() > before);
 
         // another page from the list on the left
-        QQuickItem *nav = nullptr;
-        for (QQuickItem *i : panel->findChildren<QQuickItem *>())
-            if (i->property("text").toString() == QStringLiteral("外观") && i->isVisible())
-                nav = i;
+        QQuickItem *nav = findItem(content, QStringLiteral("settings-page-Appearance"));
         QVERIFY(nav);
         clickItem(window, nav);
         QTRY_COMPARE(panel->property("page").toString(), QStringLiteral("Appearance"));
