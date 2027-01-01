@@ -13,7 +13,7 @@
 
 namespace erabu {
 
-struct CommandDef
+struct ArkeCommand
 {
     QString id;       // stable, stored in settings
     QString name;     // zh-CN (cmd.<id>)
@@ -28,8 +28,8 @@ struct CommandDef
 
 namespace CommandList {
 
-const QList<CommandDef> &all();
-const CommandDef *find(const QString &id);
+const QList<ArkeCommand> &all();
+const ArkeCommand *find(const QString &id);
 // the keys a command has now: the user's when they changed them, else the defaults
 QStringList keysFor(const QString &id, const QJsonObject &overrides);
 // "ctrl-shift-p" -> "Ctrl+Shift+P" (QKeySequence's portable text), "" for a key Qt cannot name

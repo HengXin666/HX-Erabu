@@ -27,9 +27,9 @@ const QList<QPair<QString, QString>> &names()
 
 } // namespace
 
-const CommandDef *find(const QString &id)
+const ArkeCommand *find(const QString &id)
 {
-    for (const CommandDef &c : all())
+    for (const ArkeCommand &c : all())
         if (c.id == id)
             return &c;
     return nullptr;
@@ -43,7 +43,7 @@ QStringList keysFor(const QString &id, const QJsonObject &overrides)
             keys.append(v.toString());
         return keys;
     }
-    const CommandDef *c = find(id);
+    const ArkeCommand *c = find(id);
     return c ? c->keys : QStringList();
 }
 
@@ -107,7 +107,7 @@ QString fromQt(const QString &qtKey)
 QStringList commandsWithKey(const QString &arkeKey, const QJsonObject &overrides)
 {
     QStringList out;
-    for (const CommandDef &c : all())
+    for (const ArkeCommand &c : all())
         if (keysFor(c.id, overrides).contains(arkeKey))
             out.append(c.id);
     return out;
@@ -116,7 +116,7 @@ QStringList commandsWithKey(const QString &arkeKey, const QJsonObject &overrides
 QJsonObject withKeys(const QString &id, const QStringList &keys, const QJsonObject &overrides)
 {
     QJsonObject out = overrides;
-    for (const CommandDef &c : all()) {
+    for (const ArkeCommand &c : all()) {
         if (c.id == id)
             continue;
         QStringList theirs = keysFor(c.id, out);
@@ -126,14 +126,14 @@ QJsonObject withKeys(const QString &id, const QStringList &keys, const QJsonObje
         if (taken)
             out.insert(c.id, QJsonArray::fromStringList(theirs));
     }
-    const CommandDef *c = find(id);
+    const ArkeCommand *c = find(id);
     if (c && keys == c->keys)
         out.remove(id);
     else
         out.insert(id, QJsonArray::fromStringList(keys));
     // a command whose keys are back to its defaults is not an override
     for (const QString &k : out.keys()) {
-        const CommandDef *d = find(k);
+        const ArkeCommand *d = find(k);
         if (d && keysFor(k, out) == d->keys)
             out.remove(k);
     }

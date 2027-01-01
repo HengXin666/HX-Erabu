@@ -121,7 +121,7 @@ private slots:
     {
         QVERIFY(CommandList::all().size() >= 70);
         QSet<QString> ids;
-        for (const CommandDef &c : CommandList::all()) {
+        for (const ArkeCommand &c : CommandList::all()) {
             QVERIFY2(!ids.contains(c.id), qPrintable(c.id));
             ids.insert(c.id);
             QVERIFY2(!c.name.isEmpty() && !c.en.isEmpty(), qPrintable(c.id));
@@ -144,7 +144,7 @@ private slots:
         QCOMPARE(CommandList::toQt(QStringLiteral("ctrl-t")), QStringLiteral("Ctrl+T"));
         QCOMPARE(CommandList::toQt(QString()), QString());
         QCOMPARE(CommandList::fromQt(QStringLiteral("Ctrl+Shift+P")), QStringLiteral("ctrl-shift-p"));
-        for (const CommandDef &c : CommandList::all())
+        for (const ArkeCommand &c : CommandList::all())
             for (const QString &k : c.keys)
                 QCOMPARE(CommandList::fromQt(CommandList::toQt(k)), k);
     }

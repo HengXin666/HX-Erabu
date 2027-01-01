@@ -55,7 +55,7 @@ QVariant Commands::data(const QModelIndex &index, int role) const
 {
     if (!index.isValid() || index.row() >= CommandList::all().size())
         return {};
-    const CommandDef &c = CommandList::all().at(index.row());
+    const ArkeCommand &c = CommandList::all().at(index.row());
     switch (role) {
     case IdRole: return c.id;
     case NameRole: return c.name;
@@ -127,7 +127,7 @@ QString Commands::keyText(const QString &id) const
 
 QString Commands::name(const QString &id) const
 {
-    const CommandDef *c = CommandList::find(id);
+    const ArkeCommand *c = CommandList::find(id);
     return c ? c->name : QString();
 }
 
@@ -166,7 +166,7 @@ void Commands::removeKey(const QString &id, const QString &qtKey)
 
 void Commands::resetKeys(const QString &id)
 {
-    const CommandDef *c = CommandList::find(id);
+    const ArkeCommand *c = CommandList::find(id);
     if (!c)
         return;
     QStringList q;
@@ -188,15 +188,15 @@ bool Commands::isChanged(const QString &id) const
 QVariantList Commands::paletteCommands() const
 {
     const QStringList recent = m_prefs->get(QStringLiteral("recent_commands")).toStringList();
-    QList<const CommandDef *> order;
+    QList<const ArkeCommand *> order;
     for (const QString &id : recent)
-        if (const CommandDef *c = CommandList::find(id); c && m_available.contains(id))
+        if (const ArkeCommand *c = CommandList::find(id); c && m_available.contains(id))
             order.append(c);
-    for (const CommandDef &c : CommandList::all())
+    for (const ArkeCommand &c : CommandList::all())
         if (m_available.contains(c.id) && !order.contains(&c))
             order.append(&c);
     QVariantList out;
-    for (const CommandDef *c : order)
+    for (const ArkeCommand *c : order)
         out.append(QVariantMap{{QStringLiteral("id"), c->id},
                                {QStringLiteral("name"), c->name},
                                {QStringLiteral("en"), c->en},

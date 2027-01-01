@@ -4,9 +4,9 @@
 
 namespace erabu {
 
-const QList<CommandDef> &CommandList::all()
+const QList<ArkeCommand> &CommandList::all()
 {
-    static const QList<CommandDef> list{
+    static const QList<ArkeCommand> list{
         {"command_palette", "显示所有命令", "Show all commands", "WORKSPACE", {"ctrl-shift-p"}, {}, false, false, 219},
         {"go_to_folder", "新建标签页：前往文件夹", "New tab: go to folder", "WORKSPACE", {"ctrl-t"}, {}, false, false, 225},
         {"new_tab", "在当前文件夹打开新标签页", "New tab here", "WORKSPACE", {}, {}, false, false, 231},
