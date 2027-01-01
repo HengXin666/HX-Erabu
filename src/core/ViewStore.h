@@ -43,6 +43,12 @@ public:
     // other window-wide state under "ui": "columns" (the app-wide Details columns), "tags" (tag colors)
     QJsonObject uiObject(const QString &key) const;
     void setUiObject(const QString &key, const QJsonObject &o);
+    // the folders visited or typed lately, newest first, each once, at most maxRecent (Arke session_state.rs:191
+    // `remember`, settings.rs:51 RECENT_MAX = 50); false when it was first already
+    bool rememberLocation(const QString &path);
+    QStringList recentLocations() const;
+    void clearRecentLocations();
+    static constexpr int maxRecent = 50;
     // atomic; false when it could not write, or the file is of a newer build (then it is left as it is)
     bool save();
     bool readOnly() const { return m_readOnly; }
@@ -58,7 +64,7 @@ private:
     hxui::update::StateFile m_file;
     QJsonObject m_dirs;
     QJsonObject m_apps;
-    QJsonObject m_ui; // "ui": sidebar state; an additive key, carried by older builds' StateFile
+    QJsonObject m_ui; // "ui": sidebar state, recent locations; an additive key, carried by older builds' StateFile
     QString m_downloads = downloadsFolder();
     qint64 m_tick = 0;
     bool m_readOnly = false;

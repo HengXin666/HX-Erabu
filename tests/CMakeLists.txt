@@ -1,6 +1,7 @@
 # Qt Test suite for erabucore; each tst_*.cpp is one executable and one ctest entry
 set(ERABU_TESTS tst_request tst_desktopfiles tst_icontheme tst_foldermodel tst_menu tst_filejob tst_mimeapps tst_integration
-    tst_archiveindex tst_batchrename tst_customcommands tst_statefiles tst_listtext tst_listcolumns tst_foldersizes)
+    tst_archiveindex tst_batchrename tst_customcommands tst_statefiles tst_listtext tst_listcolumns tst_foldersizes
+    tst_pathtext tst_pathinput tst_searchquery)
 foreach(name IN LISTS ERABU_TESTS)
     add_executable(${name} ${name}.cpp)
     target_link_libraries(${name} PRIVATE erabucore Qt6::Test)

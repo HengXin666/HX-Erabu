@@ -64,6 +64,9 @@ class Picker : public PickerHost
     Q_PROPERTY(QVariantList thisPc READ thisPc NOTIFY devicesChanged)            // the home folder and the local drives
     Q_PROPERTY(QVariantList network READ network NOTIFY devicesChanged)          // network mounts and gvfs shares
     Q_PROPERTY(QStringList collapsedSections READ collapsedSections NOTIFY collapsedSectionsChanged)
+    // the path bar's recent locations: every folder landed on, newest first, each once (Arke workspace/events.rs:126,
+    // session_state.rs:191); the path bar shows the first 20 (path_bar.rs:138)
+    Q_PROPERTY(QStringList recentLocations READ recentLocations NOTIFY recentLocationsChanged)
     Q_PROPERTY(bool showHidden READ showHidden WRITE setShowHidden NOTIFY showHiddenChanged)
     Q_PROPERTY(bool systemDark READ systemDark CONSTANT)
     Q_PROPERTY(QString homePath READ homePath CONSTANT)
@@ -124,6 +127,7 @@ public:
     QVariantList thisPc() const { return m_thisPc; }
     QVariantList network() const { return m_network; }
     QStringList collapsedSections() const { return m_store.collapsedSections(); }
+    QStringList recentLocations() const { return m_store.recentLocations(); }
     bool showHidden() const { return m_files.showHidden(); }
     void setShowHidden(bool on);
     bool systemDark() const;
@@ -135,6 +139,13 @@ public:
     Q_INVOKABLE void toggleSection(const QString &section);
     Q_INVOKABLE void back();
     Q_INVOKABLE void forward();
+    // the back (or forward) button's menu: the folders of the history, nearest first, at most 15 (Arke
+    // explorer/navigation.rs:894 `history_menu`, explorer.rs:1503 HISTORY_MENU_MAX): {path, name}
+    Q_INVOKABLE QVariantList history(bool back) const;
+    // the `steps`-th of them (1 is what the button opens), the ones passed over on the other side (navigation.rs:946)
+    Q_INVOKABLE void goHistory(bool back, int steps);
+    // "Clear history" in the path bar's menus (menu/commands.rs:232, path_bar.rs:789)
+    Q_INVOKABLE void clearRecentLocations();
     Q_INVOKABLE void up();
     Q_INVOKABLE void sortBy(const QString &key, bool ascending);
     Q_INVOKABLE void setChoice(const QString &id, const QString &value);
@@ -166,6 +177,7 @@ signals:
     void devicesChanged();
     void collapsedSectionsChanged();
     void showHiddenChanged();
+    void recentLocationsChanged();
     void shown(double ms);
     void reveal(const QString &path); // select this entry once the folder lists
     void opened(const QStringList &paths); // browsing: files handed to their default app

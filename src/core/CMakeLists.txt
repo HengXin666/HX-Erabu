@@ -22,8 +22,12 @@ add_library(erabucore STATIC
     MimeApps.cpp MimeApps.h
     Mounts.cpp Mounts.h
     NaturalSort.cpp NaturalSort.h
+    PathInput.cpp PathInput.h
+    PathText.cpp PathText.h
     PickRequest.cpp PickRequest.h
+    SearchQuery.cpp SearchQuery.h
     StandardMenu.cpp StandardMenu.h
+    SubfolderSearch.cpp SubfolderSearch.h
     ThumbnailCache.cpp ThumbnailCache.h
     Trash.cpp Trash.h
     ViewStore.cpp ViewStore.h
