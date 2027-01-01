@@ -36,7 +36,7 @@ Arke 源: `/workspace/work/erabu/arke` rev `df73254`。行号均指该版本。�
 | explorer/preview/text.rs (1400) | 虚拟化代码视图、行号、语法高亮、续读 | §3 |
 | explorer/preview/select.rs (755) | 鼠标选文本、Ctrl+C / 右键复制、Ctrl+A | §3 §6 |
 | explorer/preview/markdown.rs + markdown_view.rs (1133+729) | GitHub 式 Markdown 排版、同目录图片、链接 Ctrl+点击 | §3 |
-| explorer/preview/office.rs (1749) | docx 文本 / xlsx 表格 / pptx 幻灯片 | §3 不做 (见原因) |
+| explorer/preview/office.rs (1749) + formats/src/office.rs (4176) | docx 文本 / xlsx 表格 / pptx 幻灯片 | §3 3.23 已补 (文字与表格; 样式/数字格式/列宽/合并单元格/幻灯片图形未做), §4 4.12, §6 6.21 |
 | explorer/preview/pdf_pane.rs (521) | 窗格里多页 PDF 连续滚动 | §3 |
 | explorer/preview/heights.rs (368) | 长文本/Markdown 只排屏幕上的行 | §3 |
 | explorer/preview/folder_total.rs (174) | 文件夹总大小: 自动或点 "计算" | §4 |
@@ -107,7 +107,7 @@ Arke 源: `/workspace/work/erabu/arke` rev `df73254`。行号均指该版本。�
 | 3.20 | 压缩包内文件的预览: 需要时解到缓存 (≤512 MB) | load.rs:676-731 | 有 (Quick Look: ArchiveBrowser::preview ≤64 MB) | Quick Look 沿用; 窗格对包内项显示列表行的信息 (fallback) |
 | 3.21 | 文件夹: 文件夹在前、自然序, 不含隐藏 (随 Ctrl+H), ≤500 项, "还有 N 项", 空文件夹 "此文件夹为空", 点一行进入 | preview.rs:117, load.rs:196-215, pane.rs:1235-1336 | 缺 | 已补 (单测 listsFolders) |
 | 3.22 | 视频/音频: 一帧 / 封面 (桌面缩略器, 十分之一处) | load.rs:800-807, video-host/src/thumbnail.rs | 部分 (缓存缩略图) | 已补: 缓存缩略图, 否则 `ffmpeg` 取十分之一处一帧 / 封面 |
-| 3.23 | Office (docx/xlsx/pptx) | office.rs | 缺 | **不做**(本 PR): 1749 行的 OOXML 解析器; 作为后续 PR。现在显示图标+信息 |
+| 3.23 | Office (docx/xlsx/pptx) | app/preview/office.rs; formats/src/office.rs:770 read_document, :2357 read_workbook, :2653 read_presentation | 缺 | **缺→已补**: `src/core/OfficePreview.{h,cpp}` 读 docx 段落/标题/列表/表格/分页/图片占位, xlsx 工作表单元格 (共享字符串/内联/布尔, 隐藏表跳过) + 表签切换, pptx 按 sldIdLst 顺序的幻灯片标题与分级文字 (有缩略图则首张用它); UI `qml/components/preview/OfficeView.qml` (窗格 + Quick Look, 幻灯片 PgUp/PgDn 翻页)。**未做**: 段落/单元格样式 (颜色、字体、填充)、数字格式 (formats/office.rs:1239-1510 builtin/自定义格式, 单元格按原值显示)、列宽 (按最宽文字估算, 不读 `<cols>`)、合并单元格 (:1062 parse_merges)、幻灯片只画文字 (不画形状/图片/版式) |
 | 3.24 | 程序自己的图标 (exe/快捷方式) | pane.rs:1049-1083 own_icon | — | 不做: Windows 的 PE 图标; Linux 用 MIME 图标 |
 | 3.25 | 云端占位文件不下载 | preview.rs:246 Cloud, pane.rs:1136-1152 | — | 不做: OneDrive 占位是 Windows |
 | 3.26 | 其它: 大图标 + 信息 | pane.rs:1169-1174 | 有 (Preview.qml:32) | 已改尺寸 (nothing_icon_size) |
@@ -127,7 +127,7 @@ Arke 源: `/workspace/work/erabu/arke` rev `df73254`。行号均指该版本。�
 | 4.9 | 编码 | pane.rs:952-959 | 缺 | 已补 |
 | 4.10 | 创建日期 / 修改日期 (长格式) | pane.rs:961-966 | 部分 (仅修改时间) | 已补创建日期 (statx birth) |
 | 4.11 | 页数 (PDF) | pane.rs:967-972 | 缺 | 已补 |
-| 4.12 | 工作表 / 幻灯片数 | office.rs details | — | 不做 (随 3.23) |
+| 4.12 | 工作表 / 幻灯片数 | app/preview/office.rs:217 details | 缺 | **缺→已补**: 信息区 "工作表" / "幻灯片" 行与 Quick Look 细节 (PreviewData.cpp infoRows / lookDetails) |
 | 4.13 | 位置 (文件夹路径, 在分隔符处换行; 搜索结果里可点 "打开文件所在的位置") | pane.rs:973-979, 744-756, 1959-1962 | 有 (Preview.qml:48) | 已改: 值为所在文件夹、可换行、`searchMode` 时可点 |
 | 4.14 | 每行前的小图标 (一行一个, 不重复) | pane.rs:1997-2030 | 缺 | 已补 (Lucide 最近似图标, detailIcon) |
 | 4.15 | 窄时标签换到值上方 | pane.rs:813-858 detail_columns | 缺 | 已补 InfoTable.stacked |
@@ -168,7 +168,7 @@ Arke 源: `/workspace/work/erabu/arke` rev `df73254`。行号均指该版本。�
 | 6.18 | 卡片跟随光标 | pane.rs:8 PreviewEvent::Step, preview.rs:660-676 | 缺 | 已补 (Main.qml lookFollow) |
 | 6.19 | 图片: 适应窗口, 滚轮缩放, 拖动平移, 单击/芯片切换适应↔实际大小, 缩放芯片 "适应窗口 · 45%" | zoom.rs, quick_look.rs:398-447 | 部分 (仅适应) | 已补 (HX-UI ZoomPanView + 芯片) |
 | 6.20 | Ctrl+= / Ctrl+- / Ctrl+0 | preview.rs:745-758 look_zoom_key | 缺 | 已补 (图片) |
-| 6.21 | 文档缩放 Ctrl+滚轮, 100% 芯片 | quick_look.rs:230-270 | 缺 | 不做: 依赖 Office/Markdown 自绘排版 (3.23) |
+| 6.21 | 文档缩放 Ctrl+滚轮, 100% 芯片 | quick_look.rs:230-270; zoom.rs:217-218 DOC_ZOOMS | 缺 | **缺→已补** (Office 部分): Quick Look 中 Office 文档 Ctrl+滚轮 / Ctrl+= Ctrl+- Ctrl+0 按 DOC_ZOOMS 缩放, 非 100% 时显示百分比芯片, 点回 100%。Markdown 部分仍随 Markdown 排版 (未做) |
 | 6.22 | PDF 页药丸 "第 %1 页，共 %2 页" + 上一页/下一页, 滚轮到页边翻页 | quick_look.rs:272-396, 837-860 | 缺 | 已补药丸与按键; 滚轮翻页未做 |
 | 6.23 | 最近渲染页缓存 (24 页 / 96 MB) | load.rs:34-133 | — | 不做: 每次翻页 pdftoppm 现渲, 老的 scratch 目录即删 |
 | 6.24 | 视频播放 (K 播放暂停, ←→ ±5 s, F 全屏, 音量/静音, 进度条, 控件自动隐藏) | video.rs, video_host.rs, crates/video*, platform/linux/video.rs | 缺 | **不做**: CI 与 AppImage 的 Qt (install-qt-action 默认) 无 QtMultimedia, 又不能把 GStreamer 宿主带进来; 照 Arke Linux 无宿主时的行为显示首帧 + "无法在此播放该视频" |
@@ -218,7 +218,7 @@ Arke 没有 "标签页", 是一页卡片; 照搬。
 ## 9. 数字
 
 - 行数: 143 = §1 Arke 文件逐个过 24 行 + §2-§8 元素/交互/键 119 行
-- 之前已有且一致: 4 · 缺→已补 / 不一致→已改: 89 (其中 2.9 2.12 6.4 的持久化、6.22 的滚轮翻页、3.12 的细节样式只做了一部分, 已在行内写明)
-  · 不做 (写明原因): 21 · 去掉 (Arke 没有, 不自创): 1 (7.25) · 用户自有特性保留: 4
-- 最大的缺口 (后续 PR): Office 预览 (3.23)、语法高亮 (3.8, 先进 HX-UI-Qt)、窗格多页 PDF (3.15)、视频播放 (6.24, 需
+- 之前已有且一致: 4 · 缺→已补 / 不一致→已改: 92 (其中 2.9 2.12 6.4 的持久化、6.22 的滚轮翻页、3.12 的细节样式、3.23 的 Office 样式/数字格式/列宽/合并单元格/幻灯片图形只做了一部分, 已在行内写明)
+  · 不做 (写明原因): 18 · 去掉 (Arke 没有, 不自创): 1 (7.25) · 用户自有特性保留: 4
+- 最大的缺口 (后续 PR): Office 样式/数字格式/列宽/合并单元格/幻灯片图形 (3.23 余下)、语法高亮 (3.8, 先进 HX-UI-Qt)、窗格多页 PDF (3.15)、视频播放 (6.24, 需
   QtMultimedia 或 GStreamer 宿主)、分界/卡片大小/折叠的持久化 (2.9 2.12 6.4, 需设置存储)
