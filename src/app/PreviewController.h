@@ -134,7 +134,7 @@ Q_SIGNALS:
 private:
     void schedule();
     void start();
-    void land(quint64 generation, erabu::preview::Loaded loaded);
+    void land(quint64 generation, erabu::preview::Loaded result);
     void startTotal();
     void stopWork();
     void resetTo(erabu::preview::Kind kind);

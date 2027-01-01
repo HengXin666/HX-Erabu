@@ -388,13 +388,13 @@ void PreviewController::start()
     });
 }
 
-void PreviewController::land(quint64 generation, p::Loaded loaded)
+void PreviewController::land(quint64 generation, p::Loaded result)
 {
     if (generation != m_generation) // stale: another item is previewed by now
         return;
     m_grace.stop();
     m_skeleton = false;
-    m_loaded = std::move(loaded);
+    m_loaded = std::move(result);
     if (m_loaded.kind == p::Kind::Slides) { // Quick Look pages through the slides like a PDF's pages
         m_loaded.pages = int(m_loaded.deck.slides.size());
         m_loaded.page = 0;

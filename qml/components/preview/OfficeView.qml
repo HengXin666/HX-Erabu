@@ -132,7 +132,8 @@ Item {
         id: tableBlock
         // office.rs:555 table_view: an even grid with hairlines
         Rectangle {
-            readonly property var rows: parent && parent.block ? parent.block.rows : []
+            id: tbl
+            readonly property var rows: parent && parent.block ? parent.block.rows || [] : []
             readonly property int cols: rows.reduce((m, r) => Math.max(m, r.length), 0)
             implicitHeight: tableGrid.implicitHeight + 2
             color: "transparent"
@@ -140,15 +141,14 @@ Item {
             Grid {
                 id: tableGrid
                 x: 1; y: 1
-                columns: Math.max(1, parent.cols)
+                columns: Math.max(1, tbl.cols)
                 Repeater {
-                    model: parent.parent.rows.length * parent.parent.cols
+                    model: tbl.rows.length * tbl.cols
                     delegate: Rectangle {
                         required property int index
-                        readonly property var rowsOf: parent.parent.rows
-                        readonly property int r: Math.floor(index / parent.parent.cols)
-                        readonly property int c: index % parent.parent.cols
-                        width: (parent.parent.width - 2) / parent.parent.cols
+                        readonly property int r: Math.floor(index / Math.max(1, tbl.cols))
+                        readonly property int c: index % Math.max(1, tbl.cols)
+                        width: (tbl.width - 2) / Math.max(1, tbl.cols)
                         height: cellText.implicitHeight + Theme.space1 * 2
                         color: "transparent"
                         border.color: view.gridLine
@@ -158,7 +158,7 @@ Item {
                             x: Theme.space1; y: Theme.space1
                             width: parent.width - Theme.space1 * 2
                             wrapMode: Text.Wrap
-                            text: c < rowsOf[r].length ? rowsOf[r][c] : ""
+                            text: tbl.rows[r] && c < tbl.rows[r].length ? tbl.rows[r][c] : ""
                             color: Theme.foreground
                             font.pixelSize: Math.round(view.textSize * view.zoom)
                         }
@@ -305,7 +305,7 @@ Item {
         // office.rs slide_text: the title, then the lines indented by level; no text: a quiet note
         Rectangle {
             property var slide: ({})
-            property real scale: 1
+            property real textScale: 1
             implicitHeight: Math.max(cardColumn.implicitHeight + Theme.space4 * 2, width * 9 / 16)
             radius: Theme.radiusMd
             color: view.paper
@@ -323,19 +323,19 @@ Item {
                     color: Theme.foreground
                     selectionColor: Theme.brandSoft
                     font.bold: true
-                    font.pixelSize: Math.round(Theme.fontBody * 1.2 * scale)
+                    font.pixelSize: Math.round(Theme.fontBody * 1.2 * textScale)
                 }
                 Repeater {
                     model: slide.lines || []
                     delegate: TextEdit {
                         required property var modelData
                         width: cardColumn.width
-                        leftPadding: modelData.level * 16 * scale
+                        leftPadding: modelData.level * 16 * textScale
                         readOnly: true; selectByMouse: true; wrapMode: TextEdit.Wrap
                         text: "• " + modelData.text
                         color: Theme.foreground
                         selectionColor: Theme.brandSoft
-                        font.pixelSize: Math.round(view.textSize * scale)
+                        font.pixelSize: Math.round(view.textSize * textScale)
                     }
                 }
             }
@@ -422,7 +422,7 @@ Item {
             sourceComponent: slideCard
             onLoaded: {
                 item.slide = Qt.binding(() => (view.office.slides || [])[view.ctl ? view.ctl.page : 0] || ({}));
-                item.scale = Qt.binding(() => view.zoom);
+                item.textScale = Qt.binding(() => view.zoom);
             }
         }
     }
