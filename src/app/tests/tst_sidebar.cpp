@@ -394,12 +394,13 @@ private slots:
             import HxUi
             import ")" + QUrl::fromLocalFile(QStringLiteral(ERABU_QML_DIR "/components/sidebar")).toString().toUtf8() + R"("
             B.ApplicationWindow {
+                id: win
                 width: 400; height: 620; visible: true
-                property int left: 0
+                property int leaves: 0
                 property alias pane: pane
                 Row {
                     anchors.fill: parent
-                    SidebarPane { id: pane; width: 260; height: parent.height; sidebar: sidebarModel; onLeaveRequested: { left++; other.forceActiveFocus(); } }
+                    SidebarPane { id: pane; width: 260; height: parent.height; sidebar: sidebarModel; onLeaveRequested: { win.leaves++; other.forceActiveFocus(); } }
                     Item { id: other; objectName: "other"; width: 140; height: parent.height; focus: true }
                 }
             }
@@ -422,11 +423,11 @@ private slots:
         QTRY_VERIFY(inPane());
         QTest::keyClick(window, Qt::Key_B, Qt::ControlModifier);
         QTRY_VERIFY(m.railed());
-        QTRY_COMPARE(root->property("left").toInt(), 1);
+        QTRY_COMPARE(root->property("leaves").toInt(), 1);
         QVERIFY(!inPane());
         QTest::keyClick(window, Qt::Key_B, Qt::ControlModifier);
         QTRY_VERIFY(!m.railed());
-        QCOMPARE(root->property("left").toInt(), 1); // opening does not move the keyboard
+        QCOMPARE(root->property("leaves").toInt(), 1); // opening does not move the keyboard
     }
 
     void paneLoadsOnItsOwn()
