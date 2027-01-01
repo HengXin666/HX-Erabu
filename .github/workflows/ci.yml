@@ -49,6 +49,8 @@ jobs:
           for t in dark light; do
             xvfb-run -a -s "-screen 0 1600x1000x24" build/src/app/hx-erabu --shot shots --theme "$t"
           done
+          # the preview pane / Quick Look / Properties components on their own (incl. docx/xlsx/pptx), light and dark
+          ERABU_SHOT_DIR=$PWD/shots QT_QPA_PLATFORM=offscreen HXUI_REDUCED_MOTION=1 build/src/app/tst_preview components
           ls shots
 
       - name: Portal round trip on a private bus

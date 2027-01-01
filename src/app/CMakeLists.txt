@@ -34,6 +34,7 @@ qt_add_qml_module(hx-erabu
         ArchiveMenu.cpp ArchiveMenu.h ArchiveTasks.cpp ArchiveTasks.h Vault.cpp Vault.h CompressActions.cpp CompressActions.h
         ListOps.cpp ListOps.h ListStatus.cpp ListStatus.h
         PathBarModel.cpp PathBarModel.h SearchController.cpp SearchController.h PaneBarState.cpp PaneBarState.h
+        PreviewController.cpp PreviewController.h PropertiesController.cpp PropertiesController.h
 )
 
 target_include_directories(hx-erabu PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -162,6 +163,18 @@ if(ERABU_BUILD_TESTS)
     set_target_properties(tst_toolbar PROPERTIES AUTOMOC ON)
     add_test(NAME tst_toolbar COMMAND tst_toolbar)
     set_tests_properties(tst_toolbar PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;HXUI_REDUCED_MOTION=1" TIMEOUT 60)
+
+    # the preview pane, Quick Look and the Properties window (qml/components/preview) on their controllers, against
+    # real files the test writes (ERABU_SHOT_DIR=dir saves the pane, Quick Look and Properties in light and dark)
+    find_package(ZLIB REQUIRED) # the test writes .gz files
+    add_executable(tst_preview tests/tst_preview.cpp PreviewController.cpp PreviewController.h PropertiesController.cpp PropertiesController.h)
+    target_include_directories(tst_preview PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_definitions(tst_preview PRIVATE ERABU_QML_DIR="${PROJECT_SOURCE_DIR}/qml")
+    target_link_libraries(tst_preview PRIVATE Erabu::Core Qt6::Concurrent Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test ZLIB::ZLIB)
+    hxui_link(tst_preview)
+    set_target_properties(tst_preview PROPERTIES AUTOMOC ON)
+    add_test(NAME tst_preview COMMAND tst_preview)
+    set_tests_properties(tst_preview PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;HXUI_REDUCED_MOTION=1" TIMEOUT 120)
 
     # the app itself, through QML: the UI loads, every HxErabu singleton QML resolves is main()'s instance and the
     # context menu QML builds for an archive has the archive rows (a QML-built FileActions once had none)
