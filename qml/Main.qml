@@ -182,6 +182,8 @@ AppWindow {
     // the search box: the side in use's path box with the tabs in the title bar, else the title row's
     readonly property Item searchBox: frame.tabsInTitle ? (paneRow ? paneRow.searchBox : null) : titleRow.searchBox
     readonly property bool searchTyping: !!searchBox && searchBox.typing
+    readonly property Item listItem: view.item
+    readonly property var sideViews: view.sides
     function focusSearchBox() {
         if (frame.tabsInTitle) { if (paneRow) paneRow.openSearch(); }
         else titleRow.searchBox.focusField();
@@ -194,9 +196,10 @@ AppWindow {
     // a side's row (qml/SideRow.qml) with what its buttons do
     Component {
         id: sideRowComponent
+        // (SideRow's own `view`, the view mode, hides Main's `view` in here: win.listItem / win.sideViews instead)
         SideRow {
             id: sideRowItem
-            list: view.sides[side] ? view.sides[side].item : null
+            list: win.sideViews[side] ? win.sideViews[side].item : null
             previewShown: win.previewOn
             searchInPath: frame.tabsInTitle
             onUpClicked: Picker.up()
@@ -214,17 +217,17 @@ AppWindow {
             // a folder (or two) let go on the split toggle opens beside (context_bar.rs:423-434 DropTarget::Split)
             onSplitDropped: paths => Picker.openBeside(paths)
             onMoreRequested: (x, y) => fileUi.popupPaths(fileUi.paths(), x, y)
-            onEscaped: if (view.item) view.item.forceActiveFocus()
-            onSearchClosed: if (view.item) view.item.forceActiveFocus()
+            onEscaped: if (win.listItem) win.listItem.forceActiveFocus()
+            onSearchClosed: if (win.listItem) win.listItem.forceActiveFocus()
             pathBox.onNewTabRequested: (p, activate) => win.newTabRequested(p, activate)
             pathBox.onFolderMenuRequested: (p, x, y) => fileUi.popupPaths([p], x, y)
             pathBox.onFilesDropped: (p, urls, action) => FileActions.transfer(urls.map(u => decodeURIComponent(u.toString().replace(/^file:\/\//, ""))), p, action === Qt.MoveAction)
             pathBox.onClearRecentRequested: Picker.clearRecentLocations()
-            pathBox.onDone: if (view.item) view.item.forceActiveFocus()
+            pathBox.onDone: if (win.listItem) win.listItem.forceActiveFocus()
             onNotice: (text, kind) => win.toast(text, kind)
             searchBox.onToList: win.searchToList()
             searchBox.onActivateFirst: if (!sideRowItem.searchCtl.showingResults && Picker.files.count > 0) win.activate(0)
-            searchBox.onEscaped: if (view.item) view.item.forceActiveFocus()
+            searchBox.onEscaped: if (win.listItem) win.listItem.forceActiveFocus()
             // the two sides' sync and compare toggles, the compare chip and HX-Erabu's own buttons: one set, on the
             // side in use's row (components/window/SplitTools.qml, components/toolbar/PaneExtras.qml)
             SplitTools { visible: sideRowItem.inUse; onSelectDifferencesRequested: win.selectDifferences() }
@@ -518,8 +521,8 @@ AppWindow {
                 selectedPaths: win.selectedPaths
                 listFocused: !!view.item && view.item.activeFocus
                 sideRow: sideRowComponent
-                // the tab strip's place (Arke TabStripPlace, settings.rs:243-252): the title bar unless set to its own
-                // row (Prefs.tab_strip_place "own_row")
+                // the tab strip's place (Arke TabStripPlace, settings.rs:243-252; the setting tab_strip_place, HX-Erabu's
+                // default title_bar: src/core/SettingsStore.cpp)
                 tabsInTitle: Prefs.tab_strip_place !== "own_row"
             }
             // each side its own full file view on its own Pane (Arke's one Explorer per side, sides.rs)

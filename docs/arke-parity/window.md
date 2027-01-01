@@ -104,7 +104,7 @@ HX-Erabu 之前: 没有标签页, 没有分屏, 只有一个 `Picker` 单例列�
 | S3 | 取消拆分: 所有标签回到一条, 左侧的在前, 在用一侧的标签在前 | sides.rs:494-516, 546-557 | 缺 | 已补 + 测试 |
 | S4 | 关掉一侧最后一个标签 → 回到一侧 | sides.rs:401-426, 758-780 | 缺 | 已补 + 测试 |
 | S5 | 两侧各自标签、各自历史、各自列表 (各自的选中/滚动/筛选) | sides.rs:1-15; features.md:88-94 | 缺 | 已补: 标签/历史/列表 (Pane: FolderModel + ArchiveBrowser) 各自一份; 每侧一个完整 `SideView` (qml/components/window/SideView.qml) 绑自己的 Pane, 各自的选中/当前行/滚动/KeepSelection 在切换在用一侧时都保留 (视图不再交接). 文件列表区 (feat/arke-listview) 的 `components/list/DetailsView.qml` 合入后替换 SideView 里的 DetailList |
-| S6 | 每侧有自己的路径栏/Up/视图按钮 | features.md:88-89; panes.rs:418-452; context_bar.rs; top_bar.rs:601-700 render_pane_row | 缺 | 已补 (#69, 见下 W 节 X12): 每侧一整条自己的 pane row `qml/SideRow.qml` (Up + 路径框 + 搜索 + 按钮 + 视图), 全局路径栏与 `SidePathBar.qml` 删掉 |
+| S6 | 每侧有自己的路径栏/Up/视图按钮 | features.md:88-89; panes.rs:418-452; context_bar.rs; top_bar.rs:601-700 render_pane_row | 缺 | 已补 (#69, 见下窗口外壳节 X12): 每侧一整条自己的 pane row `qml/SideRow.qml` (Up + 路径框 + 搜索 + 按钮 + 视图), 全局路径栏与 `SidePathBar.qml` 删掉 |
 | S7 | 在某侧任意处按下 → 成为在用一侧 | explorer/preview.rs:1039 pressed_preview 一类; sides.rs:350-362 | 缺 | 已补: `SplitPanes` PointHandler → `activateSide` |
 | S8 | 分隔条拖动, 每侧至少 side_min 280 | panes.rs:22-24 (pane_min 420, 竖排), sides.rs:33-35 (side_min 280); panes.rs:397-416 | 缺 | 已补 (取顶部横排的 280) |
 | S9 | 双击分隔条回到 50/50 | panes.rs:490-493 | 缺 | 已补 |
@@ -135,7 +135,7 @@ HX-Erabu 之前: 没有标签页, 没有分屏, 只有一个 `Picker` 单例列�
 用户 (#69): 顶部搜索太大, 比例不对, 显示内容的地方很少. v0.5.0 (CI 截图 1040x660) 自上而下: 标题行 44 (导航 + 居中大搜索)
 / 全局路径栏 + 工具栏 44 / 标签独占一行 38 / 标签下空带约 35 / 列头 30 / 列表 / 状态栏 30 / 底部空条 56; 分屏时全局路径栏 +
 每侧路径栏两套. 本节照 Arke 把标签放进标题栏 (`TabStripPlace::TitleBar`) 并设为 HX-Erabu 默认 (用户要内容区大; Arke 默认
-`OwnRow`), `Prefs.tab_strip_place = "own_row"` 回到标签独占一行 + 标题行搜索.
+`OwnRow`; 设置 `tab_strip_place` 在 src/core/SettingsStore.cpp 的默认改为 `title_bar`), 设成 `own_row` 回到标签独占一行 + 标题行搜索.
 
 | # | Arke | 出处 | 之前 | 本 PR |
 |---|---|---|---|---|
@@ -179,7 +179,7 @@ HX-Erabu 之前: 没有标签页, 没有分屏, 只有一个 `Picker` 单例列�
 | L1 | 布局编辑器: 路径栏按钮/导航组/侧栏分区的顺序与显隐 | layout.rs:1-20; edit_layout.rs; bar_layout.rs | 不做 (本 PR): 排的是工具栏和侧栏的按钮 (s10/s11 区域的内容); 用户要的 "UI 可单独调试配置" 已由组件顶部 property 给出 |
 | L2 | 驱动器/位置顺序 | layout/places.rs | 不做: 侧栏区域 s10 |
 | L3 | 编辑器标记 | layout/marks.rs | 不做 (随 L1) |
-| L4 | 标签放在标题栏 (tab_strip_place) | title_bar.rs:1-20 | 不做 (本 PR): HX-Erabu 用 HX-UI 的 AppWindow 标题栏 |
+| L4 | 标签放在标题栏 (tab_strip_place) | title_bar.rs:1-20 | 已补 (#69): 见窗口外壳节 X1 |
 | L5 | 标签放侧栏 (竖排, Arke 默认) 与拆分标签页、两个标签合并成拆分 (merge_tabs/take_apart) | settings.rs:222-228; panes.rs:26-70, 186-250; sides.rs:784-982 | 不做 (本 PR): 用户要的是顶部 Tab 栏; 竖排形式另议 |
 
 ## 其它过了一遍、不属本区域的文件

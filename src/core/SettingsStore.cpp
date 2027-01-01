@@ -21,6 +21,11 @@ SettingSpec e(const char *key, QStringList choices, int line)
 {
     return {QString::fromLatin1(key), K::Enum, choices.first(), choices, 0, 0, line};
 }
+// an enum whose default is not its first choice (HX-Erabu's own default where the owner asked for one)
+SettingSpec ed(const char *key, QStringList choices, const char *def, int line)
+{
+    return {QString::fromLatin1(key), K::Enum, QString::fromLatin1(def), choices, 0, 0, line};
+}
 SettingSpec s(const char *key, int line) { return {QString::fromLatin1(key), K::String, QString(), {}, 0, 0, line}; }
 SettingSpec os(const char *key, int line) { return {QString::fromLatin1(key), K::OptString, QJsonValue(), {}, 0, 0, line}; }
 SettingSpec list(const char *key, int line, bool user = false)
@@ -58,7 +63,8 @@ QList<SettingSpec> makeSpecs()
     QList<SettingSpec> v{
         b("recycle_pinned", true, 1506),
         e("tab_layout", l({"vertical", "horizontal"}), 1507),
-        e("tab_strip_place", l({"own_row", "title_bar"}), 1508),
+        // Arke's default is own_row; HX-Erabu puts the tabs in the title bar so the files have the room (#69)
+        ed("tab_strip_place", l({"own_row", "title_bar"}), "title_bar", 1508),
         b("one_tab_per_folder", true, 1509),
         b("double_click_closes_tab", false, 1510),
         e("new_tab", l({"go_to_folder", "home", "current_folder", "folder"}), 1511),
