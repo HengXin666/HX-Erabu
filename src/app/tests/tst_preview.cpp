@@ -625,6 +625,12 @@ private slots:
         const QString txt = file(QStringLiteral("ui/notes.txt"), "first line\nsecond line\n");
 
         QQmlEngine engine;
+        // the app's own HxErabu module (build dir, next to this binary) lists every qml/ file as a type from a qrc this
+        // test doesn't link: an empty HxErabu first, so the components' own folder and the C++ types above are used
+        QTemporaryDir mods;
+        QVERIFY(mods.isValid());
+        write(mods.filePath(QStringLiteral("HxErabu/qmldir")), "module HxErabu\n");
+        engine.addImportPath(mods.path());
         QQmlComponent comp(&engine);
         comp.setData(R"(
             import QtQuick
