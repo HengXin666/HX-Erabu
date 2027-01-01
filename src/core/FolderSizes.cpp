@@ -90,26 +90,23 @@ FolderSizes::Size FolderSizes::walk(const QString &path, const std::atomic_bool 
         out.partial = true;
         return out;
     }
-    struct stat rs;
-    if (fstat(root, &rs) != 0) {
-        ::close(root);
-        out.partial = true;
-        return out;
-    }
-    const dev_t dev = rs.st_dev;
-    std::vector<int> todo{root};
+    ::close(root);
+    // dirsize.rs:112-139 dir_size_with: a stack of paths, each folder opened when its turn comes, so the walk holds
+    // one directory open at a time however many folders wait (a stack of open folders ran out of descriptors past
+    // ~1000 subfolders). Every folder below is walked, mounts included, as Arke's walk does
+    std::vector<QByteArray> todo{QFile::encodeName(path)};
     while (!todo.empty()) {
         if (stop && stop->load(std::memory_order_relaxed)) {
-            for (int fd : todo)
-                ::close(fd);
             out.state = Size::Unknown;
             return out;
         }
-        const int fd = todo.back();
+        const QByteArray dir = std::move(todo.back());
         todo.pop_back();
-        DIR *d = fdopendir(fd);
+        const int fd = ::open(dir.constData(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        DIR *d = fd < 0 ? nullptr : fdopendir(fd);
         if (!d) {
-            ::close(fd);
+            if (fd >= 0)
+                ::close(fd);
             out.partial = true;
             continue;
         }
@@ -121,13 +118,11 @@ FolderSizes::Size FolderSizes::walk(const QString &path, const std::atomic_bool 
             if (fstatat(dirfd(d), n, &st, AT_SYMLINK_NOFOLLOW) != 0)
                 continue;
             if (S_ISDIR(st.st_mode)) {
-                if (st.st_dev != dev)
-                    continue; // another file system mounted below
-                const int sub = openat(dirfd(d), n, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-                if (sub < 0)
-                    out.partial = true;
-                else
-                    todo.push_back(sub);
+                QByteArray sub = dir;
+                if (!sub.endsWith('/'))
+                    sub += '/';
+                sub += n;
+                todo.push_back(std::move(sub));
             } else if (S_ISREG(st.st_mode)) {
                 out.bytes += st.st_size;
                 ++out.files;
@@ -155,7 +150,7 @@ FolderSizes::Size FolderSizes::size(const QString &path) const
 {
     // sizes.rs:1418-1440 folder_size: the known size, shown as not fresh while it is walked again
     Size s;
-    const bool pending = path == m_running || m_queue.contains(path);
+    const bool pending = path == m_running || m_queued.contains(path);
     {
         QMutexLocker hold(&g_lock);
         const auto it = g_cache.constFind(path);
@@ -176,13 +171,18 @@ void FolderSizes::want(const QList<QPair<QString, qint64>> &folders)
 {
     // what is queued and not started yet gives way to this ask (sizes.rs: the ones on screen, the selected ones)
     QStringList queue;
+    QSet<QString> queued;
+    queue.reserve(folders.size());
+    queued.reserve(folders.size());
     for (const auto &[p, mtime] : folders) {
-        if (p == m_running || queue.contains(p) || recent(p, mtime))
+        if (p == m_running || queued.contains(p) || recent(p, mtime))
             continue;
         queue.append(p);
+        queued.insert(p);
     }
-    const bool changed = queue != m_queue;
-    m_queue = queue;
+    const bool changed = queued != m_queued;
+    m_queue = std::move(queue);
+    m_queued = std::move(queued);
     if (changed)
         emit queued();
     if (!m_queue.isEmpty())
@@ -197,6 +197,7 @@ bool FolderSizes::busy() const
 void FolderSizes::cancel()
 {
     m_queue.clear();
+    m_queued.clear();
     if (m_stop)
         m_stop->store(true);
 }
@@ -226,6 +227,7 @@ void FolderSizes::next()
         QMetaObject::invokeMethod(m_runner, [] { idleIo(); }, Qt::QueuedConnection);
     }
     m_running = m_queue.takeFirst();
+    m_queued.remove(m_running);
     m_stop = std::make_shared<std::atomic_bool>(false);
     QMetaObject::invokeMethod(
         m_runner,

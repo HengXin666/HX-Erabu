@@ -2,8 +2,8 @@
 // (crates/app/src/explorer/sizes.rs, crates/core/src/dirsize.rs):
 //   - walked one by one on a background thread at idle priority, only for the folders asked for (the ones on screen,
 //     the selected ones, all of them while sorted by size), and only on local disks (a network mount is never walked);
-//   - everything below a folder, file sizes summed; links are not followed, and a walk stays on the folder's own
-//     file system (Erabu: so / never walks into /proc; Arke's walks on Windows have no mounts under a drive);
+//   - everything below a folder, file sizes summed; links are not followed (dirsize.rs dir_size_with: a stack of
+//     paths, so one folder is open at a time);
 //   - the results go into one cache every FolderSizes shares (Arke's SharedSizes): the same folder in another pane
 //     shows its size at once. A size is reused while the folder's modified time is unchanged and for as long as its
 //     walk took (Arke's trusted_until where the volume's changes are not followed); after that the old value shows,
@@ -52,7 +52,7 @@ public:
     void cancel();
     // F5: every cached size is walked again when next asked
     static void refresh();
-    // the walk itself, synchronous (tests, and the worker): the size below `path`, not crossing file systems
+    // the walk itself, synchronous (tests, and the worker): the size below `path`
     static Size walk(const QString &path, const std::atomic_bool *stop = nullptr);
     // whether folders here are walked at all (not on a network mount)
     static bool walkable(const QString &path);
@@ -69,7 +69,8 @@ private:
     class Runner;
     QThread m_thread;
     Runner *m_runner = nullptr;
-    QStringList m_queue;
+    QStringList m_queue;      // in the order asked
+    QSet<QString> m_queued;   // the same, to look up (size() runs for every cell drawn)
     QString m_running;
     std::shared_ptr<std::atomic_bool> m_stop;
 };
