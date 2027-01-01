@@ -270,6 +270,8 @@ public:
     void finishTask(quint64 id, bool ok, const QString &detail, const QStringList &folders, const QStringList &select);
 
 signals:
+    // an image's "设为 HX-Erabu 背景" (Arke menu_entries.rs:317 set_background): the window sets background_image
+    void backgroundRequested(const QString &path);
     void undoChanged();
     void commandsChanged();
     void clipboardChanged();

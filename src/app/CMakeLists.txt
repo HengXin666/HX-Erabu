@@ -40,6 +40,8 @@ qt_add_qml_module(hx-erabu
         PreviewController.cpp PreviewController.h PropertiesController.cpp PropertiesController.h
         SidebarModel.cpp SidebarModel.h Disks.cpp Disks.h NetMounts.cpp NetMounts.h
         LookMath.cpp LookMath.h
+        Prefs.cpp Prefs.h SettingsModel.cpp SettingsModel.h Commands.cpp Commands.h PaletteModel.cpp PaletteModel.h
+        HomeModel.cpp HomeModel.h
 )
 
 target_include_directories(hx-erabu PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -175,6 +177,18 @@ if(ERABU_BUILD_TESTS)
     set_target_properties(tst_look PROPERTIES AUTOMOC ON)
     add_test(NAME tst_look COMMAND tst_look)
     set_tests_properties(tst_look PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+
+    # Prefs, the Settings rows, the commands and their keys, the palette and Home's data, without the window; and the
+    # components of qml/components/{home,settings,palette} built offscreen on them (ERABU_SHOT_DIR=dir saves each)
+    add_executable(tst_homesettings tests/tst_homesettings.cpp Prefs.cpp Prefs.h SettingsModel.cpp SettingsModel.h
+        Commands.cpp Commands.h PaletteModel.cpp PaletteModel.h HomeModel.cpp HomeModel.h LookMath.cpp LookMath.h)
+    target_include_directories(tst_homesettings PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_definitions(tst_homesettings PRIVATE ERABU_QML_DIR="${PROJECT_SOURCE_DIR}/qml")
+    target_link_libraries(tst_homesettings PRIVATE Erabu::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test)
+    hxui_link(tst_homesettings)
+    set_target_properties(tst_homesettings PROPERTIES AUTOMOC ON)
+    add_test(NAME tst_homesettings COMMAND tst_homesettings)
+    set_tests_properties(tst_homesettings PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;HXUI_REDUCED_MOTION=1" TIMEOUT 120)
 
     # qml/KeepSelection.qml on a real DetailList: the selection stays on its files while the rows move
     add_executable(tst_keepselection tests/tst_keepselection.cpp)

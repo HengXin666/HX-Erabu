@@ -240,6 +240,15 @@ FileActions::FileActions(QObject *parent) : QObject(parent)
             r->job->settle(ok, d);
         }
     });
+    // an image as the picture under the file list (Arke menu_entries.rs:317-318 set_background, one local image)
+    m_registry.add(MenuAction{.id = QStringLiteral("setBackground"), .text = tr("设为 HX-Erabu 背景"), .icon = QStringLiteral("image"),
+                              .group = MenuGroup::Tools, .order = 50, .targets = quint8(MenuTarget::File),
+                              .mimeTypes = {QStringLiteral("image/*")},
+                              .run = [this](const MenuContext &c, const QString &) {
+                                  if (!c.items.isEmpty())
+                                      emit backgroundRequested(c.items.constFirst().path);
+                              },
+                              .entry = QStringLiteral("set_background")}); // Arke's row key: its place in the menu layout
     m_launch = [](const QStringList &argv, const QString &wd) {
         return !argv.isEmpty() && QProcess::startDetached(argv.constFirst(), argv.mid(1), wd);
     };

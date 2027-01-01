@@ -24,7 +24,7 @@ struct Shot
     bool directory;
     bool preview;
     bool browse = false; // the standalone window (Picker::browse) instead of a portal request
-    const char *ui = nullptr; // FileUi.shot(ui) before the grab: "menu", "menuEmpty", "rename" or "commands"
+    const char *ui = nullptr; // Main.shotUi(ui) before the grab: "menu", "menuEmpty", "rename", "commands", "home", "settings", "palette" or "welcome"
     // a view key pressed before the grab (Ctrl+Shift+<digit>, as Arke binds the views) and the icon size it must give
     int viewKey = 0;
     int expectIcon = 0;
@@ -47,6 +47,13 @@ const Shot kShots[] = {
     {"browse-icons-small", PickMode::Open, "list", false, false, true, nullptr, Qt::Key_4, 48},
     {"browse-split", PickMode::Open, "list", false, false, true, nullptr, 0, 0, true},
     {"browse-tabs", PickMode::Open, "list", false, false, true, nullptr, 0, 0, false, true},
+    // Home, Settings, the Ctrl+Shift+P palette and the welcome page (qml/components/{home,settings,palette,welcome}),
+    // the sidebar foot (qml/components/sidebar/SidebarFoot.qml) in each
+    {"browse-home", PickMode::Open, "list", false, false, true, "home"},
+    {"browse-home-keys", PickMode::Open, "list", false, false, true, "home-keys"}, // Down, Right: the ring on a card
+    {"browse-settings", PickMode::Open, "list", false, false, true, "settings"},
+    {"browse-palette", PickMode::Open, "list", false, false, true, "palette"},
+    {"browse-welcome", PickMode::Open, "list", false, false, true, "welcome"},
 };
 
 QVariant plainFilter(const QString &name, const QStringList &globs)
@@ -167,7 +174,21 @@ void Shooter::shoot(int i)
                 }
             }
             if (s.ui) {
-                QMetaObject::invokeMethod(m_window, "shotUi", Q_ARG(QVariant, QString::fromLatin1(s.ui)));
+                QVariant shown;
+                QMetaObject::invokeMethod(m_window, "shotUi", Q_RETURN_ARG(QVariant, shown), Q_ARG(QVariant, QString::fromLatin1(s.ui)));
+                if (!shown.toBool()) {
+                    qWarning() << "shot" << s.name << "did not show" << s.ui;
+                    ++m_failures;
+                }
+                if (qstrcmp(s.ui, "home-keys") == 0)
+                    QTimer::singleShot(300, this, [this] {
+                        for (int key : {Qt::Key_Down, Qt::Key_Right}) {
+                            QKeyEvent press(QEvent::KeyPress, key, Qt::NoModifier);
+                            QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier);
+                            QCoreApplication::sendEvent(m_window, &press);
+                            QCoreApplication::sendEvent(m_window, &release);
+                        }
+                    });
                 if (qstrcmp(s.ui, "menu") == 0) // open 打开方式, as a Right key on the highlighted row does
                     QTimer::singleShot(300, this, [this] {
                         QKeyEvent press(QEvent::KeyPress, Qt::Key_Right, Qt::NoModifier);

@@ -35,6 +35,8 @@ Rectangle {
     signal trashRequested()                // the 回收站 row: the window's Recycle Bin page (Arke's recycle row)
     signal leaveRequested()                // Esc, or a place opened from the keyboard: back to the file list
     signal homeRequested()
+    signal settingsClicked()               // the foot's Settings button (foot.rs:5-6): the window opens or closes Settings
+    property bool settingsOpen: false      // Settings are open: the foot's button is raised
 
     readonly property bool railed: !!sidebar && sidebar.railed
     property int springDelay: 800   // Arke explorer/drop_policy.rs:244 SPRING_DELAY
@@ -211,8 +213,6 @@ Rectangle {
         }
     }
 
-    // Ctrl+B collapses the sidebar to its column of icons or opens it again (rail.rs)
-    Shortcut { sequence: "Ctrl+B"; enabled: !!pane.sidebar; onActivated: pane.toggleRail() }
 
     SidebarRail {
         id: railView
@@ -529,6 +529,8 @@ Rectangle {
         SidebarFoot {
             Layout.fillWidth: true
             look: pane.look
+            settingsOpen: pane.settingsOpen
+            onSettingsClicked: pane.settingsClicked()
             recycle: !!pane.sidebar && pane.sidebar.recycleInFoot
             dropping: pane.dropKey === "foot:recycle"
             onRecycleClicked: pane.trashRequested()
