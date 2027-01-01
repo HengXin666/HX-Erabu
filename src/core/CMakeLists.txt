@@ -22,6 +22,7 @@ add_library(erabucore STATIC
     MimeApps.cpp MimeApps.h
     Mounts.cpp Mounts.h
     NaturalSort.cpp NaturalSort.h
+    OfficePreview.cpp OfficePreview.h
     PathInput.cpp PathInput.h
     PathText.cpp PathText.h
     Pinyin.cpp Pinyin.h pinyin.qrc
