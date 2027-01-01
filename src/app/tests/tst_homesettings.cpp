@@ -226,6 +226,7 @@ private slots:
         auto *panel = root->property("panel").value<QQuickItem *>();
         panel->setVisible(true);
         QQuickItem *content = window->contentItem();
+        QTest::qWait(300); // laid out and drawn once before the mouse comes
 
         // a switch: flips the setting, and back
         QQuickItem *hidden = nullptr;

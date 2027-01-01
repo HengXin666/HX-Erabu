@@ -10,7 +10,7 @@ namespace {
 
 // menu_entries.rs:220-401, in that order. Icons: Lucide names nearest to Arke's assets::Icon (Open folder-open,
 // TabOpen plus, Paste clipboard-paste, External external-link, ViewList list, Split panel-right, Zip package,
-// Shelf inbox, CopyPath link, Explorer app-window, Info info, Menu ellipsis, Cut scissors, Rename pencil, Trash
+// Shelf inbox, CopyPath clipboard, Explorer (reveal) map-pin, OpenWith app-window, Info info, Menu ellipsis, Cut scissors, Rename pencil, Trash
 // trash-2). Labels: zh-CN of the locale keys (menus.yml, workspace.yml, settings.yml, tags.yml); the file manager
 // rows take Linux's words (menu_entries.rs:25-29)
 QList<EntryDef> makeEntries()
