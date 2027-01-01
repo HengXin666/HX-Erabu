@@ -90,12 +90,16 @@ bool clickShown(QQuickWindow *w, const QString &name)
     QQuickItem *it = findShown(w->contentItem(), name);
     if (!it)
         return false;
-    const QPointF at = it->mapToScene(QPointF(it->width() / 2, it->height() / 2));
+    // the press and release straight to the control, at its middle: a QMouseEvent sent to the window by hand is
+    // pressed on the control but its release never reaches it (the window's delivery drops the grab of an event that
+    // did not come through the platform), so the click never ends
+    const QPointF local(it->width() / 2, it->height() / 2);
+    const QPointF at = it->mapToScene(local);
     const QPointF global = w->mapToGlobal(at.toPoint());
-    QMouseEvent press(QEvent::MouseButtonPress, at, at, global, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
-    QMouseEvent release(QEvent::MouseButtonRelease, at, at, global, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
-    QCoreApplication::sendEvent(w, &press);
-    QCoreApplication::sendEvent(w, &release);
+    QMouseEvent press(QEvent::MouseButtonPress, local, at, global, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QMouseEvent release(QEvent::MouseButtonRelease, local, at, global, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(it, &press);
+    QCoreApplication::sendEvent(it, &release);
     return true;
 }
 
