@@ -6,6 +6,7 @@
 
 #include <QDBusConnection>
 #include <QDesktopServices>
+#include <QMimeDatabase>
 #include <QDir>
 #include <QFileInfo>
 #include <QFileSystemModel>
@@ -58,9 +59,17 @@ Picker::Picker(const QString &viewStoreFile, QObject *parent)
     });
     m_archive.setIconTheme(m_theme);
     m_archive.setOpener([this](const QUrl &url) { return m_open && m_open(url); });
+    m_archive.setEntersHere([this](const QString &archive) { return browsing() && opensHere(archive); });
     connect(&m_archive, &ArchiveBrowser::navigateRequested, this, &Picker::navigate);
     // a zip's own columns after the others (prefs.rs Col::OF_ZIP)
     connect(&m_archive, &ArchiveBrowser::activeChanged, this, [this] { m_columns.setArchive(m_archive.active()); });
+    m_defaultApp = [apps = std::shared_ptr<MimeApps>()](const QString &mime) mutable {
+        if (!apps)
+            apps = std::make_shared<MimeApps>(MimeApps::fromEnvironment());
+        else
+            apps->refresh();
+        return apps->defaultFor(mime);
+    };
     m_files.setShowHidden(kdeShowHidden());
     connect(&m_files, &FolderModel::folderChanged, this, &Picker::folderChanged);
     connect(&m_files, &FolderModel::showHiddenChanged, this, &Picker::showHiddenChanged);
@@ -391,6 +400,24 @@ void Picker::showIcons(int size)
 void Picker::setShowHidden(bool on)
 {
     m_files.setShowHidden(on);
+}
+
+void Picker::setArchivesAsFolders(bool on)
+{
+    if (on == archivesAsFolders())
+        return;
+    m_store.setPref(QStringLiteral("archivesAsFolders"), on);
+    m_store.save();
+    emit archivesAsFoldersChanged();
+}
+
+bool Picker::opensHere(const QString &archive) const
+{
+    if (archivesAsFolders() || !m_defaultApp)
+        return true;
+    const QString mime = QMimeDatabase().mimeTypeForFile(archive).name();
+    const std::optional<DesktopApp> app = m_defaultApp(mime);
+    return !app || app->id == QLatin1String("hx-erabu.desktop") || app->mimeTypes.contains(QLatin1String("inode/directory"));
 }
 
 void Picker::sortBy(const QString &key, bool ascending)

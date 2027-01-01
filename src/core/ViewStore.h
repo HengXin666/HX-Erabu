@@ -1,4 +1,4 @@
-// Remembered per folder (sort, view), per app (last folder) and for the window (folded sidebar sections), kept in one small JSON file (StateFile, schema 1)
+// Remembered per folder (sort, view), per app (last folder) and for the window (folded sidebar sections), kept in one small JSON file (StateFile, schema 1); app-wide switches ("ui" too)
 #pragma once
 
 #include "update/state_file.h"
@@ -35,6 +35,9 @@ public:
     explicit ViewStore(QString file);
     FolderView folderView(const QString &dir) const;
     void setFolderView(const QString &dir, const FolderView &v);
+    // app-wide switches, kept under "ui" (e.g. archivesAsFolders)
+    bool pref(const QString &key, bool fallback = false) const { return m_ui.value(key).toBool(fallback); }
+    void setPref(const QString &key, bool on) { m_ui.insert(key, on); }
     QString lastFolder(const QString &appId) const;
     void setLastFolder(const QString &appId, const QString &dir);
     // the sidebar sections folded to their headings ("favorites", "thisPc", "network")

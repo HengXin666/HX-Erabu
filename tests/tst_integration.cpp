@@ -1,4 +1,5 @@
 // hx-erabu --install-integration: what lands in the user's data home, where Exec points, idempotence, uninstall
+#include "ArchiveDefaults.h"
 #include "Integration.h"
 
 #include <QDir>
@@ -7,6 +8,8 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QtEndian>
+
+#include <memory>
 
 using namespace erabu;
 
@@ -35,7 +38,23 @@ QStringList mimeTypes(const QString &desktopFile)
 class TstIntegration : public QObject
 {
     Q_OBJECT
+    std::unique_ptr<QTemporaryDir> m_config;
+    QString config(const QString &name) const { return QDir(m_config->path()).filePath(name); }
+    static void write(const QString &path, const QByteArray &data)
+    {
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(data);
+    }
+
 private slots:
+    // never the real ~/.config/mimeapps.list: each test has a config home of its own
+    void init()
+    {
+        m_config = std::make_unique<QTemporaryDir>();
+        qputenv("XDG_CONFIG_HOME", QFile::encodeName(m_config->path()));
+        qunsetenv("XDG_CURRENT_DESKTOP");
+    }
     void installWritesEveryFileWithExecPointed()
     {
         QTemporaryDir home;
@@ -43,7 +62,7 @@ private slots:
         QString error;
         const QStringList written = integration::install(home.path(), exec, &error);
         QVERIFY2(error.isEmpty(), qPrintable(error));
-        QCOMPARE(written.size(), 8);
+        QCOMPARE(written.size(), 9); // and mimeapps.list
         QVERIFY(integration::installed(home.path()));
 
         const QString menu = home.filePath(QStringLiteral("kio/servicemenus/hx-erabu-extract.desktop"));
@@ -94,18 +113,98 @@ private slots:
             QVERIFY2(!m.startsWith(QLatin1String("video/")) && !m.startsWith(QLatin1String("image/")), qPrintable(m));
     }
 
-    void neverTakesTheDefaultApp()
+    void takesTheArchiveDefaultsAndPutsThemBack()
     {
-        // HX-Erabu shows up in 打开方式 and Dolphin's service menu, but Ark (InitialPreference=3) stays the default:
-        // no mimeapps.list, no [Default Applications], and the lowest preference in the app entry
+        // HX-Erabu opens archives (the owner, 2027-01-01): every MimeType of the app entry gets it first in the
+        // user's mimeapps.list, the program named before stays behind it; uninstall puts the list back as it was
         QTemporaryDir home;
+        const QString list = config(QStringLiteral("mimeapps.list"));
+        const QByteArray before = "# mine\n[Added Associations]\ntext/plain=kate.desktop;\n\n[Default Applications]\n"
+                                  "application/zip=org.kde.ark.desktop;\ntext/plain=org.kde.kate.desktop;\n";
+        write(list, before);
         const QStringList written = integration::install(home.path(), QStringLiteral("/x/hx-erabu"));
-        for (const QString &f : written)
-            QVERIFY2(!f.contains(QLatin1String("mimeapps")), qPrintable(f));
-        QVERIFY(!QFileInfo::exists(home.filePath(QStringLiteral("applications/mimeapps.list"))));
-        const QByteArray entry = read(home.filePath(QStringLiteral("applications/hx-erabu.desktop")));
-        QVERIFY(entry.contains("\nInitialPreference=1\n"));
-        QVERIFY(!entry.contains("Default Applications"));
+        QVERIFY(written.contains(list));
+        const QString text = QString::fromUtf8(read(list));
+        const QStringList types = mimeTypes(home.filePath(QStringLiteral("applications/hx-erabu.desktop")));
+        QVERIFY(types.contains(QStringLiteral("application/x-7z-compressed")));
+        for (const QString &m : types)
+            QVERIFY2(integration::defaultValue(text, m).value_or(QString()).startsWith(QLatin1String("hx-erabu.desktop;")), qPrintable(m));
+        QCOMPARE(*integration::defaultValue(text, QStringLiteral("application/zip")), QStringLiteral("hx-erabu.desktop;org.kde.ark.desktop;"));
+        QCOMPARE(*integration::defaultValue(text, QStringLiteral("text/plain")), QStringLiteral("org.kde.kate.desktop;"));
+        QVERIFY(text.startsWith(QLatin1String("# mine\n[Added Associations]\ntext/plain=kate.desktop;\n")));
+        QVERIFY(integration::installed(home.path()));
+
+        integration::uninstall(home.path());
+        QCOMPARE(read(list), before);
+    }
+
+    void installAgainTakesTheDefaultBackLikeArke()
+    {
+        // Arke folder_handler.rs:118-165: registering again puts Arke first again, the record keeps the first value
+        QTemporaryDir home;
+        const QString list = config(QStringLiteral("mimeapps.list"));
+        write(list, "[Default Applications]\napplication/zip=org.kde.ark.desktop;\n");
+        integration::install(home.path(), QStringLiteral("/x/hx-erabu"));
+        QString text = QString::fromUtf8(read(list));
+        text = integration::withDefault(text, QStringLiteral("application/zip"), QStringLiteral("org.kde.ark.desktop;"));
+        write(list, text.toUtf8());
+        integration::install(home.path(), QStringLiteral("/x/hx-erabu"));
+        QCOMPARE(*integration::defaultValue(QString::fromUtf8(read(list)), QStringLiteral("application/zip")),
+                 QStringLiteral("hx-erabu.desktop;org.kde.ark.desktop;"));
+        integration::uninstall(home.path());
+        QCOMPARE(*integration::defaultValue(QString::fromUtf8(read(list)), QStringLiteral("application/zip")),
+                 QStringLiteral("org.kde.ark.desktop;"));
+    }
+
+    void uninstallLeavesADefaultTheUserChangedSince()
+    {
+        // Arke folder_handler.rs:170-181: unregister puts back only what is still Arke's
+        QTemporaryDir home;
+        const QString list = config(QStringLiteral("mimeapps.list"));
+        integration::install(home.path(), QStringLiteral("/x/hx-erabu"));
+        QString text = QString::fromUtf8(read(list));
+        text = integration::withDefault(text, QStringLiteral("application/zip"), QStringLiteral("org.kde.ark.desktop;"));
+        write(list, text.toUtf8());
+        integration::uninstall(home.path());
+        const QString after = QString::fromUtf8(read(list));
+        QCOMPARE(*integration::defaultValue(after, QStringLiteral("application/zip")), QStringLiteral("org.kde.ark.desktop;"));
+        QVERIFY(!integration::defaultValue(after, QStringLiteral("application/x-7z-compressed")));
+    }
+
+    void theDesktopsOwnListWinsWhenItNamesADefault()
+    {
+        QTemporaryDir home;
+        qputenv("XDG_CURRENT_DESKTOP", "KDE");
+        const QString own = config(QStringLiteral("kde-mimeapps.list"));
+        write(own, "[Default Applications]\napplication/zip=org.kde.ark.desktop;\n");
+        integration::install(home.path(), QStringLiteral("/x/hx-erabu"));
+        qunsetenv("XDG_CURRENT_DESKTOP");
+        QCOMPARE(*integration::defaultValue(QString::fromUtf8(read(own)), QStringLiteral("application/zip")),
+                 QStringLiteral("hx-erabu.desktop;org.kde.ark.desktop;"));
+        // the types kde-mimeapps.list names nothing for go in mimeapps.list
+        QVERIFY(!integration::defaultValue(QString::fromUtf8(read(own)), QStringLiteral("application/x-7z-compressed")));
+        QCOMPARE(*integration::defaultValue(QString::fromUtf8(read(config(QStringLiteral("mimeapps.list")))),
+                                            QStringLiteral("application/x-7z-compressed")),
+                 QStringLiteral("hx-erabu.desktop;"));
+        integration::uninstall(home.path());
+        QCOMPARE(read(own), QByteArray("[Default Applications]\napplication/zip=org.kde.ark.desktop;\n"));
+    }
+
+    void withDefaultKeepsEveryOtherLine()
+    {
+        using integration::withDefault;
+        QCOMPARE(withDefault(QString(), QStringLiteral("a/b"), QStringLiteral("x;")), QStringLiteral("[Default Applications]\na/b=x;\n"));
+        QCOMPARE(withDefault(QStringLiteral("[Added Associations]\nq=r;\n"), QStringLiteral("a/b"), QStringLiteral("x;")),
+                 QStringLiteral("[Added Associations]\nq=r;\n\n[Default Applications]\na/b=x;\n"));
+        // a key given twice is left once; the new one after the group's last line, before the blank lines
+        QCOMPARE(withDefault(QStringLiteral("[Default Applications]\na/b=1;\nc=d;\na/b=2;\n"), QStringLiteral("a/b"), QStringLiteral("x;")),
+                 QStringLiteral("[Default Applications]\na/b=x;\nc=d;\n"));
+        QCOMPARE(withDefault(QStringLiteral("[Default Applications]\nc=d;\n\n[Other]\n"), QStringLiteral("a/b"), QStringLiteral("x;")),
+                 QStringLiteral("[Default Applications]\nc=d;\na/b=x;\n\n[Other]\n"));
+        QCOMPARE(withDefault(QStringLiteral("[Default Applications]\na/b=x;\nc=d;\n"), QStringLiteral("a/b"), std::nullopt),
+                 QStringLiteral("[Default Applications]\nc=d;\n"));
+        // a comment that looks like the key is not it
+        QVERIFY(!integration::defaultValue(QStringLiteral("[Default Applications]\n# a/b=x;\n"), QStringLiteral("a/b")));
     }
 
     void execWithSpacesIsQuoted()
@@ -146,7 +245,7 @@ private slots:
 
         integration::install(home.path(), QStringLiteral("/x/hx-erabu"));
         QVERIFY(!integration::declined(home.path()));
-        QCOMPARE(integration::uninstall(home.path()).size(), 8);
+        QCOMPARE(integration::uninstall(home.path()).size(), 9); // and mimeapps.list put back
         for (const char *size : {"48x48", "128x128", "256x256", "scalable"})
             QVERIFY2(QDir(home.filePath(QStringLiteral("icons/hicolor/%1/apps").arg(QLatin1String(size)))).isEmpty(), size);
         QVERIFY(!integration::installed(home.path()));

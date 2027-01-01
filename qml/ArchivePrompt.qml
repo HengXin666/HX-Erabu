@@ -14,6 +14,8 @@ ColumnLayout {
     id: root
     property var prompt: ({})
     readonly property bool asksPassword: prompt.kind === "password" || prompt.kind === "list" || prompt.kind === "fetch"
+    // the last password did not open it (Arke PasswordAsk::wrong); typing clears it
+    property bool wrong: prompt.attempt > 0
     signal passwordGiven(string password)
     signal conflictAnswered(string choice, bool forAll)
     signal limitAnswered(bool goOn)
@@ -27,13 +29,21 @@ ColumnLayout {
         visible: root.asksPassword
         spacing: Theme.space2
 
-        StatusLine {
+        // Arke archive_password.rs: "“name”受密码保护。", the field, and "密码不正确，请重试。" after a wrong one;
+        // that names are encrypted too is HX-Erabu's
+        Text {
+            objectName: "passwordIntro"
             Layout.fillWidth: true
-            iconName: "lock"
-            tone: root.prompt.attempt > 0 ? "danger" : "warning"
-            text: root.prompt.attempt > 0 ? qsTr("密码不对, 再试一次")
-                : root.prompt.headersEncrypted ? qsTr("“%1” 连文件列表都加了密").arg(root.prompt.archive)
-                : qsTr("“%1” 需要密码").arg(root.prompt.archive)
+            text: root.prompt.headersEncrypted ? qsTr("“%1”受密码保护，连文件列表都加了密。").arg(root.prompt.archive)
+                                               : qsTr("“%1”受密码保护。").arg(root.prompt.archive)
+            color: Theme.mutedForeground
+            font.pixelSize: Theme.fontBody
+            wrapMode: Text.Wrap
+        }
+        Text {
+            text: qsTr("密码")
+            color: Theme.foreground
+            font.pixelSize: Theme.fontSmall
         }
         Text {
             Layout.fillWidth: true
@@ -50,17 +60,27 @@ ColumnLayout {
             iconName: "key"
             echoMode: TextInput.Password
             placeholderText: qsTr("解压密码")
-            error: root.prompt.attempt > 0
+            error: root.wrong
             onAccepted: unlock.clicked()
+            onTextChanged: if (text.length > 0) root.wrong = false // typing clears "wrong password" (archive_password.rs on_input)
             Connections {
                 target: root
                 function onPromptChanged() {
+                    root.wrong = root.prompt.attempt > 0;
                     if (root.asksPassword) {
                         pw.text = "";
                         pw.forceActiveFocus();
                     }
                 }
             }
+        }
+        StatusLine {
+            objectName: "passwordWrong"
+            Layout.fillWidth: true
+            visible: root.wrong
+            iconName: "circle-alert"
+            tone: "danger"
+            text: qsTr("密码不正确，请重试。")
         }
         Text {
             Layout.fillWidth: true
@@ -73,15 +93,16 @@ ColumnLayout {
             Layout.fillWidth: true
             spacing: Theme.space2
             Item { Layout.fillWidth: true }
-            Button { text: qsTr("不解这个"); kind: "ghost"; onClicked: root.passwordGiven("") }
+            Button { text: qsTr("取消"); kind: "ghost"; onClicked: root.passwordGiven("") }
             Button {
                 id: unlock
                 objectName: "unlockButton"
-                text: qsTr("解压")
+                // 解压 for an extraction; 打开 for what is in the archive (ArchivePasswordDialog::for_opening)
+                text: root.prompt.kind === "password" ? qsTr("解压") : qsTr("打开")
                 kind: "primary"
                 iconName: "lock-open"
-                enabled: pw.text.length > 0
-                onClicked: root.passwordGiven(pw.text)
+                // without one the keyboard goes to the field (archive_password.rs submit)
+                onClicked: pw.text.length > 0 ? root.passwordGiven(pw.text) : pw.forceActiveFocus()
             }
         }
     }
@@ -109,7 +130,7 @@ ColumnLayout {
         Text {
             Layout.fillWidth: true
             visible: !!root.prompt.incomingSize
-            text: qsTr("包里的 %1 · %2").arg(root.prompt.incomingSize || "").arg(root.prompt.incomingModified || "")
+            text: (root.prompt.inZip ? qsTr("放入的 %1 · %2") : qsTr("包里的 %1 · %2")).arg(root.prompt.incomingSize || "").arg(root.prompt.incomingModified || "")
             color: Theme.mutedForeground
             font.pixelSize: Theme.fontSmall
             elide: Text.ElideMiddle

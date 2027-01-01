@@ -269,9 +269,9 @@ int main(int argc, char *argv[])
     picker.archive()->setTasks(&tasks);
     // the archive rows of the context menu; disguised archives are recognised by a cached quick detect
     erabu::DetectCache detectCache;
-    erabu::addArchiveActions(actions.registry(), *picker.archive(), detectCache);
-    actions.setArchiveView([&picker](const QString &folder) { return picker.archive()->contains(folder); },
-                           [&picker](const QString &path) { return picker.archive()->isFolder(path); });
+    erabu::addArchiveActions(actions.registry(), detectCache);
+    // inside archives: each pane's ArchiveBrowser takes copy, paste, delete, rename and new (a zip that can change)
+    erabu::connectArchiveEditing(actions);
     // files taken out of archives for preview / open: on quit only what was used in the last minutes stays
     const auto quit = [](int code) {
         erabu::archivecache::prune(erabu::archivecache::root(), 0, erabu::archivecache::kKeepOnQuitMs);

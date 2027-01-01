@@ -54,6 +54,7 @@ struct ExtractRequest
     QList<int> selection; // Entry::index values from a listing; empty = the whole archive
     QString password;     // known already (the browser unlocked it); empty = sniff, then ask
     QByteArray encoding;  // the name encoding the browser shows; empty = auto
+    QString stripPrefix = {}; // the archive folder the selection is in: its items land in destination by their names
 };
 
 // where "解压到这里" and "解压到 包名/" put an archive's contents
@@ -84,6 +85,7 @@ public:
     explicit ArchiveTasks(Factory factory, QObject *parent = nullptr);
     ~ArchiveTasks() override;
     static void setInstance(ArchiveTasks *t);
+    static ArchiveTasks *instance(); // main()'s, nullptr in tests that make none
     static ArchiveTasks *create(QQmlEngine *, QJSEngine *);
 
     int rowCount(const QModelIndex &parent = {}) const override;
@@ -116,11 +118,15 @@ public:
     Q_INVOKABLE void answerLimit(bool goOn);
     // the top-level paths a done task created (to select them in the file manager)
     Q_INVOKABLE QStringList written(int row) const;
+    // the task at a row, by an id that stays while rows come and go; 0 for none
+    quint64 idAt(int row) const;
 
 signals:
     void changed();
     void promptChanged();
     void allFinished(); // the last live task ended
+    // one task ended: done (ok), failed or cancelled; written: the top-level paths it created
+    void taskEnded(quint64 id, bool ok, const QStringList &written);
 
 private:
     struct Task;
@@ -140,7 +146,7 @@ private:
     void ask(Question q);
     void answered();
     void onFinished(Task *t, const archive::Result &r);
-    static QString describe(const archive::Result &r, const QString &destination);
+    static QString describe(const archive::Result &r, const QString &destination, int files);
 
     Factory m_factory;
     std::vector<std::unique_ptr<Task>> m_tasks;

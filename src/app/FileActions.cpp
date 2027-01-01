@@ -228,7 +228,9 @@ MenuContext FileActions::contextFor(const QVariantMap &view) const
         c.items.append({p, dir ? QStringLiteral("inode/directory") : db.mimeTypeForFile(fi, mode).name(), dir});
     }
     c.target = MenuContext::targetFor(c.items);
-    c.folderWritable = !c.inArchive && !c.folder.startsWith(QLatin1String("recent:")) && QFileInfo(c.folder).isWritable();
+    c.archiveChangeable = c.inArchive && m_archiveEdit.changeable && m_archiveEdit.changeable(c.folder);
+    c.folderWritable = c.inArchive ? c.archiveChangeable
+                                   : !c.folder.startsWith(QLatin1String("recent:")) && QFileInfo(c.folder).isWritable();
     c.clipboardHasFiles = clipboardHasFiles();
     c.showHidden = view.value(QStringLiteral("showHidden")).toBool();
     c.sortKey = view.value(QStringLiteral("sortKey")).toString();
@@ -256,7 +258,15 @@ bool FileActions::trigger(const QString &id)
 bool FileActions::run(const QString &id, const QVariantMap &view)
 {
     m_last = contextFor(view);
+    // a zip has no trash: the key deletes for good there, asking first (Arke ops.rs delete_paths)
+    if (m_last.inArchive && id == QLatin1String(action::Trash))
+        return m_registry.trigger(QString::fromLatin1(action::Delete), m_last);
     return m_registry.trigger(id, m_last);
+}
+
+bool FileActions::inArchive(const QString &item) const
+{
+    return m_inArchive && m_inArchive(parentOf(item));
 }
 
 QList<MenuEntry> FileActions::openWithEntries(const MenuContext &c) const
@@ -355,6 +365,15 @@ void FileActions::transfer(const QStringList &paths, const QString &folder, bool
 {
     if (paths.isEmpty() || folder.isEmpty())
         return;
+    // into a zip, or out of an archive: the archive's own operations (Arke remote_shell/archive_ops.rs)
+    if (m_inArchive && m_inArchive(folder) && m_archiveEdit.putIn) {
+        m_archiveEdit.putIn(paths, folder, move);
+        return;
+    }
+    if (inArchive(paths.constFirst()) && m_archiveEdit.takeOut) {
+        m_archiveEdit.takeOut(paths, folder, move);
+        return;
+    }
     const QString title = move ? tr("移动 %n 项到 %1", nullptr, int(paths.size())).arg(QFileInfo(folder).fileName())
                                : tr("复制 %n 项到 %1", nullptr, int(paths.size())).arg(QFileInfo(folder).fileName());
     start({move ? JobKind::Move : JobKind::Copy, paths, folder, {}}, title, move ? QStringLiteral("arrow-right") : QStringLiteral("copy"));
@@ -365,6 +384,10 @@ void FileActions::rename(const QString &path, const QString &newName)
     const QString name = newName.trimmed();
     if (path.isEmpty() || name.isEmpty() || name == QFileInfo(path).fileName())
         return;
+    if (inArchive(path) && m_archiveEdit.rename) {
+        m_archiveEdit.rename(path, name);
+        return;
+    }
     if (name.contains(QLatin1Char('/')) || name == QLatin1String(".") || name == QLatin1String("..")) {
         emit message(tr("名称里不能有 “/”"), QStringLiteral("error"), false);
         return;
@@ -381,12 +404,20 @@ void FileActions::trash(const QStringList &paths)
 
 void FileActions::deleteForGood(const QStringList &paths)
 {
+    if (!paths.isEmpty() && inArchive(paths.constFirst()) && m_archiveEdit.remove) {
+        m_archiveEdit.remove(paths);
+        return;
+    }
     if (!paths.isEmpty())
         start({JobKind::Delete, paths, {}, {}}, tr("永久删除 %n 项", nullptr, int(paths.size())), QStringLiteral("circle-x"));
 }
 
 void FileActions::create(const QString &folder, bool folderNotFile)
 {
+    if (m_inArchive && m_inArchive(folder) && m_archiveEdit.create) {
+        m_archiveEdit.create(folder, folderNotFile);
+        return;
+    }
     const QString name = folderNotFile ? tr("新建文件夹") : tr("新建文本文件.txt");
     start({folderNotFile ? JobKind::Mkdir : JobKind::Touch, {}, folder + QLatin1Char('/') + name, {}},
           folderNotFile ? tr("新建文件夹") : tr("新建文件"), QStringLiteral("folder-plus"));
@@ -399,6 +430,14 @@ bool FileActions::launch(const QStringList &argv, const QString &wd)
 
 void FileActions::openWith(const QString &appId, const QStringList &paths)
 {
+    // in an archive: copies of them, unpacked first (Arke packed.rs:70-87 open_packed_with)
+    if (!paths.isEmpty() && inArchive(paths.constFirst()) && m_archiveEdit.copies) {
+        m_archiveEdit.copies(paths, [this, appId](const QStringList &local) {
+            if (!local.isEmpty())
+                openWith(appId, local);
+        });
+        return;
+    }
     const std::optional<DesktopApp> a = apps().app(appId);
     if (!a) {
         emit message(tr("找不到程序 %1").arg(appId), QStringLiteral("error"), false);
@@ -420,6 +459,14 @@ void FileActions::openWith(const QString &appId, const QStringList &paths)
 
 void FileActions::openWithOther(const QStringList &paths)
 {
+    // in an archive: the chooser for a copy (Arke packed.rs:51-68 choose_app_for_packed)
+    if (!paths.isEmpty() && inArchive(paths.constFirst()) && m_archiveEdit.copies) {
+        m_archiveEdit.copies(paths.mid(0, 1), [this](const QStringList &local) {
+            if (!local.isEmpty())
+                openWithOther(local);
+        });
+        return;
+    }
     // KDE's own program chooser, through the OpenURI portal with ask=true
     for (const QString &p : paths.mid(0, 1)) {
         const int fd = ::open(QFile::encodeName(p).constData(), O_PATH | O_CLOEXEC);

@@ -43,11 +43,11 @@ Item {
         const paste = (ctrl && !shift && !alt && e.key === Qt.Key_V) || (shift && !ctrl && !alt && e.key === Qt.Key_Insert);
         if ((ctrl && !shift && !alt && e.key === Qt.Key_C) || (ctrl && !shift && !alt && e.key === Qt.Key_Insert)) id = "copy";
         else if (ctrl && !shift && !alt && e.key === Qt.Key_X) id = "cut";
-        else if (paste) { if (Picker.archive.active) return false; FileActions.paste(Picker.folder); return true; }
+        else if (paste) { if (Picker.archive.active && !Picker.archive.changeable) return false; FileActions.paste(Picker.folder); return true; }
         else if (ctrl && shift && !alt && e.key === Qt.Key_C) id = "copyPath";
         else if (e.key === Qt.Key_Delete) id = shift ? "delete" : "trash";
         else if (ctrl && !shift && !alt && e.key === Qt.Key_D) id = "trash";
-        else if (ctrl && shift && e.key === Qt.Key_N) { if (Picker.archive.active) return false; FileActions.create(Picker.folder, true); return true; }
+        else if (ctrl && shift && e.key === Qt.Key_N) { if (Picker.archive.active && !Picker.archive.changeable) return false; FileActions.create(Picker.folder, true); return true; }
         else if (alt && (e.key === Qt.Key_Return || e.key === Qt.Key_Enter)) id = "properties";
         if (id === "")
             return false;
@@ -277,7 +277,7 @@ Item {
         iconName: info.icon || "info"
         dialogWidth: 460
         function show(list) {
-            info = FileActions.properties(list);
+            info = Picker.archive.active && Picker.archive.contains(list[0]) ? Picker.archive.properties(list) : FileActions.properties(list);
             sizeText = info.size || "";
             open();
         }
@@ -296,6 +296,12 @@ Item {
             KeyValueRow { Layout.fillWidth: true; key: qsTr("位置"); value: props.info.location || ""; mono: true; copyable: true }
             KeyValueRow { Layout.fillWidth: true; visible: !!props.info.linkTarget; key: qsTr("指向"); value: props.info.linkTarget || ""; mono: true }
             KeyValueRow { Layout.fillWidth: true; key: qsTr("大小"); value: props.sizeText; wrap: true }
+            // in an archive (Arke properties/archived.rs): what its index says
+            KeyValueRow { Layout.fillWidth: true; visible: !!props.info.packed; key: qsTr("压缩后大小"); value: props.info.packed || "" }
+            KeyValueRow { Layout.fillWidth: true; visible: !!props.info.ratio; key: qsTr("比率"); value: props.info.ratio || "" }
+            KeyValueRow { Layout.fillWidth: true; visible: !!props.info.crc; key: "CRC-32"; value: props.info.crc || ""; mono: true }
+            KeyValueRow { Layout.fillWidth: true; visible: !!props.info.locked; key: ""; value: props.info.locked || "" }
+            KeyValueRow { Layout.fillWidth: true; visible: !!props.info.fixed; key: ""; value: props.info.fixed || "" }
             KeyValueRow { Layout.fillWidth: true; visible: !!props.info.modified; key: qsTr("修改时间"); value: props.info.modified || "" }
             KeyValueRow { Layout.fillWidth: true; visible: !!props.info.accessed; key: qsTr("访问时间"); value: props.info.accessed || "" }
             KeyValueRow { Layout.fillWidth: true; visible: !!props.info.created; key: qsTr("创建时间"); value: props.info.created || "" }

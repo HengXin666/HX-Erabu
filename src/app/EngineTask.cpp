@@ -58,6 +58,7 @@ private:
         archive::ExtractOptions opt;
         opt.destination = m_request.destination;
         opt.selection = m_request.selection;
+        opt.stripPrefix = m_request.stripPrefix;
         opt.open.encoding = m_request.encoding;
         if (!m_request.password.isEmpty())
             opt.open.password = m_request.password;

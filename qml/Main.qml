@@ -163,7 +163,8 @@ AppWindow {
         folder: Picker.folder
         showHidden: Picker.showHidden
         recent: Picker.recentLocations
-        onNavigateRequested: p => Picker.navigate(p)
+        // typed with a trailing "/": Picker.navigateTyped goes into an archive by that name (path_edit.rs:224-229)
+        onNavigateRequested: p => p.length > 1 && p.endsWith("/") ? Picker.navigateTyped(p) : Picker.navigate(p)
         onNotice: (text, kind) => win.toast(text, kind)
     }
     SearchController { id: searchCtl; folder: Picker.folder; showHidden: Picker.showHidden }
@@ -228,18 +229,18 @@ AppWindow {
         function onFolderChanged() { places.revealFolder(); }
         function onReveal(name) { pendingReveal.name = name; pendingReveal.tryNow(); }
     }
-    Connections {
-        target: Picker.archive
-        function onPreviewReady(path, localFile) {
+    // the pane's archive (qml/components/archive)
+    ArchivePane {
+        browser: Picker.archive
+        onPreviewReady: (path, localFile) => {
             const i = Picker.files.indexOfName(path.slice(path.lastIndexOf("/") + 1));
             const e = i >= 0 ? Picker.files.get(i) : null;
             peek.show(path, localFile, e ? e.mime : "", e ? e.sizeText : "");
         }
-        function onNotice(text) { win.toast(text, "error"); }
-        function onChooseDestination(archive, selected) { destDialog.archive = archive; destDialog.selected = selected; destDialog.open(); }
-        function onPromptChanged() { askDialog.sync(); }
+        onNotice: text => win.toast(text, "error")
+        onTold: text => win.toast(text, "info", 6000)
+        onChooseDestination: (archive, selected) => destDialog.ask(archive, selected)
     }
-    Connections { target: ArchiveTasks; function onPromptChanged() { askDialog.sync(); } }
     QtObject {
         id: pendingReveal
         property string name: ""
@@ -353,7 +354,8 @@ AppWindow {
                          : Picker.files.error === "not-found" ? qsTr("文件夹不存在")
                          : Picker.files.error === "not-archive" ? qsTr("这不是能打开的压缩包")
                          : Picker.files.error !== "" ? Picker.files.error
-                         : searchCtl.text !== "" ? qsTr("没有匹配 “%1” 的文件").arg(searchCtl.text) : qsTr("此文件夹为空")
+                         : searchCtl.text !== "" ? qsTr("没有匹配 “%1” 的文件").arg(searchCtl.text)
+                         : Picker.archive.emptyText !== "" ? Picker.archive.emptyText : qsTr("此文件夹为空")
                     text: Picker.files.hiddenCount > 0 && !Picker.showHidden ? qsTr("%1 个隐藏项, Ctrl+H 显示").arg(Picker.files.hiddenCount) : ""
                 }
                 StatusBar {
@@ -381,9 +383,10 @@ AppWindow {
                     onActivated: (p, isDir) => { if (isDir) Picker.navigate(p); else Picker.accept([p]); }
                     onContextRequested: (p, x, y) => fileUi.popupPaths([p], x, y)
                 }
+                FixedArchiveDrop { anchors.fill: parent; enabled: Picker.archive.active && !Picker.archive.changeable }
                 DropArea {
                     anchors.fill: parent
-                    enabled: !view.item || !view.item.acceptDrops
+                    enabled: (!view.item || !view.item.acceptDrops) && !(Picker.archive.active && !Picker.archive.changeable)
                     keys: ["text/uri-list"]
                     onDropped: drop => {
                         if (!drop.hasUrls) return;
@@ -465,12 +468,12 @@ AppWindow {
             // sorted column flips it)
             onSortRequested: (key, asc) => Picker.sortBy(key, asc)
             onActivated: i => win.activate(i)
-            renamable: !Picker.folder.startsWith("recent:") && !Picker.archive.active
+            renamable: !Picker.folder.startsWith("recent:") && (!Picker.archive.active || Picker.archive.changeable)
             folderRole: "isDir"
             typeAheadRole: "name"
             onContextRequested: (i, x, y) => fileUi.popup(i, x, y)
             onRenameCommitted: (i, text) => FileActions.rename(Picker.files.get(i).path, text)
-            acceptDrops: !Picker.folder.startsWith("recent:") && !Picker.archive.active
+            acceptDrops: !Picker.folder.startsWith("recent:") && (!Picker.archive.active || Picker.archive.changeable)
             onDropOnIndex: (i, urls, action) => win.dropFiles(i, urls, action)
             onCurrentIndexChanged: if (!keep.moving && Picker.mode === "save" && currentIndex >= 0 && !Picker.files.get(currentIndex).isDir) Picker.currentName = Picker.files.get(currentIndex).name
             WheelHandler {
@@ -503,12 +506,12 @@ AppWindow {
             spaceSelects: !Picker.browsing
             Keys.onSpacePressed: event => { if (Picker.browsing) win.peekCurrent(); else event.accepted = false; }
             onActivated: i => win.activate(i)
-            renamable: !Picker.folder.startsWith("recent:") && !Picker.archive.active
+            renamable: !Picker.folder.startsWith("recent:") && (!Picker.archive.active || Picker.archive.changeable)
             folderRole: "isDir"
             typeAheadRole: "name"
             onContextRequested: (i, x, y) => fileUi.popup(i, x, y)
             onRenameCommitted: (i, text) => FileActions.rename(Picker.files.get(i).path, text)
-            acceptDrops: !Picker.folder.startsWith("recent:") && !Picker.archive.active
+            acceptDrops: !Picker.folder.startsWith("recent:") && (!Picker.archive.active || Picker.archive.changeable)
             onDropOnIndex: (i, urls, action) => win.dropFiles(i, urls, action)
             onCurrentIndexChanged: if (!keep.moving && Picker.mode === "save" && currentIndex >= 0 && !Picker.files.get(currentIndex).isDir) Picker.currentName = Picker.files.get(currentIndex).name
             WheelHandler {
@@ -609,57 +612,8 @@ AppWindow {
         }
     }
 
-    // the question an archive is waiting on: a password when every remembered one failed (browsing or an
-    // extract task), or an existing file while extracting
-    Dialog {
-        id: askDialog
-        readonly property bool browsingAsks: Picker.archive.prompt.kind !== undefined
-        readonly property var prompt: browsingAsks ? Picker.archive.prompt : ArchiveTasks.prompt
-        property bool answering: false
-        title: prompt.kind === "conflict" ? qsTr("文件已存在") : prompt.kind === "limit" ? qsTr("可能是压缩炸弹") : qsTr("需要解压密码")
-        dialogWidth: 460
-        function sync() {
-            if (prompt.kind !== undefined && !opened) open();
-            else if (prompt.kind === undefined && opened) { answering = true; close(); answering = false; }
-        }
-        function answerPassword(pw) {
-            if (browsingAsks) Picker.archive.answerPassword(pw); else ArchiveTasks.answerPassword(pw);
-        }
-        onOpened: askPrompt.focusField()
-        // Esc or a click outside: give up this password / skip this file / stop at the limit
-        onClosed: {
-            if (answering || prompt.kind === undefined) return;
-            if (prompt.kind === "conflict") ArchiveTasks.answerConflict("skip", false);
-            else if (prompt.kind === "limit") ArchiveTasks.answerLimit(false);
-            else answerPassword("");
-        }
-        ArchivePrompt {
-            id: askPrompt
-            Layout.fillWidth: true
-            prompt: askDialog.prompt
-            onPasswordGiven: pw => askDialog.answerPassword(pw)
-            onConflictAnswered: (choice, forAll) => ArchiveTasks.answerConflict(choice, forAll)
-            onLimitAnswered: goOn => ArchiveTasks.answerLimit(goOn)
-        }
-    }
-
-    Dialog {
-        id: destDialog
-        property string archive: ""
-        property int selected: 0 // entries picked inside the archive; 0 = all of it
-        title: selected > 0 ? qsTr("把选中的 %1 项解压到…").arg(selected) : qsTr("解压到…")
-        text: archive.slice(archive.lastIndexOf("/") + 1)
-        onAboutToShow: dest.text = Picker.archive.active ? Picker.archive.archive.slice(0, Picker.archive.archive.lastIndexOf("/")) : Picker.folder
-        TextField {
-            id: dest
-            Layout.fillWidth: true
-            iconName: "folder-open"
-            onAccepted: go.clicked()
-        }
-        buttons: [Button { text: qsTr("取消"); kind: "ghost"; onClicked: destDialog.close() },
-                  Button { id: go; text: qsTr("解压"); kind: "primary"; enabled: dest.text !== ""
-                           onClicked: { Picker.archive.extractInto(destDialog.archive, dest.text); destDialog.close(); } }]
-    }
+    ArchiveAskDialog { id: askDialog; browser: Picker.archive; tasks: ArchiveTasks }
+    ExtractToDialog { id: destDialog; browser: Picker.archive; folder: Picker.folder }
 
     VaultDialog { id: vaultDialog }
 }

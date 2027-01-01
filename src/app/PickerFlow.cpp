@@ -43,19 +43,35 @@ void Picker::browse(const QString &path)
     r.multiple = true;
     r.modal = false;
     const QFileInfo fi(path);
+    // a path through an archive (/d/a.zip/CG, Arke open_request.rs into_archive): the archive file on the way
+    QString through;
+    if (!path.isEmpty() && !fi.exists()) {
+        for (QString up = QDir::cleanPath(fi.absoluteFilePath()); up.size() > 1; up = QFileInfo(up).absolutePath()) {
+            if (QFileInfo(up).isFile()) {
+                through = up;
+                break;
+            }
+        }
+    }
     if (fi.isDir()) {
         r.currentFolder = fi.absoluteFilePath();
     } else if (fi.exists()) {
         r.currentFolder = fi.absolutePath();
         r.currentFile = fi.absoluteFilePath();
+    } else if (!through.isEmpty()) {
+        r.currentFolder = QFileInfo(through).absolutePath();
     } else {
         r.currentFolder = QDir::homePath();
     }
     start(Role::Browse, r);
-    // an archive given to the window (用 HX-Erabu 打开为文件夹) opens as a folder, a disguised one too
+    // an archive given to the window (Dolphin's double click once HX-Erabu is the default for archives, 用 HX-Erabu
+    // 打开为文件夹) opens as a folder, a disguised one too; so does a path through one
     if (fi.isFile() && archive::detect(fi.absoluteFilePath()).isArchive()) {
         m_archive.force(fi.absoluteFilePath());
         navigate(fi.absoluteFilePath());
+    } else if (!through.isEmpty() && archive::detect(through).isArchive()) {
+        m_archive.force(through);
+        navigate(QDir::cleanPath(fi.absoluteFilePath()));
     }
 }
 
@@ -246,6 +262,27 @@ void Picker::navigate(const QString &path)
     }
 }
 
+void Picker::navigateTyped(const QString &typed)
+{
+    QString p = typed.trimmed();
+    if (p.startsWith(QLatin1String("~")))
+        p = QDir::homePath() + p.mid(1);
+    if (p.startsWith(QLatin1String("file://")))
+        p = QUrl(p).toLocalFile();
+    const bool separator = p.endsWith(u'/') && p.size() > 1;
+    const QString clean = QDir::cleanPath(p);
+    // an archive file itself, not the one open now (its own crumb in the path bar goes back to its top)
+    if (browsing() && QFileInfo(clean).isFile() && m_archive.handles(clean) && clean != m_archive.archive()) {
+        if (separator) {
+            m_archive.openAsFolder(clean); // enter.rs:44 typed_as_folder: in, whatever opens the file (navigates)
+        } else {
+            openFiles({clean});           // enter.rs:165 arrived_at_archive: as the file opens
+        }
+        return;
+    }
+    navigate(p);
+}
+
 void Picker::back()
 {
     if (canBack())
@@ -381,9 +418,10 @@ QString Picker::accept(const QStringList &selected)
 QString Picker::openFiles(const QStringList &selected)
 {
     if (selected.size() == 1) {
-        // a folder, a folder inside an archive, or an archive: walk in
+        // a folder, a folder inside an archive, or an archive no other program is the default for: walk in
         const QString &one = selected.constFirst();
-        if (QFileInfo(one).isDir() || m_archive.isFolder(one) || (QFileInfo(one).isFile() && m_archive.handles(one))) {
+        if (QFileInfo(one).isDir() || m_archive.isFolder(one)
+            || (QFileInfo(one).isFile() && m_archive.handles(one) && opensHere(one))) {
             navigate(one);
             return QStringLiteral("navigated");
         }

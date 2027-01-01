@@ -193,7 +193,7 @@ private slots:
         QCOMPARE(listed.count(), 1);
         QCOMPARE(m.get(0).value(QStringLiteral("name")).toString(), QStringLiteral("sub")); // folders first
         QCOMPARE(m.get(1).value(QStringLiteral("path")).toString(), QStringLiteral("/nonexistent/game.7z/CG/b.png"));
-        QCOMPARE(m.get(1).value(QStringLiteral("ratioText")).toString(), QStringLiteral("25%"));
+        QCOMPARE(m.get(1).value(QStringLiteral("ratioText")).toString(), QStringLiteral("75%")); // Arke saved_percent (core/archive_fs.rs:47): 200 packed to 50 saves 75%
         QVERIFY(!m.get(1).value(QStringLiteral("packedText")).toString().isEmpty());
         QVERIFY(m.get(1).value(QStringLiteral("locked")).toBool());
         QVERIFY(m.get(1).value(QStringLiteral("icon")).toString().endsWith(QLatin1String("object-locked")));

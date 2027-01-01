@@ -6,8 +6,10 @@
 #include "EngineTask.h"
 #include "FileActions.h"
 #include "Picker.h"
+#include "archive/ArchiveEngine.h"
 
 #include <QDataStream>
+#include <QDir>
 #include <QFileInfo>
 #include <QMimeDatabase>
 #include <QQuickWindow>
@@ -106,9 +108,54 @@ private slots:
         writeZip(m_sjis, {{QByteArray("\x83\x51\x81\x5b\x83\x80/save.txt"), "save"}}, false); // ゲーム/ in CP932, no UTF-8 flag
     }
 
+    // a double click goes in unless another program is the default for the type; the switch has it always go in
+    // (Arke explorer/enter.rs opens_here)
+    void doubleClickFollowsTheDefaultProgram()
+    {
+        Picker picker(m_dir.filePath(QStringLiteral("views-default.json")));
+        QStringList handed;
+        picker.setOpener([&handed](const QUrl &u) { handed.append(u.toLocalFile()); return true; });
+        std::optional<DesktopApp> app;
+        picker.setDefaultApp([&app](const QString &) { return app; });
+        picker.browse(m_dir.path());
+
+        app = DesktopApp{.id = QStringLiteral("org.kde.ark.desktop"), .mimeTypes = {QStringLiteral("application/zip")}};
+        QCOMPARE(picker.accept({m_zip}), QStringLiteral("opened"));
+        QCOMPARE(handed, QStringList{m_zip});
+        QCOMPARE(picker.folder(), m_dir.path());
+
+        picker.setArchivesAsFolders(true);
+        QCOMPARE(picker.accept({m_zip}), QStringLiteral("navigated"));
+        picker.setArchivesAsFolders(false);
+        picker.navigate(m_dir.path());
+
+        for (const DesktopApp &goesIn : {DesktopApp{.id = QStringLiteral("hx-erabu.desktop")},
+                                         DesktopApp{.id = QStringLiteral("org.kde.dolphin.desktop"), .mimeTypes = {QStringLiteral("inode/directory")}}}) {
+            app = goesIn;
+            QCOMPARE(picker.accept({m_zip}), QStringLiteral("navigated"));
+            picker.navigate(m_dir.path());
+        }
+        app.reset(); // no program at all
+        QCOMPARE(picker.accept({m_zip}), QStringLiteral("navigated"));
+        QCOMPARE(handed.size(), 1);
+        // the switch is kept
+        picker.setArchivesAsFolders(true);
+        QVERIFY(Picker(m_dir.filePath(QStringLiteral("views-default.json"))).archivesAsFolders());
+    }
+
+    // hx-erabu /d/game.zip/CG (Arke open_request.rs into_archive): the window opens in the folder inside
+    void aPathThroughAnArchiveGoesIn()
+    {
+        Picker picker(m_dir.filePath(QStringLiteral("views-through.json")));
+        picker.browse(m_zip + QStringLiteral("/CG"));
+        QCOMPARE(picker.folder(), m_zip + QStringLiteral("/CG"));
+        QTRY_COMPARE(names(picker.files()), QStringList{QStringLiteral("a.txt")});
+    }
+
     void walksInAndOut()
     {
         Picker picker(m_dir.filePath(QStringLiteral("views.json")));
+        picker.setDefaultApp({}); // whatever this machine opens zips with
         picker.browse(m_dir.path());
         QCOMPARE(picker.accept({m_zip}), QStringLiteral("navigated"));
         QCOMPARE(picker.folder(), m_zip);
@@ -212,7 +259,7 @@ private slots:
         picker.archive()->setTasks(&tasks);
         MenuRegistry menu;
         DetectCache detect(2000); // the test waits for the read; the app gives it a few ms
-        addArchiveActions(menu, *picker.archive(), detect);
+        addArchiveActions(menu, detect);
         picker.browse(m_dir.path());
 
         const auto context = [&](const QStringList &paths, const QString &folder) {
@@ -236,10 +283,12 @@ private slots:
                     out.append(e.id);
             return out;
         };
-        const QStringList onDisk{QStringLiteral("archive.open"), QStringLiteral("archive.extractHere"), QStringLiteral("archive.extractSubdir"),
+        // Arke's order and words (explorer/menu/build.rs): 作为文件夹打开 with 打开, 解压到“X/”, 解压到当前文件夹; then ours
+        const QStringList onDisk{QStringLiteral("archive.open"), QStringLiteral("archive.extractSubdir"), QStringLiteral("archive.extractHere"),
                                  QStringLiteral("archive.extractTo")};
         QCOMPARE(ids(context({m_zip}, m_dir.path())), onDisk);
-        QCOMPARE(menu.build(context({m_zip}, m_dir.path())).at(2).text, QStringLiteral("解压到 “game/”"));
+        QCOMPARE(menu.build(context({m_zip}, m_dir.path())).at(0).text, QStringLiteral("作为文件夹打开"));
+        QCOMPARE(menu.build(context({m_zip}, m_dir.path())).at(2).text, QStringLiteral("解压到“game/”"));
         QVERIFY(ids(context({m_dir.filePath(QStringLiteral("views.json"))}, m_dir.path())).isEmpty());
         QVERIFY(ids(context({}, m_dir.path())).isEmpty());
 
@@ -247,7 +296,7 @@ private slots:
         const QString clip = m_dir.filePath(QStringLiteral("clip.mp4"));
         QVERIFY(QFile::copy(m_zip, clip));
         QCOMPARE(ids(context({clip}, m_dir.path())), onDisk);
-        QCOMPARE(menu.build(context({clip}, m_dir.path())).at(2).text, QStringLiteral("解压到 “clip/”"));
+        QCOMPARE(menu.build(context({clip}, m_dir.path())).at(2).text, QStringLiteral("解压到“clip/”"));
         const int reads = detect.reads();
         ids(context({clip}, m_dir.path())); // remembered: no second read
         QCOMPARE(detect.reads(), reads);
@@ -266,7 +315,16 @@ private slots:
         // inside: only the selected entries come out (a folder with its contents); the file manager's own rows stay out
         QCOMPARE(ids(context({clip + QStringLiteral("/CG")}, clip)),
                  (QStringList{QStringLiteral("archive.extractSelectedHere"), QStringLiteral("archive.extractSelectedTo")}));
-        QCOMPARE(ids(context({}, clip)), (QStringList{QStringLiteral("archive.extractAllHere"), QStringLiteral("archive.extractAllSubdir")}));
+        // the background: one row, all of it into a new folder beside the archive (Arke ExtractAll)
+        QCOMPARE(ids(context({}, clip)), (QStringList{QStringLiteral("archive.extractAll")}));
+        QCOMPARE(menu.build(context({}, clip)).at(0).text, QStringLiteral("解压到“clip/”"));
+        // a zip: its own two columns; 属性 from the index (nothing unpacked)
+        QVERIFY(picker.archive()->zip());
+        const QVariantMap props = picker.archive()->properties({clip + QStringLiteral("/CG")});
+        QCOMPARE(props.value(QStringLiteral("name")).toString(), QStringLiteral("CG"));
+        QVERIFY2(props.value(QStringLiteral("size")).toString().contains(QStringLiteral("1 个文件")), qPrintable(props.value(QStringLiteral("size")).toString()));
+        QVERIFY(props.contains(QStringLiteral("packed")));
+        QCOMPARE(picker.archive()->properties({clip + QStringLiteral("/readme.txt")}).value(QStringLiteral("crc")).toString().size(), 8);
         QVERIFY(ids(context({clip + QStringLiteral("/readme.txt")}, clip)).contains(QStringLiteral("archive.preview")));
         const QString only = m_dir.filePath(QStringLiteral("only"));
         picker.archive()->extractSelected({clip + QStringLiteral("/CG")}, only);
@@ -298,9 +356,8 @@ private slots:
         picker.archive()->setTasks(&tasks);
         FileActions actions(nullptr);
         DetectCache detect(2000);
-        addArchiveActions(actions.registry(), *picker.archive(), detect);
-        actions.setArchiveView([&picker](const QString &f) { return picker.archive()->contains(f); },
-                               [&picker](const QString &p) { return picker.archive()->isFolder(p); });
+        addArchiveActions(actions.registry(), detect);
+        connectArchiveEditing(actions);
         picker.browse(m_dir.path());
         const QVariantMap view{{QStringLiteral("folder"), m_dir.path()}, {QStringLiteral("paths"), QStringList{m_zip}}};
         QStringList ids;
@@ -308,6 +365,201 @@ private slots:
             ids.append(v.toMap().value(QStringLiteral("id")).toString());
         QVERIFY2(ids.contains(QStringLiteral("archive.open")), qPrintable(ids.join(u',')));
         QVERIFY(ids.contains(QStringLiteral("archive.extractSubdir")));
+        picker.reject();
+    }
+
+    // a zip open as a folder takes changes (Arke remote_shell/archive_ops.rs, core/archive/edit.rs): each operation is
+    // one rewrite, the pane lists it again, and FileActions' rows and calls reach it through connectArchiveEditing
+    void zipChangesInPlace()
+    {
+        if (archive::sevenZipPath().isEmpty())
+            QSKIP("no 7zz");
+        const QString zip = m_dir.filePath(QStringLiteral("edit.zip"));
+        writeZip(zip, {{"keep/", {}}, {"keep/k.txt", "k"}, {"gone.txt", "g"}, {"old.txt", "o"}}, true);
+        Picker picker(m_dir.filePath(QStringLiteral("views-edit.json")));
+        ArchiveTasks tasks(makeEngineTask);
+        picker.archive()->setTasks(&tasks);
+        picker.setDefaultApp({});
+        FileActions actions(nullptr);
+        DetectCache detect(2000);
+        addArchiveActions(actions.registry(), detect);
+        connectArchiveEditing(actions);
+        picker.browse(m_dir.path());
+        QCOMPARE(picker.accept({zip}), QStringLiteral("navigated"));
+        ArchiveBrowser *b = picker.archive();
+        QTRY_VERIFY(b->changeable());
+        QVERIFY(b->fixedReason().isEmpty());
+        QCOMPARE(ArchiveBrowser::forFolder(zip), b);
+        const auto sorted = [&picker] { QStringList n = names(picker.files()); n.sort(); return n; };
+
+        // the menu in a zip has the rows that change it (MenuWhere::InZip)
+        const QVariantMap onItem{{QStringLiteral("folder"), zip}, {QStringLiteral("paths"), QStringList{zip + QStringLiteral("/old.txt")}}};
+        QStringList ids;
+        for (const QVariant &v : actions.menu(onItem))
+            ids.append(v.toMap().value(QStringLiteral("id")).toString());
+        for (const char *id : {"cut", "copy", "rename", "delete", "properties"})
+            QVERIFY2(ids.contains(QLatin1String(id)), qPrintable(ids.join(u',')));
+        QVERIFY2(!ids.contains(QStringLiteral("trash")), qPrintable(ids.join(u','))); // a zip has no trash
+
+        QSignalSpy changed(b, &ArchiveBrowser::zipChanged);
+        actions.deleteForGood({zip + QStringLiteral("/gone.txt")});
+        QTRY_COMPARE(changed.count(), 1);
+        QTRY_VERIFY(b->changeable()); // listed again: a change while it reads is refused
+        QTRY_COMPARE(sorted(), (QStringList{QStringLiteral("keep"), QStringLiteral("old.txt")}));
+
+        actions.rename(zip + QStringLiteral("/old.txt"), QStringLiteral("new.txt"));
+        QTRY_COMPARE(changed.count(), 2);
+        QTRY_VERIFY(b->changeable()); // listed again: a change while it reads is refused
+        QTRY_COMPARE(sorted(), (QStringList{QStringLiteral("keep"), QStringLiteral("new.txt")}));
+
+        QSignalSpy renameFirst(&actions, &FileActions::changed);
+        actions.create(zip, true);
+        QTRY_COMPARE(changed.count(), 3);
+        QTRY_VERIFY(b->changeable()); // listed again: a change while it reads is refused
+        QTRY_COMPARE(sorted(), (QStringList{QStringLiteral("keep"), QStringLiteral("new.txt"), QStringLiteral("新建文件夹")}));
+        QTRY_COMPARE(renameFirst.count(), 1);
+        QCOMPARE(renameFirst.at(0).at(1).toStringList(), QStringList{QStringLiteral("新建文件夹")});
+        QVERIFY(renameFirst.at(0).at(2).toBool());
+
+        // from the disk into a folder of the zip; a name already there is asked about, as a copy's (Arke run.rs:173-176
+        // Keep both / Replace / Skip, edit.rs Clash): Esc changes nothing, 保留两者 puts it in under another name
+        const QString src = m_dir.filePath(QStringLiteral("put.txt"));
+        QFile f(src);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("put");
+        f.close();
+        actions.transfer({src}, zip + QStringLiteral("/keep"), false);
+        QTRY_COMPARE(changed.count(), 4);
+        QTRY_VERIFY(b->changeable()); // listed again: a change while it reads is refused
+        QVERIFY(QFileInfo::exists(src));
+        QSignalSpy notice(b, &ArchiveBrowser::notice);
+        const auto asked = [b] { return b->prompt().value(QStringLiteral("kind")).toString(); };
+        actions.transfer({src}, zip + QStringLiteral("/keep"), false);
+        QTRY_COMPARE(asked(), QStringLiteral("conflict"));
+        QCOMPARE(b->prompt().value(QStringLiteral("name")).toString(), QStringLiteral("put.txt"));
+        b->answerConflict(QStringLiteral("cancel"), false);
+        QVERIFY(b->prompt().isEmpty());
+        QTest::qWait(50);
+        QCOMPARE(changed.count(), 4);
+        actions.transfer({src}, zip + QStringLiteral("/keep"), false);
+        QTRY_COMPARE(asked(), QStringLiteral("conflict"));
+        b->answerConflict(QStringLiteral("keepBoth"), false);
+        QTRY_COMPARE(changed.count(), 5);
+        QTRY_VERIFY(b->changeable()); // listed again: a change while it reads is refused
+        QCOMPARE(notice.count(), 0);
+
+        // cut and paste inside it moves
+        actions.transfer({zip + QStringLiteral("/new.txt")}, zip + QStringLiteral("/keep"), true);
+        QTRY_COMPARE(changed.count(), 6);
+        QTRY_VERIFY(b->changeable()); // listed again: a change while it reads is refused
+        QTRY_COMPARE(sorted(), (QStringList{QStringLiteral("keep"), QStringLiteral("新建文件夹")}));
+        picker.navigate(zip + QStringLiteral("/keep"));
+        QTRY_COMPARE(sorted(), (QStringList{QStringLiteral("k.txt"), QStringLiteral("new.txt"), QStringLiteral("put (2).txt"),
+                                            QStringLiteral("put.txt")}));
+
+        // copy out of it: taken out where it is pasted
+        const QString out = m_dir.filePath(QStringLiteral("out"));
+        QDir().mkpath(out);
+        actions.transfer({zip + QStringLiteral("/keep/k.txt")}, out, false);
+        QTRY_VERIFY(QFileInfo::exists(out + QStringLiteral("/k.txt")));
+        QCOMPARE(readAll(out + QStringLiteral("/k.txt")), QByteArray("k"));
+
+        // the file changed behind the pane's back: refused, nothing written
+        QTest::qWait(20);
+        QFile z(zip);
+        QVERIFY(z.open(QIODevice::Append));
+        z.write("x");
+        z.close();
+        actions.deleteForGood({zip + QStringLiteral("/keep/k.txt")});
+        QTRY_COMPARE(notice.count(), 1);
+        QVERIFY2(notice.at(0).at(0).toString().contains(QStringLiteral("在打开之后被更改过")), qPrintable(notice.at(0).at(0).toString()));
+        picker.reject();
+    }
+
+    // an archive that cannot be changed (a zip under another name, found by its bytes) says why, and its menu has
+    // no rows that would change it (Arke menu/build.rs not_in_fixed_archive)
+    void fixedArchiveSaysWhy()
+    {
+        const QString clip = m_dir.filePath(QStringLiteral("fixed.mp4"));
+        QFile::remove(clip);
+        QVERIFY(QFile::copy(m_zip, clip));
+        Picker picker(m_dir.filePath(QStringLiteral("views-fixed.json")));
+        FileActions actions(nullptr);
+        connectArchiveEditing(actions);
+        picker.browse(clip);
+        QTRY_VERIFY(!picker.archive()->fixedReason().isEmpty());
+        QVERIFY(!picker.archive()->changeable());
+        QStringList ids;
+        for (const QVariant &v : actions.menu({{QStringLiteral("folder"), clip}, {QStringLiteral("paths"), QStringList{clip + QStringLiteral("/readme.txt")}}}))
+            ids.append(v.toMap().value(QStringLiteral("id")).toString());
+        QVERIFY2(ids.contains(QStringLiteral("copy")) && !ids.contains(QStringLiteral("cut")) && !ids.contains(QStringLiteral("rename"))
+                     && !ids.contains(QStringLiteral("delete")),
+                 qPrintable(ids.join(u',')));
+        picker.reject();
+    }
+
+    // the path bar (Arke path_edit.rs:224-229, enter.rs:42-48): `a.zip/` goes in whatever opens the type; `a.zip`
+    // opens as a double click does
+    void typedSeparatorGoesIn()
+    {
+        Picker picker(m_dir.filePath(QStringLiteral("views-typed.json")));
+        QStringList handed;
+        picker.setOpener([&handed](const QUrl &u) { handed.append(u.toLocalFile()); return true; });
+        const std::optional<DesktopApp> ark = DesktopApp{.id = QStringLiteral("org.kde.ark.desktop"), .mimeTypes = {QStringLiteral("application/zip")}};
+        picker.setDefaultApp([&ark](const QString &) { return ark; });
+        picker.browse(m_dir.path());
+        picker.navigateTyped(m_zip);
+        QCOMPARE(handed, QStringList{m_zip});
+        QCOMPARE(picker.folder(), m_dir.path());
+        picker.navigateTyped(m_zip + u'/');
+        QTRY_COMPARE(picker.folder(), m_zip);
+        QTRY_VERIFY(names(picker.files()).contains(QStringLiteral("readme.txt")));
+        picker.reject();
+    }
+
+    // an archive in the archive goes in from a copy, which can't be changed (Arke packed.rs:88-90, Unchangeable::Nested)
+    void nestedArchiveGoesInFixed()
+    {
+        const QString outer = m_dir.filePath(QStringLiteral("outer.zip"));
+        QFile in(m_zip);
+        QVERIFY(in.open(QIODevice::ReadOnly));
+        writeZip(outer, {{"inner.zip", in.readAll()}}, true);
+        Picker picker(m_dir.filePath(QStringLiteral("views-nested.json")));
+        picker.setDefaultApp({});
+        picker.setOpener([](const QUrl &) { return true; });
+        picker.browse(m_dir.path());
+        QCOMPARE(picker.accept({outer}), QStringLiteral("navigated"));
+        QTRY_VERIFY(names(picker.files()).contains(QStringLiteral("inner.zip")));
+        picker.accept({outer + QStringLiteral("/inner.zip")});
+        QTRY_VERIFY(picker.folder().endsWith(QStringLiteral("inner.zip")) && picker.folder() != outer + QStringLiteral("/inner.zip"));
+        QTRY_VERIFY(names(picker.files()).contains(QStringLiteral("readme.txt")));
+        QVERIFY(!picker.archive()->changeable());
+        QVERIFY2(picker.archive()->fixedReason().contains(QStringLiteral("另一个压缩文件")), qPrintable(picker.archive()->fixedReason()));
+        picker.reject();
+    }
+
+    // each pane has its own browser (a split window): two archives at once, each menu acting on its own pane
+    void twoPanesTwoArchives()
+    {
+        Picker picker(m_dir.filePath(QStringLiteral("views-panes.json")));
+        picker.setDefaultApp({});
+        FolderModel otherFiles;
+        ArchiveBrowser other(&otherFiles);
+        picker.browse(m_dir.path());
+        QCOMPARE(picker.accept({m_zip}), QStringLiteral("navigated"));
+        const QString second = m_dir.filePath(QStringLiteral("second.zip"));
+        writeZip(second, {{"only.txt", "1"}}, true);
+        other.show(second);
+        QTRY_COMPARE(names(&otherFiles), QStringList{QStringLiteral("only.txt")});
+        QTRY_COMPARE(picker.files()->rowCount(), 3);
+        QCOMPARE(ArchiveBrowser::forFolder(m_zip), picker.archive());
+        QCOMPARE(ArchiveBrowser::forFolder(second), &other);
+        QCOMPARE(ArchiveBrowser::holding(second + QStringLiteral("/only.txt")), &other);
+        // the same archive in both panes, at two places
+        other.show(m_zip + QStringLiteral("/CG"));
+        QTRY_COMPARE(names(&otherFiles), QStringList{QStringLiteral("a.txt")});
+        QCOMPARE(ArchiveBrowser::forFolder(m_zip + QStringLiteral("/CG")), &other);
+        QCOMPARE(ArchiveBrowser::forFolder(m_zip), picker.archive());
         picker.reject();
     }
 

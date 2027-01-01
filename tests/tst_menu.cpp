@@ -195,14 +195,24 @@ private slots:
         const MenuItemInfo inner{zip + QStringLiteral("/CG/a.png"), QStringLiteral("image/png"), false};
         MenuContext c = context(zip + QStringLiteral("/CG"), {inner});
         c.inArchive = true;
-        // the items are not files: only open and the archive's own rows
-        QCOMPARE(ids(f.registry.build(c)), (QStringList{QStringLiteral("open"), QStringLiteral("-"), QStringLiteral("archive.extractSelected")}));
-        QCOMPARE(f.registry.build(c).last().text, QStringLiteral("解压选中的 1 项"));
+        const QString sep = QStringLiteral("-");
+        // the items are not files: open, the archive's own rows, then what reads them (copy out, path through it, properties)
+        QCOMPARE(ids(f.registry.build(c)), (QStringList{QStringLiteral("open"), sep, QStringLiteral("archive.extractSelected"), sep,
+                                                        QStringLiteral("copy"), QStringLiteral("copyPath"), sep, QStringLiteral("properties")}));
+        QCOMPARE(f.registry.build(c).at(2).text, QStringLiteral("解压选中的 1 项"));
         QVERIFY(!f.registry.trigger(QStringLiteral("trash"), c));
+        QVERIFY(!f.registry.trigger(QStringLiteral("rename"), c)); // a zip that can't change: no InZip rows
         MenuContext empty = context(zip, {});
         empty.inArchive = true;
-        QCOMPARE(ids(f.registry.build(empty)), (QStringList{QStringLiteral("selectAll"), QStringLiteral("invertSelection"), QStringLiteral("-"),
-                                                            QStringLiteral("sortBy"), QStringLiteral("showHidden")}));
+        QCOMPARE(ids(f.registry.build(empty)), (QStringList{QStringLiteral("copyPath"), sep, QStringLiteral("selectAll"), QStringLiteral("invertSelection"),
+                                                            sep, QStringLiteral("sortBy"), QStringLiteral("showHidden"), sep, QStringLiteral("properties")}));
+        // a zip that can change (MenuWhere::InZip): cut, rename and delete too, but still no trash
+        MenuContext zc = c;
+        zc.archiveChangeable = true;
+        zc.folderWritable = true;
+        QCOMPARE(ids(f.registry.build(zc)), (QStringList{QStringLiteral("open"), sep, QStringLiteral("archive.extractSelected"), sep,
+                                                         QStringLiteral("cut"), QStringLiteral("copy"), QStringLiteral("copyPath"), sep,
+                                                         QStringLiteral("rename"), QStringLiteral("delete"), sep, QStringLiteral("properties")}));
         // and on disk the archive row stays out
         QVERIFY(!find(f.registry.build(context(d.path(), {{zip, QStringLiteral("application/zip"), false}})), QStringLiteral("archive.extractSelected")));
     }

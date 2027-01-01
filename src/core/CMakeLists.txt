@@ -17,7 +17,7 @@ add_library(erabucore STATIC
     FolderWorker.cpp FolderWorker.h
     HideRules.cpp HideRules.h
     IconTheme.cpp IconTheme.h
-    Integration.cpp Integration.h integration.qrc
+    Integration.cpp Integration.h integration.qrc ArchiveDefaults.cpp ArchiveDefaults.h
     MenuRegistry.cpp MenuRegistry.h
     MimeApps.cpp MimeApps.h
     Mounts.cpp Mounts.h
@@ -32,6 +32,9 @@ add_library(erabucore STATIC
     ThumbnailCache.cpp ThumbnailCache.h
     Trash.cpp Trash.h
     ViewStore.cpp ViewStore.h
+    ZipEdit.cpp ZipEdit.h
+    ArchiveNames.cpp ArchiveNames.h
+    PeerFolder.cpp PeerFolder.h
     archive/ArchiveEngine.h archive/ArchiveWriter.h archive/Internal.h
     archive/Codec.cpp archive/Detect.cpp archive/Engine.cpp archive/Jobs.cpp archive/Libarchive.cpp archive/Marker.cpp
     archive/Crypto.cpp archive/Probe.cpp archive/SevenZip.cpp archive/SevenZipCheck.cpp archive/Sniff.cpp archive/Vault.cpp archive/ArchiveWriter.cpp

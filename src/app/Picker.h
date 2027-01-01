@@ -10,6 +10,7 @@
 #include "ListColumns.h"
 #include "TagColors.h"
 #include "Session.h"
+#include "MimeApps.h"
 #include "ViewStore.h"
 
 #include <QElapsedTimer>
@@ -68,6 +69,9 @@ class Picker : public PickerHost
     // session_state.rs:191); the path bar shows the first 20 (path_bar.rs:138)
     Q_PROPERTY(QStringList recentLocations READ recentLocations NOTIFY recentLocationsChanged)
     Q_PROPERTY(bool showHidden READ showHidden WRITE setShowHidden NOTIFY showHiddenChanged)
+    // Arke's "Open archives as folders" (Settings › Browsing): a double click goes into an archive even when another
+    // program is the default for its type
+    Q_PROPERTY(bool archivesAsFolders READ archivesAsFolders WRITE setArchivesAsFolders NOTIFY archivesAsFoldersChanged)
     Q_PROPERTY(bool systemDark READ systemDark CONSTANT)
     Q_PROPERTY(QString homePath READ homePath CONSTANT)
     Q_PROPERTY(double lastOpenMs READ lastOpenMs NOTIFY shown)
@@ -75,6 +79,8 @@ class Picker : public PickerHost
 public:
     enum class Role { Pick, Browse };
     using Opener = std::function<bool(const QUrl &)>;
+    // the default program for a MIME type, as the desktop's lists say (MimeApps::defaultFor)
+    using DefaultApp = std::function<std::optional<DesktopApp>(const QString &mime)>;
 
     // not default constructible, so QML takes the instance main() made through create()
     explicit Picker(const QString &viewStoreFile, QObject *parent = nullptr);
@@ -93,6 +99,10 @@ public:
     void browse(const QString &path);
     // how Browse opens files (default QDesktopServices::openUrl; tests swap it)
     void setOpener(Opener open) { m_open = std::move(open); }
+    void setDefaultApp(DefaultApp f) { m_defaultApp = std::move(f); }
+    // opening this archive goes into it (Arke enter.rs opens_here): the switch is on, the default program for its
+    // type is HX-Erabu, a file manager (it opens folders too) or none; else the default program gets it
+    bool opensHere(const QString &archive) const;
 
     Role role() const { return m_role; }
     bool active() const { return m_id != 0 || m_role == Role::Browse; }
@@ -130,11 +140,17 @@ public:
     QStringList recentLocations() const { return m_store.recentLocations(); }
     bool showHidden() const { return m_files.showHidden(); }
     void setShowHidden(bool on);
+    bool archivesAsFolders() const { return m_store.pref(QStringLiteral("archivesAsFolders")); }
+    void setArchivesAsFolders(bool on);
     bool systemDark() const;
     QString homePath() const;
     double lastOpenMs() const { return m_lastOpenMs; }
 
     Q_INVOKABLE void navigate(const QString &path);
+    // what the path bar was given (Arke path_edit.rs:224-229, enter.rs:42-48): an archive on the disk typed with a
+    // separator behind it (`a.zip/`) is gone into whatever opens the type; typed without one it opens as a double
+    // click opens it (into it when it opens here, else with its program); anything else as navigate()
+    Q_INVOKABLE void navigateTyped(const QString &typed);
     // a click on a sidebar heading folds the section to it or opens it again, remembered (Arke sections.rs:137)
     Q_INVOKABLE void toggleSection(const QString &section);
     Q_INVOKABLE void back();
@@ -178,6 +194,7 @@ signals:
     void collapsedSectionsChanged();
     void showHiddenChanged();
     void recentLocationsChanged();
+    void archivesAsFoldersChanged();
     void shown(double ms);
     void reveal(const QString &path); // select this entry once the folder lists
     void opened(const QStringList &paths); // browsing: files handed to their default app
@@ -201,6 +218,7 @@ private:
     quint64 m_id = 0;
     Role m_role = Role::Pick;
     Opener m_open;
+    DefaultApp m_defaultApp;
     PickRequest m_req;
     int m_filter = -1;
     QString m_name;

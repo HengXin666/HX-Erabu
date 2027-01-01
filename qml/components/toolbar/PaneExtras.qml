@@ -12,6 +12,8 @@ RowLayout {
     signal vaultRequested()
     spacing: 4
 
+    // the pane's "解压" button inside an archive (Arke context_bar.rs:287-299 extract_button; qml/components/archive)
+    ExtractAllButton { browser: Picker.browsing ? Picker.archive : null }
     Icon {
         // inside an encrypted archive: locked until a password is known, open once it is
         visible: Picker.archive.active && Picker.archive.encrypted
@@ -44,9 +46,25 @@ RowLayout {
         onClicked: extras.vaultRequested()
     }
     IconButton {
+        id: settingsButton
         visible: Picker.browsing
         iconName: "settings"
-        tip: qsTr("自定义命令")
-        onClicked: extras.settingsRequested()
+        tip: qsTr("设置")
+        onClicked: settingsMenu.popup(settingsButton, 0, settingsButton.height)
+        // HX-Erabu has no settings window yet: Arke's Settings › Browsing switch (enter.rs:7-8, #2069) sits here,
+        // with its words, beside the user's commands
+        Menu {
+            id: settingsMenu
+            model: [{ id: "archivesAsFolders", text: qsTr("把压缩文件作为文件夹打开"), shortcut: qsTr("即使默认由其他程序打开"),
+                      icon: "package", checkable: true, checked: Picker.archivesAsFolders },
+                    { separator: true },
+                    { id: "commands", text: qsTr("自定义命令…"), icon: "square-terminal" }]
+            onTriggered: id => {
+                if (id === "archivesAsFolders")
+                    Picker.archivesAsFolders = !Picker.archivesAsFolders;
+                else if (id === "commands")
+                    extras.settingsRequested();
+            }
+        }
     }
 }

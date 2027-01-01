@@ -6,10 +6,12 @@
 
 #include "archive/ArchiveEngine.h"
 
+#include <QDateTime>
 #include <QHash>
 #include <QList>
 #include <QString>
 
+#include <algorithm>
 #include <functional>
 #include <optional>
 
@@ -36,6 +38,21 @@ public:
     // the direct children of a folder ("" = root); made-up folders have index -1
     QList<archive::Entry> children(const QString &dir) const;
     bool isDir(const QString &inner) const;
+    // what the archive says of these items, as one (Arke archive_fs.rs ItemFacts): sizes summed over everything
+    // below a folder, packed -1 when not known for all of it, the files and folders below (a folder itself not
+    // counted), whether anything needs the password, the newest modification
+    struct Facts
+    {
+        qint64 size = 0;
+        qint64 packed = 0;
+        qint64 files = 0;
+        qint64 dirs = 0;
+        bool encrypted = false;
+        QDateTime modified;
+        // the part of the size compression saves, in percent; -1 without a packed size or for nothing
+        int savedPercent() const { return packed < 0 || size <= 0 ? -1 : int((std::max<qint64>(0, size - packed) * 100) / size); }
+    };
+    Facts facts(const QStringList &inner) const;
     const archive::Entry *file(const QString &inner) const;
     // the Entry::index values that extract these paths: a file's own, a folder's (when listed) and everything
     // under it (made-up folders have no index of their own); sorted, no duplicates

@@ -3,8 +3,10 @@
 //   MIME type, by its name, or, for a disguised one (a playable mp4 that carries a 7z), by the engine's quick detect.
 //   DetectCache keeps that answer per file (size + time), so a menu never waits on a read: a file not measured yet
 //   gets a few milliseconds, and when its read takes longer the menu opens without the rows and the next one has them.
+// - on disk, in a split window: 解压到另一个窗格 (Arke #1501).
 // - inside an archive (MenuAction::where InArchive): 预览, 解压选中的到包旁边, 解压选中的到…, and on empty space
-//   整个包解压到包旁边 / 到 “<包名>/”. The file manager's own rows that need real files stay out there.
+//   解压到“<包名>/”. The file manager's own rows that need real files stay out there; in a zip that can be changed
+//   剪切 / 粘贴 / 删除 / 重命名 / 新建 show (MenuWhere::InZip) and connectArchiveEditing() sends them here.
 #pragma once
 
 #include "MenuRegistry.h"
@@ -18,6 +20,7 @@
 namespace erabu {
 
 class ArchiveBrowser;
+class FileActions;
 
 class DetectCache : public QObject
 {
@@ -50,7 +53,11 @@ QStringList archiveMimeTypes();
 // first, then the whole-file scan for what it leaves out (a rar after a jpg). Reads files: call it from a worker
 QStringList findHiddenArchives(const QStringList &files);
 
-// registers the rows; browser and cache outlive the registry's use (main()'s)
-void addArchiveActions(MenuRegistry &registry, ArchiveBrowser &browser, DetectCache &cache);
+// registers the rows; each acts on the pane it was asked in (ArchiveBrowser::forFolder); cache outlives the registry's
+// use (main()'s)
+void addArchiveActions(MenuRegistry &registry, DetectCache &cache);
+// FileActions' copy, paste, delete, rename and new inside archives go to the pane's ArchiveBrowser
+void connectArchiveEditing(FileActions &actions);
+// the split view's other pane: PeerFolder.h
 
 } // namespace erabu

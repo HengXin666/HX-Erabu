@@ -3,6 +3,7 @@
 // 记入密码本, and qml/CompressDialog.qml on its own (format switches, the request it sends). ERABU_SHOT_DIR set: the
 // dialog is also saved as compress-dialog-{light,dark}.png (7z) and compress-dialog-zip-{light,dark}.png (offscreen).
 #include "CompressActions.h"
+#include "PeerFolder.h"
 #include "FileActions.h"
 
 #include <HxUi/HxUi.h>
@@ -97,6 +98,22 @@ private slots:
         QVERIFY(many.contains(QStringLiteral("archive.compressZip")));
         QVERIFY(!ids(m_actions->menu(view(m_folder, {}))).contains(QStringLiteral("archive.compressZip")));
         QVERIFY(!ids(m_actions->menu(view(QStringLiteral("recent:///"), {m_folder + QStringLiteral("/照片.jpg")}))).contains(QStringLiteral("archive.compressZip")));
+        // Arke's words and name (menu/build.rs:934-945, zip_stem_for_targets): one item by its own name, several in the
+        // folder shown by the folder's
+        const auto text = [this](const QStringList &paths, const QString &id) {
+            for (const QVariant &v : m_actions->menu(view(m_folder, paths)))
+                if (v.toMap().value(QStringLiteral("id")).toString() == id)
+                    return v.toMap().value(QStringLiteral("text")).toString();
+            return QString();
+        };
+        QCOMPARE(text({m_folder + QStringLiteral("/照片.jpg")}, QStringLiteral("archive.compressZip")), QStringLiteral("压缩为“照片.zip”"));
+        QCOMPARE(text({m_folder + QStringLiteral("/照片.jpg"), m_folder + QStringLiteral("/sub")}, QStringLiteral("archive.compressZip")),
+                 QStringLiteral("压缩为“%1.zip”").arg(QFileInfo(m_folder).fileName()));
+        // a split window: the zip can go to the other pane (Arke #1501)
+        QVERIFY(!one.contains(QStringLiteral("archive.compressToPeer")));
+        setPeerFolderLookup([this](const QString &) { return m_folder + QStringLiteral("/sub"); });
+        QVERIFY(ids(m_actions->menu(view(m_folder, {m_folder + QStringLiteral("/照片.jpg")}))).contains(QStringLiteral("archive.compressToPeer")));
+        setPeerFolderLookup({});
     }
 
     void quickZipLandsBesideAndKeepsBoth()

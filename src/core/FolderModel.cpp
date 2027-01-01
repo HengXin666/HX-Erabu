@@ -197,8 +197,10 @@ QVariant FolderModel::data(const QModelIndex &index, int role) const
     case CompactRole: return !lazy(row).thumbable;
     case PackedTextRole: return e->isDir || e->packed < 0 ? QString() : sizeText(e->packed);
     case RatioTextRole:
-        return e->isDir || e->packed < 0 || e->size <= 0 ? QString()
-                                                          : QString::number(qRound(100.0 * double(e->packed) / double(e->size))) + u'%';
+        // what compressing saves, as Arke's (and File Explorer's) "Ratio" column has it (Arke archive_fs.rs saved_percent)
+        return e->isDir || e->packed < 0 || e->size <= 0
+                   ? QString()
+                   : QString::number((std::max<qint64>(0, e->size - e->packed) * 100) / e->size) + u'%';
     case LockedRole: return e->locked;
     default: return {};
     }
