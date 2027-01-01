@@ -264,7 +264,8 @@ void addStandardActions(MenuRegistry &r, const StandardMenuHooks &hooks)
          .where = MenuWhere::OnDisk | MenuWhere::InZip, .button = true});
     add({.id = id(action::Trash), .group = MenuGroup::Actions, .order = 3, .targets = kAnyItem, .enabled = writableItems, .button = true});
     // a zip has no trash: there the key deletes for good, asking first (Arke ops.rs delete_paths)
-    add({.id = id(action::Delete), .targets = kAnyItem, .danger = true, .enabled = writableItems, .where = MenuWhere::OnDisk | MenuWhere::InZip, .inMenu = false});
+    add({.id = id(action::Delete), .group = MenuGroup::Actions, .order = 3, .targets = kAnyItem, .danger = true, .enabled = writableItems,
+         .where = MenuWhere::OnDisk | MenuWhere::InZip, .inMenu = false, .button = true, .listedWhere = MenuWhere::InZip});
     // HX-Erabu's batch rename dialog: its own key (Ctrl+F2 in FileUi), no row
     add({.id = id(action::RenameMany), .text = tr("批量重命名…"), .icon = QStringLiteral("text-cursor-input"), .targets = T(MenuTarget::Multi),
          .enabled = writableItems, .inMenu = false});

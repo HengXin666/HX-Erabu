@@ -165,7 +165,10 @@ QList<MenuEntry> MenuRegistry::build(const MenuContext &context) const
     const bool empty = context.target == MenuTarget::Empty;
     QList<Placed> shown;
     for (const MenuAction &a : m_actions) {
-        if (a.inMenu && applies(a, context)) {
+        const quint8 here = !context.inArchive ? MenuWhere::OnDisk
+                            : context.archiveChangeable ? quint8(MenuWhere::InArchive | MenuWhere::InZip)
+                                                        : MenuWhere::InArchive;
+        if ((a.inMenu || (a.listedWhere & here)) && applies(a, context)) {
             auto [group, order] = empty && a.onEmpty ? *a.onEmpty : std::pair{a.group, a.order};
             // on empty space a row without a place of its own there goes to the empty menu's section like its own
             if (empty && !a.onEmpty)

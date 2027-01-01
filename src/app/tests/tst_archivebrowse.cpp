@@ -404,8 +404,11 @@ private slots:
         // the menu in a zip has the rows that change it (MenuWhere::InZip)
         const QVariantMap onItem{{QStringLiteral("folder"), zip}, {QStringLiteral("paths"), QStringList{zip + QStringLiteral("/old.txt")}}};
         QStringList ids;
-        for (const QVariant &v : actions.menu(onItem))
+        for (const QVariant &v : actions.menu(onItem)) {
             ids.append(v.toMap().value(QStringLiteral("id")).toString());
+            for (const QVariant &b : v.toMap().value(QStringLiteral("buttons")).toList()) // the icon row's buttons
+                ids.append(b.toMap().value(QStringLiteral("id")).toString());
+        }
         for (const char *id : {"cut", "copy", "rename", "delete", "properties"})
             QVERIFY2(ids.contains(QLatin1String(id)), qPrintable(ids.join(u',')));
         QVERIFY2(!ids.contains(QStringLiteral("trash")), qPrintable(ids.join(u','))); // a zip has no trash
@@ -499,8 +502,11 @@ private slots:
         QTRY_VERIFY(!picker.archive()->fixedReason().isEmpty());
         QVERIFY(!picker.archive()->changeable());
         QStringList ids;
-        for (const QVariant &v : actions.menu({{QStringLiteral("folder"), clip}, {QStringLiteral("paths"), QStringList{clip + QStringLiteral("/readme.txt")}}}))
+        for (const QVariant &v : actions.menu({{QStringLiteral("folder"), clip}, {QStringLiteral("paths"), QStringList{clip + QStringLiteral("/readme.txt")}}})) {
             ids.append(v.toMap().value(QStringLiteral("id")).toString());
+            for (const QVariant &b : v.toMap().value(QStringLiteral("buttons")).toList()) // the icon row's buttons
+                ids.append(b.toMap().value(QStringLiteral("id")).toString());
+        }
         QVERIFY2(ids.contains(QStringLiteral("copy")) && !ids.contains(QStringLiteral("cut")) && !ids.contains(QStringLiteral("rename"))
                      && !ids.contains(QStringLiteral("delete")),
                  qPrintable(ids.join(u',')));

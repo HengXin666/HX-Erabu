@@ -287,6 +287,7 @@ private slots:
         QVERIFY(find(inZip, QStringLiteral("cut")));
         QVERIFY(find(inZip, QStringLiteral("rename")));
         QVERIFY(!find(inZip, QStringLiteral("trash")));
+        QVERIFY(find(inZip, QStringLiteral("delete"))); // the icon row's 删除 deletes for good there
         QVERIFY(f.registry.trigger(QStringLiteral("delete"), zc));
         QVERIFY(!f.registry.trigger(QStringLiteral("trash"), zc));
         // and on disk the archive row stays out

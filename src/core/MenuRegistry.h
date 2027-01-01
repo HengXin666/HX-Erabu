@@ -165,6 +165,9 @@ struct MenuAction
     bool inMenu = true;
     // a button of the icon row (MenuGroup::Actions), not a row
     bool button = false;
+    // MenuWhere flags where a key-only action (inMenu false) is listed after all: 永久删除 is the icon row's 删除 in a
+    // zip, which has no trash (Arke menu/build.rs archive_menu, ops.rs delete_paths)
+    quint8 listedWhere = 0;
     // the Arke entry and access.* name of its row; unset: what MenuEntries says of its id
     QString entry;
     QString access;

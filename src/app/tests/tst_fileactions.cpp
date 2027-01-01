@@ -183,6 +183,13 @@ private slots:
         a.undo();
         QVERIFY(waitJobs(a, changed, before + 1));
         QTRY_VERIFY(!QFileInfo::exists(file));
+        // leave the trash as it was for the tests after this one
+        QTRY_VERIFY(!QDir(Trash::homeTrash() + QStringLiteral("/files")).entryList({QStringLiteral("restored*")}, QDir::Files).isEmpty());
+        for (const QString &sub : {QStringLiteral("/files"), QStringLiteral("/info")}) {
+            QDir dir(Trash::homeTrash() + sub);
+            for (const QString &n : dir.entryList({QStringLiteral("restored*")}, QDir::Files))
+                dir.remove(n);
+        }
     }
 
     void renameNewTrashAndUndo()
