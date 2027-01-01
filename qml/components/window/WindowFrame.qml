@@ -159,7 +159,7 @@ Item {
             homePath: Picker.homePath
             inUse: frame.panes.activeSide === side
             completer: typed => Picker.complete(typed)
-            onNavigateRequested: p => { frame.panes.activateSide(side); Picker.navigate(p); }
+            onNavigateRequested: p => { frame.panes.activateSide(side); if (p.length > 1 && p.endsWith("/")) Picker.navigateTyped(p); else Picker.navigate(p); }
             onUpRequested: { frame.panes.activateSide(side); Picker.up(); }
         }
     }

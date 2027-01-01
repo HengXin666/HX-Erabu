@@ -97,7 +97,10 @@ Picker::Picker(const QString &viewStoreFile, QObject *parent)
     });
 }
 
-Picker::~Picker() = default;
+Picker::~Picker()
+{
+    setPeerFolderLookup({}); // the lookup asks this window's sides
+}
 
 void Picker::setInstance(Picker *p)
 {
