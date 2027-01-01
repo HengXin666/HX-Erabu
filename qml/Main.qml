@@ -197,6 +197,11 @@ AppWindow {
     Shortcut { sequence: "Ctrl+Shift+F"; onActivated: { searchCtl.focusSearch(); titleRow.searchBox.focusField(); } }
     Shortcut { sequence: "Alt+S"; enabled: Picker.browsing; onActivated: { searchCtl.toggleMode(); titleRow.searchBox.focusField(); } }
     Shortcut { sequence: "Ctrl+B"; onActivated: win.sidebarShown = !win.sidebarShown }
+    // F6 / Shift+F6: list, sidebar, path bar, the pane row, search (commands.rs:303-312; components/toolbar/RegionFocus.qml)
+    RegionFocus { id: regions; paneState: paneBarState; list: view.item; sidebar: places; sidebarShown: win.sidebarShown
+                  paneRow: paneRow; pathModel: pathBar; searchBox: titleRow.searchBox }
+    Shortcut { sequence: "F6"; onActivated: regions.step(true, win.activeFocusItem) }
+    Shortcut { sequence: "Shift+F6"; onActivated: regions.step(false, win.activeFocusItem) }
     Shortcut { sequence: "Alt+Up"; enabled: !titleRow.searchBox.typing && !nameField.activeFocus && !pathBar.editing; onActivated: Picker.up() }
     // Backspace goes up only from the files, as Arke's FileList binding
     Shortcut { sequence: "Backspace"; enabled: !!view.item && view.item.activeFocus && view.item.renameIndex < 0; onActivated: Picker.up() }
@@ -280,6 +285,8 @@ AppWindow {
             onShowHiddenToggled: Picker.showHidden = !Picker.showHidden
             onPreviewToggleRequested: win.previewToggleRequested()
             onSplitToggleRequested: win.splitToggleRequested()
+            onMoreRequested: (x, y) => fileUi.popupPaths(fileUi.paths(), x, y)
+            onEscaped: if (view.item) view.item.forceActiveFocus()
             pathBox.onNewTabRequested: (p, activate) => win.newTabRequested(p, activate)
             pathBox.onFolderMenuRequested: (p, x, y) => fileUi.popupPaths([p], x, y)
             pathBox.onFilesDropped: (p, urls, action) => FileActions.transfer(urls.map(u => decodeURIComponent(u.toString().replace(/^file:\/\//, ""))), p, action === Qt.MoveAction)

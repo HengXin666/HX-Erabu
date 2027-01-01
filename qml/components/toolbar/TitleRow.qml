@@ -97,7 +97,14 @@ Item {
     SearchBox {
         id: box
         search: row.search
-        width: Math.min(Math.max(row.width * row.searchShare, row.searchMin), row.searchMax, row.width - lead.width - 24)
+        // at rest 45 % of the row between its limits; while typing it grows with its text into the row's empty space,
+        // never over the buttons (layout.rs:526 `search_width`), easing over when it starts or stops (top_bar.rs:345)
+        readonly property real room: row.width - lead.width - 24
+        readonly property real rest: Math.min(Math.max(row.width * row.searchShare, row.searchMin), row.searchMax)
+        width: Math.min(typing ? Math.max(contentWidth, rest) : rest, room)
+        onTypingChanged: slide.restart()
+        Timer { id: slide; interval: Theme.durBase + 20 }
+        Behavior on width { enabled: slide.running; NumberAnimation { duration: Theme.durBase; easing.type: Easing.OutCubic } }
         // centred on the row, kept clear of the buttons before it (top_bar.rs:446-451)
         x: Math.max(lead.width + 12, (row.width - width) / 2)
         anchors.verticalCenter: parent.verticalCenter

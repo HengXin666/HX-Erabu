@@ -392,6 +392,55 @@ bool SearchQuery::nameMatches(const QString &name) const
     return std::any_of(spelled.cbegin(), spelled.cend(), all);
 }
 
+namespace {
+
+bool isShortAscii(const QString &term)
+{
+    if (term.size() > 2)
+        return false;
+    return std::all_of(term.cbegin(), term.cend(), [](QChar c) { return c.unicode() < 0x80; });
+}
+
+// the term's characters in order somewhere in `text`, case ignored (nucleo's fuzzy match, without its score)
+bool inOrder(const QString &text, const QString &term)
+{
+    qsizetype at = 0;
+    for (QChar c : term) {
+        const QChar folded = c.toCaseFolded();
+        while (at < text.size() && text.at(at).toCaseFolded() != folded)
+            ++at;
+        if (at == text.size())
+            return false;
+        ++at;
+    }
+    return true;
+}
+
+} // namespace
+
+bool SearchQuery::hasSimilar() const
+{
+    return std::any_of(m_terms.cbegin(), m_terms.cend(), [](const QString &t) { return !isShortAscii(t); });
+}
+
+bool SearchQuery::similarMatches(const QString &name) const
+{
+    if (!hasSimilar() || nameMatches(name))
+        return false;
+    auto fuzzy = [this](const QString &text) {
+        for (const QString &t : m_terms)
+            if (isShortAscii(t) ? !text.contains(t, Qt::CaseInsensitive) : !inOrder(text, t))
+                return false;
+        return true;
+    };
+    if (fuzzy(name))
+        return true;
+    if (!pinyin::hasHan(name))
+        return false;
+    const QStringList spelled = pinyin::spellings(name);
+    return std::any_of(spelled.cbegin(), spelled.cend(), fuzzy);
+}
+
 bool SearchQuery::accepts(const QString &name, bool isDir, qint64 size, qint64 modified) const
 {
     if ((m_kind == Kind::File && isDir) || (m_kind == Kind::Folder && !isDir))

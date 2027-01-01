@@ -68,12 +68,12 @@ void SubfolderSearch::stop()
     m_running = false;
 }
 
-quint64 SubfolderSearch::start(const QString &root, bool showHidden, const QString &queryText)
+quint64 SubfolderSearch::start(const QString &root, bool showHidden, const QString &queryText, bool similar)
 {
     stop();
     const quint64 gen = ++m_gen;
     const SearchQuery query = SearchQuery::parse(queryText);
-    if (query.isEmpty() || root.isEmpty()) {
+    if (query.isEmpty() || root.isEmpty() || (similar && !query.hasSimilar())) {
         emit done(gen, false, false);
         return gen;
     }
@@ -83,7 +83,7 @@ quint64 SubfolderSearch::start(const QString &root, bool showHidden, const QStri
     QPointer<SubfolderSearch> self(this);
     const QString base = QDir::cleanPath(root);
     ++s_live;
-    m_thread = QThread::create([self, walk, gen, base, showHidden, query] {
+    m_thread = QThread::create([self, walk, gen, base, showHidden, query, similar] {
         struct Live { ~Live() { --s_live; } } live;
         auto send = [&](QList<SearchHit> &batch) {
             if (batch.isEmpty() || walk->cancel || !QCoreApplication::instance())
@@ -128,7 +128,7 @@ quint64 SubfolderSearch::start(const QString &root, bool showHidden, const QStri
                 // no symbolic link is entered (core/src/search.rs:7-8)
                 if (isDir && !fi.isSymLink())
                     dirs.enqueue(fi.absoluteFilePath());
-                if (!query.nameMatches(name) || cancelled())
+                if (!(similar ? query.similarMatches(name) : query.nameMatches(name)) || cancelled())
                     continue; // the name decides first: no stat for the size and date of a name that does not match
                 const qint64 size = isDir ? 0 : fi.size();
                 const qint64 modified = fi.lastModified().isValid() ? fi.lastModified().toSecsSinceEpoch() : 0;

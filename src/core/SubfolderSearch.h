@@ -35,8 +35,9 @@ public:
 
     static constexpr int maxHits = 5000;
 
-    // walks `root` for `query` (SearchQuery syntax); an empty query walks nothing
-    quint64 start(const QString &root, bool showHidden, const QString &query);
+    // walks `root` for `query` (SearchQuery syntax); an empty query walks nothing. `similar`: the names that only
+    // match fuzzily instead (SearchQuery::similarMatches, Arke's "相近结果")
+    quint64 start(const QString &root, bool showHidden, const QString &query, bool similar = false);
     void stop();
     bool running() const { return m_running; }
     quint64 generation() const { return m_gen; }

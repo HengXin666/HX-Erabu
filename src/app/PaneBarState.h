@@ -29,6 +29,16 @@ class PaneBarState : public QObject
     Q_PROPERTY(bool showPaste READ showPaste NOTIFY changed)
     Q_PROPERTY(bool showNewFolder READ showNewFolder NOTIFY changed)
     Q_PROPERTY(QStringList actions READ actions NOTIFY changed)         // the row's buttons, in the order drawn
+    // how the row gives way (explorer/fold.rs): the row's width, what never folds (Up, the divider, the view options,
+    // the preview and split toggles, the app's own buttons, margins), one button and the Sort button as drawn
+    Q_PROPERTY(qreal rowWidth MEMBER m_rowWidth NOTIFY changed)
+    Q_PROPERTY(qreal fixedWidth MEMBER m_fixedWidth NOTIFY changed)
+    Q_PROPERTY(qreal buttonWidth MEMBER m_buttonWidth NOTIFY changed)
+    Q_PROPERTY(qreal sortWidth MEMBER m_sortWidth NOTIFY changed)
+    Q_PROPERTY(qreal gap MEMBER m_gap NOTIFY changed)
+    Q_PROPERTY(QStringList shownActions READ shownActions NOTIFY changed) // `actions` less those folded into "⋯"
+    Q_PROPERTY(bool sortFolded READ sortFolded NOTIFY changed)
+    Q_PROPERTY(bool moreShown READ moreShown NOTIFY changed)
 
 public:
     explicit PaneBarState(QObject *parent = nullptr);
@@ -38,12 +48,30 @@ public:
     bool showPaste() const;
     bool showNewFolder() const;
     QStringList actions() const;
+    QStringList shownActions() const { return fold().shown; }
+    bool sortFolded() const { return fold().sortFolded; }
+    bool moreShown() const { return fold().more; }
+
+    // fold.rs:41-55 `path_bar_width`: the share of the row the path bar keeps, 40 % between 240 and 520
+    static qreal pathBarWidth(qreal row);
+
+    // F6 / Shift+F6 (workspace/sidebar_keys.rs:569 `step_region`, Region::ORDER at :1095): the part of the window the
+    // keyboard goes to from `now` ("list" | "sidebar" | "pathBar" | "toolbar" | "search"), skipping the sidebar when
+    // it is hidden; Erabu has no tag corner or error toast to stop at
+    Q_INVOKABLE static QString nextRegion(const QString &now, bool forward, bool sidebarShown);
 
 signals:
     void changed();
 
 private:
+    struct Fold
+    {
+        QStringList shown;
+        bool sortFolded = false;
+        bool more = false;
+    };
     bool listsFolder() const;
+    Fold fold() const;
 
     QString m_folder;
     int m_selection = 0;
@@ -51,6 +79,11 @@ private:
     bool m_inArchive = false;
     bool m_clipboard = false;
     bool m_peer = false;
+    qreal m_rowWidth = 0;
+    qreal m_fixedWidth = 0;
+    qreal m_buttonWidth = 32;
+    qreal m_sortWidth = 46;
+    qreal m_gap = 4;
 };
 
 } // namespace erabu

@@ -4,7 +4,8 @@
 // subfolders, a blank end that starts typing (Ctrl+L, Alt+D), and the ⌄ at its end with the recent locations (Alt+↓,
 // F4). Typing shows the matching folders under it: ↑↓ choose, Tab completes, Enter goes. Right click: copy address,
 // copy as path, edit address, clear history. A crumb opens its folder; Ctrl or the middle button a new tab; it takes
-// files dropped on it. All state is `model` (a PathBarModel); this file only draws it and passes events back.
+// files dropped on it, and a drag resting on it for springDelay opens it (spring.rs, a thin bar fills meanwhile;
+// path_bar.rs:1968 `spring_bar`). All state is `model` (a PathBarModel); this file only draws it and passes events back.
 // Standalone: PathBox { model: PathBarModel { folder: "/home" } } (tst_toolbar loads it so)
 import QtQuick
 import QtQuick.Controls.Basic as B
@@ -29,6 +30,8 @@ Item {
     property int currentFont: Theme.fontBody + 1
     property color fill: Theme.dark ? Theme.muted : Theme.card
     property color line: editing ? Theme.ring : Theme.input
+    // a drag held over a crumb opens it after this long (drop_policy.rs:244 SPRING_DELAY)
+    property int springDelay: 800
 
     signal newTabRequested(string path, bool activate)
     signal folderMenuRequested(string path, real x, real y)
@@ -171,6 +174,7 @@ Item {
                         // the folder's own menu, not the bar's (path_bar.rs:1990)
                         onMenuRequested: (x, y) => box.folderMenuRequested(piece.path, x, y)
                         onDropped: (urls, action) => box.filesDropped(piece.path, urls, action)
+                        onSprung: box.model.open(piece.path)
                     }
                 }
             }
@@ -380,6 +384,7 @@ Item {
         signal middleClicked(int mods)
         signal menuRequested(real x, real y)
         signal dropped(var urls, int action)
+        signal sprung() // a drag rested on it for springDelay (spring.rs `fire`, Action::Open)
         height: 26
         width: visible ? Math.min(text.implicitWidth + box.crumbPad * 2, maxWidth) : 0
         anchors.verticalCenter: parent ? parent.verticalCenter : undefined
@@ -416,6 +421,30 @@ Item {
             enabled: crumb.path !== "" && !crumb.current
             keys: ["text/uri-list"]
             onDropped: d => { if (d.hasUrls) { crumb.dropped(d.urls, d.proposedAction); d.accept(d.proposedAction); } }
+        }
+        // the countdown: moving away before it fills cancels, so a brush-past does not jump in (spring.rs:9-11)
+        Timer {
+            objectName: "springTimer"
+            interval: box.springDelay
+            running: drop.containsDrag
+            onTriggered: crumb.sprung()
+        }
+        Rectangle {
+            // the thin bar along the bottom that fills over the delay (spring.rs:337 `bar`)
+            objectName: "springBar"
+            anchors.left: parent.left
+            anchors.bottom: parent.bottom
+            height: 2
+            radius: 1
+            color: Theme.brand
+            visible: drop.containsDrag
+            width: 0
+            NumberAnimation on width {
+                running: drop.containsDrag
+                from: 0
+                to: crumb.width
+                duration: box.springDelay
+            }
         }
     }
 }

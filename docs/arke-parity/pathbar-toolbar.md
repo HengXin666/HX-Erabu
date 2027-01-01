@@ -66,7 +66,7 @@ Arke 源码 rev `df73254` (crates/app/src/**, crates/core/src/**, crates/platfor
 | P5 | 中键单击面包屑 = 新标签页, 加 Ctrl 切到前台 | path_bar.rs:2021-2031 | 缺 | 已补: 同上 |
 | P6 | 右键面包屑 = 该文件夹自己的右键菜单 | path_bar.rs:1990-2004 (`FolderMenu`) | 缺 | 已补: `folderMenuRequested` → `FileUi.popupPaths` |
 | P7 | 拖文件到面包屑 = 放进该文件夹 (当前文件夹除外), 悬停变色 | path_bar.rs:1962-1969, :1989 | 缺 | 已补: `Crumb` 的 `DropArea` → `FileActions.transfer` |
-| P8 | 拖着文件在面包屑上停留会弹开 (spring) | path_bar.rs:1968 `spring_bar`; spring.rs | 缺 | 不做: 依赖 Arke 的拖放 spring 机制 (dnd/spring.rs), 属 s13 拖放区域 |
+| P8 | 拖着文件在面包屑上停留会弹开 (spring) | path_bar.rs:1968 `spring_bar`; spring.rs | 缺 | 已补: `PathBox.qml` Crumb 里拖着文件停 800 ms (drop_policy.rs:244 `SPRING_DELAY`) 打开该层, 其间底部 2px 细条填满 (spring.rs:337 `bar`), 移开即取消; 拖拽没放下就结束时退回原文件夹 (spring.rs:292 `settle`) 不做: QML 的 DropArea 拿不到全局拖拽结束, 需拖放区域 (s13) 的拖拽会话 |
 | P9 | 面包屑之间的 › = 列出左边那一级里的文件夹, 本级加粗, 打开时转成 ⌄ | path_bar.rs:1456-1485, :591-607 `show_folders`, :2099-2133 `chevron` | 缺 | 已补: `PathBox.qml Chevron` + `PathBarModel::listFolders` (后台线程) |
 | P10 | 末尾 › = 当前文件夹的子文件夹 | path_bar.rs:1234-1260 `tail_chevron` | 缺 | 已补 |
 | P11 | 首个 › = 主页、文档、各驱动器 (带可用空间)、打开过的网络共享, 当前所在驱动器加粗 | path_bar.rs:622-705 `show_roots`/`root_items` | 缺 | 已补: `PathBarModel::roots` (文档、`Picker.thisPc` 里的驱动器带 "xx 可用"、`Picker.network`); "主页" 不做: Erabu 没有 Home 页 (s16) |
@@ -75,7 +75,7 @@ Arke 源码 rev `df73254` (crates/app/src/**, crates/core/src/**, crates/platfor
 | P14 | 放不下时中间的层级折叠为 "…", 从中间向两边, 保留根和当前文件夹 | layout.rs:435-477 `collapse_crumbs`; path_bar.rs:1095-1145 `shown_crumbs` | 不一致: 整条横向滚动到末尾 (HX-UI PathBar.qml Flickable) | 已补: `PathInput.cpp collapseCrumbs`, `PathBox.qml rest.fit` |
 | P15 | 当前文件夹会被截到不足 100px 时, 空白端让出空间 | layout.rs:479-504 `fit_crumbs` | 缺 | 已补: `fitCrumbs(…, spare)` |
 | P16 | 单击 "…" = 列出被折叠的层级 | path_bar.rs:1800-1841 `more_piece` | 缺 | 已补: `PathBarModel::levels` |
-| P17 | 拖着文件停在 "…" 上 = 折叠层级作为放置目标列出 | path_bar.rs:566-588, :1596-1638 | 缺 | 不做: 依赖 spring 拖放 (同 P8) |
+| P17 | 拖着文件停在 "…" 上 = 折叠层级作为放置目标列出 | path_bar.rs:566-588, :1596-1638 | 缺 | 不做: 需要菜单行本身接受放置 (HX-UI Menu 行没有 DropArea), 同 P8 的拖拽会话属 s13 |
 | P18 | 单击空白端 = 进入编辑, 框里是当前路径, 全选 | path_bar.rs:1362-1367; path_edit.rs:81-92 | 有 (HX-UI PathBar, 光标在末尾, 末尾多 "/") | 已补: `PathBarModel::edit` 不带尾 "/", `PathBox.qml` 全选 |
 | P19 | 空白端的提示 "单击以输入路径（Ctrl+L）" | path_bar.rs:1386-1404; locales/browse.yml:2448 | 缺 | 已补 |
 | P20 | Ctrl+L / Alt+D 进入编辑 | commands.rs:391-396 `focus_path_bar` | 有 `qml/Main.qml:154` | 有 (改调 `pathBar.edit()`) |
@@ -118,7 +118,7 @@ Arke 源码 rev `df73254` (crates/app/src/**, crates/core/src/**, crates/platfor
 | S7 | 搜索选项面板: 搜索范围 + 筛选条件 (类型 / 大小 / 修改日期 / 清除筛选) | scope.rs:1-20; filters.rs; locales/browse.yml:550, :820-1306 | 缺 | 已补: `SearchBox.qml options` (HX-UI Menu 带子菜单; 选项写回查询文本 `SearchController::setFacet`) |
 | S8 | 筛选条件以词元 (token) 显示在文字前, 放不下合为 "N 个筛选" | search_tokens.rs | 缺 | 不做: 需要富文本输入框 (HX-UI 没有带 chip 的 TextField), 条件以 `type:` 等文字留在框里, 语义一致 |
 | S9 | 搜索语法 `ext:` `*.pdf` 通配符 `size:` `dm:` `file:` `folder:` `type:`, 未知 `x:` 当名字, 引号保留空格 | core/src/index_query.rs:1-27, :296-310, :383-466, :538-558, :842-1004 | 不一致: 整串子串匹配 `src/core/FolderListing.cpp:149` | 已补: `SearchQuery.cpp` (本文件夹筛选 `FolderListing.cpp` 与子文件夹搜索共用) |
-| S10 | 名字: 每个词都要出现 (精确模式); 中文名按拼音也能匹配; "相似结果" 模糊匹配 | index_query.rs:1006-1018; core/search.rs:18-22 (nucleo, pinyin) | 缺 | 已补: 精确模式逐词; 拼音与模糊 "相似结果" 不做: 需要 nucleo 打分与拼音表 (similar.rs, pinyin.rs), 另开 issue |
+| S10 | 名字: 每个词都要出现 (精确模式); 中文名按拼音也能匹配; "相似结果" 模糊匹配 | index_query.rs:1006-1018; core/search.rs:18-22 (nucleo, pinyin) | 缺 | 已补: 精确模式逐词 (`SearchQuery::nameMatches`); 中文名按拼音 (全拼、首字母、多音字几种读法, 简繁都有) 也能匹配: `src/core/Pinyin.cpp` 照 core/src/pinyin.rs, 读音表 `src/core/data/pinyin*.txt` 取自 Arke (CLDR Han-Latin 生成), 文件夹内筛选与子文件夹搜索都走它; "相似结果" 见 S28 |
 | S11 | `content:` 搜文件内容 (含 PDF / Office) | index_query.rs:20, :452-455; core/content.rs | 缺 | 不做: 需要内容抽取引擎, 另开 issue |
 | S12 | 子文件夹搜索: 广度优先, 不进符号链接, 默认跳过隐藏项, 最多 5000 条, 每次重新开始作废旧结果 | core/src/search.rs:5-38, :63 MAX_HITS | 缺 | 已补: `SubfolderSearch.cpp` (代数号丢弃旧批次) |
 | S13 | 结果在文件夹位置显示, 含 "位置" 列; 正在搜索 "正在搜索…"; 无结果 "没有匹配的项目"; 搜不了 "无法搜索“x”" + 原因; 满 5000 提示 | search.rs; locales/browse.yml:3424, :3443, :3461, :3515, :730 | 缺 | 已补: `SearchResults.qml` |
@@ -132,10 +132,12 @@ Arke 源码 rev `df73254` (crates/app/src/**, crates/core/src/**, crates/platfor
 | S21 | F5 刷新时子文件夹搜索重新遍历 | navigation.rs:1003-1007 | 缺 | 已补: `win.refresh()` → `SearchController::refresh` |
 | S22 | "在此文件夹中搜索" (文件夹右键) = 以它为根的子文件夹搜索 | scope.rs:450-470 `search_in_folder` | 缺 | 已补: `SearchController::searchIn` (菜单项属 s13, 可直接调用) |
 | S23 | 框有焦点时所搜窗格描边 | top_bar.rs:13 | 缺 | 不做: 依赖分屏 (s9) |
-| S24 | 搜索历史下拉 | search_history.rs | 缺 | 不做: 本次未覆盖, 另开 issue |
+| S24 | 搜索历史下拉 | search_history.rs | 缺 | 不做: 原写作 "搜索历史下拉" 有误 — search_history.rs 是给 "整台电脑" 搜索按打开频率排序的 frecency 记录, 没有下拉; 依赖 S19 的索引 |
 | S25 | 恢复标签页时带回上次的搜索 | kept_search.rs | 缺 | 不做: 依赖会话/标签恢复 (s9) |
-| S26 | 宽度随文字增长、状态切换时滑动 | top_bar.rs:340-379 | 缺 | 不做: 动画细节, 宽度固定为静止宽度 |
+| S26 | 宽度随文字增长、状态切换时滑动 | top_bar.rs:340-379 | 缺 | 已补: `TitleRow.qml` 静止时 45 % 行宽 (280-600), 输入时随文字 (`SearchBox.contentWidth`) 向两侧空处变宽、不压按钮 (layout.rs:526 `search_width`), 进出输入状态时缓动 (top_bar.rs:345 `search_box_width`) |
 | S27 | 各页面 (回收站等) 共用搜索框接口 | page_filter.rs:5-17 | 缺 | 不做: Erabu 没有这些页面 |
+| S28 | "相近结果": 完全匹配之后一行收起的 "相近结果", 点开才找字母按顺序出现 (模糊) 的名字; 一个完全匹配都没有时直接列出, 上方注明 "没有完全匹配的项目，改为显示相近结果"; 1-2 个 ASCII 字母的词只按原样 | explorer/similar.rs:5-23; index_query.rs:281 `NameMatch::Similar`, :1020 `fuzzy_text`, :1041 `has_similar`; locales/browse.yml:3479, :3497 | 缺 | 已补: `SearchQuery::similarMatches` / `hasSimilar` (字母按序, 也看拼音拼写), `SubfolderSearch::start(..., similar)`, `SearchController.similar` ("closed" / "open" / "only") 与 `openSimilar()`, `SearchResults.qml` 列表下的 similarRow 与上方的 similarOnlyNote; 按 nucleo 打分排序不做 (S14); "此文件夹" 筛选里的相近结果属列表区域 (s12) |
+| S29 | 子文件夹搜索在慢速挂载盘上关掉后立即停 | core/src/search.rs (取消标志, 每项检查) | 不一致: 整个文件夹一次 `entryInfoList` 读完才看取消 | 已补: `SubfolderSearch` 逐项读 (QDirIterator), 每次碰盘 (进文件夹、读一项、stat) 前查取消, 名字不匹配不 stat; 应用退出后不再投递 |
 
 ## T. 标题行与窗格行按钮
 
@@ -159,7 +161,7 @@ Arke 源码 rev `df73254` (crates/app/src/**, crates/core/src/**, crates/platfor
 | T16 | 不可修改的压缩包里只留不改动的按钮 (打开、复制) | context_bar.rs:582-590, :1169-1174 `changes` | 缺 | 已补 (`inArchive`) |
 | T17 | 分屏两侧不同文件夹: 移动到 / 复制到另一侧 (带名字) 替代常规按钮 | context_bar.rs:1206-1213, :1363-; locales/browse.yml:1944-1962 | 缺 | 已补 (状态): `peer` 时给出 `moveToPeer/copyToPeer`; 按钮外观与动作随 s9 分屏 |
 | T18 | Shift+单击删除 = 永久删除 (先确认) | context_bar.rs:522-531 | 缺 | 已补: `actionClicked("delete", Shift)` → `fileUi.run("delete")` |
-| T19 | 放不下的按钮收进 "⋯ 更多操作" | context_bar.rs:1226-1260; fold.rs | 缺 | 不做: 依赖行宽测量折叠 (fold.rs), 窗口最小宽度下按钮都放得下; 另开 issue |
+| T19 | 放不下的按钮收进 "⋯ 更多操作" | context_bar.rs:1226-1260; fold.rs | 缺 | 已补: `PaneBarState` fold (explorer/fold.rs): 路径栏保留行宽 40 % (240-520), 其余放不下时先把排序收进 "⋯", 再按 hide_order 逐个收选中项按钮 (新建文件夹先, 删除最后); 未选中时粘贴/新建文件夹不收, "⋯" 在视图工具里; "⋯" 打开选中项或文件夹的右键菜单 (context_bar.rs:1226 `more_button`), `PaneRow.qml` moreButton / moreViewButton |
 | T20 | 解压按钮 (压缩包里) | context_bar.rs:285-298 | 不一致: Erabu 压缩包有自己的菜单 | 不做: 属 s15 |
 | T21 | 排序 ▾: 列 (名称/修改日期/类型/大小) 与方向 (递增/递减); 新列按 starts_ascending | sort_flyout.rs; sortopts.rs:494-560, :605; core/sort.rs:50-57; locales/settings.yml:3896-4256 | 缺 (只能点表头) | 已补: `PaneRow.qml sortMenu` |
 | T22 | 排序里的文件夹位置、分组、"也应用到子文件夹" | sortopts.rs:880-900; locales/menus.yml:1055-1181 | 缺 | 不做: 列表分组/文件夹顺序属 s12 |
@@ -167,7 +169,7 @@ Arke 源码 rev `df73254` (crates/app/src/**, crates/core/src/**, crates/platfor
 | T24 | 预览窗格开关, 提示 "预览窗格（Space 快速预览）" | context_bar.rs:1315-1333; locales/menus.yml:3220 | 有 (提示 "预览 (F3)") `qml/Toolbar.qml:93-98` | 已补: 只发 `previewToggleRequested` |
 | T25 | 拆分开关 "拆分为两个窗格" / "取消拆分", 文件夹拖到上面 = 并排打开 | context_bar.rs:1335-1362, :427-446; locales/menus.yml:226-244 | 缺 | 已补: 只发 `splitToggleRequested`; 拖放打开属 s9 |
 | T26 | 同步浏览、比较开关 (分屏) | context_bar.rs:412-424 | 缺 | 不做: 属 s9 |
-| T27 | 窗格行 F6 键盘: ←→ Home End 在按钮间移动, Space/Enter 按下, Esc 回列表, Shift+F10 按钮菜单 | toolbar.rs:1-24, :318-375 | 缺 | 不做: 需要 F6 区域焦点循环 (workspace/sidebar_keys.rs, s9/s10); 按钮本身可 Tab 到 |
+| T27 | 窗格行 F6 键盘: ←→ Home End 在按钮间移动, Space/Enter 按下, Esc 回列表, Shift+F10 按钮菜单 | toolbar.rs:1-24, :318-375 | 缺 | 已补: `PaneRow.qml` focusButtons() + Keys: ←→ 在按钮间, Home/End 首尾, Space/Enter 按下, Esc 回列表 (toolbar.rs:318 `toolbar_key`); Shift+F10 打开的是布局编辑菜单 (`open_bar_menu`, bar_layout.rs) 不做, 同 T6 |
 | T28 | 排序/视图弹出层的键盘 (↑↓ Tab 循环, ←→ 改图标大小, Esc 回按钮) | toolbar.rs:380-700 | 有 (HX-UI Menu 自带 ↑↓ Enter Esc) | 有 |
 | T29 | 右键窗格行空白 = 编辑布局菜单 | top_bar.rs:656-658; bar_layout.rs | 缺 | 不做: 同 T6 |
 
@@ -186,7 +188,7 @@ Arke 源码 rev `df73254` (crates/app/src/**, crates/core/src/**, crates/platfor
 | K9 | F5 / Ctrl+R 刷新 | commands.rs:426-431 | 有 (压缩包里禁用) | 已补: 不再禁用 (压缩包里只刷新搜索; 压缩包重读属 s15) |
 | K10 | Ctrl+B 侧栏 | commands.rs:297-301 | 缺 | 已补 |
 | K11 | Ctrl+H 隐藏项目 | commands.rs:438-443 | 有 | 有 |
-| K12 | F6 / Shift+F6 区域循环 (含窗格行) | commands.rs:303-312 | 缺 | 不做 (T27) |
+| K12 | F6 / Shift+F6 区域循环 (含窗格行) | commands.rs:303-312 | 缺 | 已补: F6 / Shift+F6 列表 → 侧栏 (显示时) → 路径栏 → 窗格行按钮 → 搜索框 → 列表 (sidebar_keys.rs:569 `step_region`, Region::ORDER :1095): 顺序在 `PaneBarState::nextRegion` (C++ 测), `components/toolbar/RegionFocus.qml` 找焦点并交过去, 离开路径栏取消输入; 侧栏里的方向键归侧栏区域 |
 | K13 | 拆分无默认键 | commands.rs:274-276 | 缺 | 有 (不绑键) |
 | K14 | 预览窗格无默认键 (Space 是快速预览) | context_bar.rs:1317-1321 | 不一致: F3 `qml/Main.qml:168` | 不做: F3 是用户已有习惯, 保留, 改为发 `previewToggleRequested` (窗口/预览 PR 决定) |
 
@@ -194,9 +196,9 @@ Arke 源码 rev `df73254` (crates/app/src/**, crates/core/src/**, crates/platfor
 
 (按每行最后一列自动统计)
 
-- P 45 行: 有 1, 已补 37, 不做 7
-- S 27 行: 已补 18, 不做 9
-- T 29 行: 有 4, 已补 15, 不做 10
-- K 14 行: 有 5, 已补 6, 不做 3 (K7 K12 K14; K14 保留 F3)
+- P 45 行: 有 1, 已补 38, 不做 6
+- S 29 行: 已补 21, 不做 8
+- T 29 行: 有 4, 已补 17, 不做 8
+- K 14 行: 有 5, 已补 7, 不做 2
 
-合计 115 行: 有 10, 已补 76, 不做 29, 缺 0。
+合计 117 行: 有 10, 已补 83, 不做 24, 缺 0。

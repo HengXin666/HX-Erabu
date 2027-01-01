@@ -1,5 +1,7 @@
 #include "PaneBarState.h"
 
+#include <algorithm>
+
 namespace erabu {
 
 QStringList selectionOrder(bool peer, int count)
@@ -68,6 +70,51 @@ QStringList PaneBarState::actions() const
         out.append(act);
     }
     return out;
+}
+
+qreal PaneBarState::pathBarWidth(qreal row)
+{
+    return std::clamp(row * 0.4, 240.0, 520.0);
+}
+
+PaneBarState::Fold PaneBarState::fold() const
+{
+    // fold.rs:18-38: in the room beside the path bar's share, Sort moves into "⋯" first, then the selection's buttons
+    // one at a time in hide_order (the least used first, Delete last); with nothing selected Paste and New folder
+    // never fold, and "⋯" sits among the view tools. Erabu has no view switcher (step 2) or split tools (step 4)
+    Fold f;
+    f.shown = actions();
+    if (m_rowWidth <= 0)
+        return f; // not laid out yet
+    const qreal room = m_rowWidth - pathBarWidth(m_rowWidth) - m_fixedWidth;
+    const qreal button = m_buttonWidth + m_gap;
+    auto needs = [&](qsizetype n, bool sort, bool more) {
+        return n * button + (sort ? m_sortWidth + m_gap : 0) + (more ? button : 0);
+    };
+    if (needs(f.shown.size(), true, false) <= room)
+        return f;
+    f.sortFolded = true;
+    f.more = true;
+    if (m_selection > 0 && !m_searching) {
+        // `actions()` already lists the selection's buttons in hide_order
+        while (!f.shown.isEmpty() && needs(f.shown.size(), false, true) > room)
+            f.shown.removeFirst();
+    }
+    // with all of that folded the path bar gives up its share (fold.rs:29 step 6): the layout lets it shrink
+    return f;
+}
+
+QString PaneBarState::nextRegion(const QString &now, bool forward, bool sidebarShown)
+{
+    static const QStringList order{QStringLiteral("list"), QStringLiteral("sidebar"), QStringLiteral("pathBar"),
+                                   QStringLiteral("toolbar"), QStringLiteral("search")};
+    qsizetype at = std::max<qsizetype>(0, order.indexOf(now));
+    for (qsizetype i = 0; i < order.size(); ++i) {
+        at = (at + (forward ? 1 : order.size() - 1)) % order.size();
+        if (order.at(at) != QLatin1String("sidebar") || sidebarShown)
+            return order.at(at);
+    }
+    return order.constFirst();
 }
 
 } // namespace erabu

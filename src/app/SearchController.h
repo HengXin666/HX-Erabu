@@ -61,6 +61,10 @@ class SearchController : public QObject
     // "“Downloads”的搜索结果" while results show (path_bar.rs:1044 `path_tag`, scope.rs:1180 `search_place`)
     Q_PROPERTY(QString resultsTag READ resultsTag NOTIFY labelsChanged)
     Q_PROPERTY(erabu::SearchResultsModel *results READ results CONSTANT)
+    // "相近结果" (explorer/similar.rs): "" none possible, "closed" a row after the exact hits that looks for them when
+    // opened, "open" they follow from similarFrom, "only" nothing matched as typed so they show at once under a note
+    Q_PROPERTY(QString similar READ similar NOTIFY stateChanged)
+    Q_PROPERTY(int similarFrom READ similarFrom NOTIFY stateChanged)
 
 public:
     explicit SearchController(QObject *parent = nullptr);
@@ -84,6 +88,8 @@ public:
     bool chipShown() const;
     QString resultsTag() const;
     SearchResultsModel *results() { return &m_results; }
+    QString similar() const { return m_similar; }
+    int similarFrom() const { return m_similarFrom; }
 
     // the scope picked in the panel: with nothing typed, a wider one waits for the first character (scope.rs:398)
     Q_INVOKABLE void setScope(const QString &scope);
@@ -103,6 +109,8 @@ public:
     // "date", value the term after it ("image", ">100mb", "thisweek"), "" removes that facet's terms
     Q_INVOKABLE void setFacet(const QString &facet, const QString &value);
     Q_INVOKABLE QString facetValue(const QString &facet) const;
+    // the closed "相近结果" row opened: the walk looks for them (similar.rs:8-10, not before)
+    Q_INVOKABLE void openSimilar();
 
 signals:
     void folderChanged();
@@ -129,6 +137,9 @@ private:
     QString m_within;        // "Search in this folder": the walk's root below the folder shown
     bool m_full = false;
     bool m_failed = false;
+    QString m_similar;
+    int m_similarFrom = -1;
+    bool m_similarWalk = false; // the walk running is the similar one
     SubfolderSearch m_walk;
     SearchResultsModel m_results;
 };

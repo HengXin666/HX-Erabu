@@ -188,6 +188,88 @@ private slots:
         QVERIFY(!s.showNewFolder());
     }
 
+    void paneRowFolds()
+    {
+        // explorer/fold.rs: the path bar keeps 40 % of the row between 240 and 520, the rest gives way: Sort into "⋯"
+        // first, then the selection's buttons in hide_order, Delete last; with nothing selected nothing folds but Sort
+        QCOMPARE(PaneBarState::pathBarWidth(500), 240.0);
+        QCOMPARE(PaneBarState::pathBarWidth(1000), 400.0);
+        QCOMPARE(PaneBarState::pathBarWidth(2000), 520.0);
+        PaneBarState s;
+        s.setProperty("folder", QStringLiteral("/home/hx"));
+        s.setProperty("selectionCount", 1);
+        s.setProperty("fixedWidth", 200);
+        QVERIFY(!s.moreShown()); // not laid out: everything
+        s.setProperty("rowWidth", 1400); // room 1400-520-200 = 680
+        QCOMPARE(s.shownActions(), s.actions());
+        QVERIFY(!s.sortFolded());
+        QVERIFY(!s.moreShown());
+        s.setProperty("rowWidth", 880); // room 880-352-200 = 328: 6 buttons (216) + Sort (50) fit
+        QVERIFY(!s.moreShown());
+        s.setProperty("rowWidth", 800); // room 280: 6 + Sort = 266 fits
+        QVERIFY(!s.moreShown());
+        s.setProperty("rowWidth", 760); // room 256: Sort folds, 6 + "⋯" = 252 fit
+        QVERIFY(s.sortFolded());
+        QVERIFY(s.moreShown());
+        QCOMPARE(s.shownActions(), s.actions());
+        s.setProperty("rowWidth", 700); // room 220: New folder goes first
+        QCOMPARE(s.shownActions(), (QStringList{"open", "rename", "cut", "copy", "delete"}));
+        s.setProperty("rowWidth", 600); // room 160: Open, Rename go too
+        QCOMPARE(s.shownActions(), (QStringList{"cut", "copy", "delete"}));
+        s.setProperty("rowWidth", 300); // nothing left but "⋯"
+        QVERIFY(s.shownActions().isEmpty());
+        s.setProperty("selectionCount", 0);
+        s.setProperty("clipboardHasFiles", true); // Paste and New folder never fold
+        QCOMPARE(s.shownActions(), (QStringList{"paste", "newFolder"}));
+        QVERIFY(s.sortFolded());
+    }
+
+    void similarResults()
+    {
+        // explorer/similar.rs: after the exact hits a closed "相近结果" row that looks for them only when opened; with
+        // no exact hit they come at once ("only")
+        QTemporaryDir dir;
+        for (const char *name : {"Report.pdf", "ReXport.txt", "other.md"}) {
+            QFile f(dir.filePath(QString::fromLatin1(name)));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+        }
+        SearchController s;
+        s.setFolder(dir.path());
+        s.setScope(QStringLiteral("subfolders"));
+        s.setText(QStringLiteral("report"));
+        QTRY_VERIFY(!s.running() && s.similar() == QLatin1String("closed"));
+        QCOMPARE(s.results()->rowCount(), 1);
+        s.openSimilar();
+        QCOMPARE(s.similar(), QStringLiteral("open"));
+        QCOMPARE(s.similarFrom(), 1);
+        QTRY_VERIFY(!s.running());
+        QTRY_COMPARE(s.results()->rowCount(), 2);
+        QCOMPARE(s.results()->get(1).value(QStringLiteral("name")).toString(), QStringLiteral("ReXport.txt"));
+        s.setText(QStringLiteral("rxprt"));
+        QTRY_VERIFY(!s.running() && s.similar() == QLatin1String("only"));
+        QTRY_COMPARE(s.results()->rowCount(), 1);
+        QCOMPARE(s.similarFrom(), 0);
+        s.setText(QStringLiteral("md")); // two ASCII letters: as typed only, no row
+        QTRY_VERIFY(!s.running());
+        QTRY_COMPARE(s.results()->rowCount(), 1);
+        QCOMPARE(s.similar(), QString());
+    }
+
+    void f6Regions()
+    {
+        // workspace/sidebar_keys.rs:1095 Region::ORDER: list, sidebar, path bar, the pane row, search, and round
+        QCOMPARE(PaneBarState::nextRegion(QStringLiteral("list"), true, true), QStringLiteral("sidebar"));
+        QCOMPARE(PaneBarState::nextRegion(QStringLiteral("sidebar"), true, true), QStringLiteral("pathBar"));
+        QCOMPARE(PaneBarState::nextRegion(QStringLiteral("pathBar"), true, true), QStringLiteral("toolbar"));
+        QCOMPARE(PaneBarState::nextRegion(QStringLiteral("toolbar"), true, true), QStringLiteral("search"));
+        QCOMPARE(PaneBarState::nextRegion(QStringLiteral("search"), true, true), QStringLiteral("list"));
+        QCOMPARE(PaneBarState::nextRegion(QStringLiteral("list"), false, true), QStringLiteral("search"));
+        // a hidden sidebar is skipped both ways
+        QCOMPARE(PaneBarState::nextRegion(QStringLiteral("list"), true, false), QStringLiteral("pathBar"));
+        QCOMPARE(PaneBarState::nextRegion(QStringLiteral("pathBar"), false, false), QStringLiteral("list"));
+        QCOMPARE(PaneBarState::nextRegion(QStringLiteral("somewhere"), true, true), QStringLiteral("sidebar"));
+    }
+
     void searchScopes()
     {
         QTemporaryDir dir;
@@ -278,13 +360,16 @@ private slots:
                 PathBarModel { id: pathBar; folder: startFolder; recent: ["/usr/share", "/tmp"] }
                 SearchController { id: searchCtl; folder: startFolder }
                 PaneBarState { id: barState; folder: startFolder; selectionCount: 2 }
+                property alias regions: regionFocus
+                RegionFocus { id: regionFocus; paneState: barState; list: resultsView; sidebar: null
+                              paneRow: paneRowView; pathModel: pathBar; searchBox: titleRowView.searchBox }
                 ColumnLayout {
                     anchors.fill: parent
                     spacing: 0
-                    TitleRow { objectName: "titleRow"; Layout.fillWidth: true; search: searchCtl; canBack: true
+                    TitleRow { id: titleRowView; objectName: "titleRow"; Layout.fillWidth: true; search: searchCtl; canBack: true
                                backHistory: [{ path: "/tmp", name: "tmp" }] }
-                    PaneRow { objectName: "paneRow"; Layout.fillWidth: true; paneState: barState; pathModel: pathBar }
-                    SearchResults { objectName: "results"; Layout.fillWidth: true; Layout.fillHeight: true; search: searchCtl }
+                    PaneRow { id: paneRowView; objectName: "paneRow"; Layout.fillWidth: true; paneState: barState; pathModel: pathBar }
+                    SearchResults { id: resultsView; objectName: "results"; Layout.fillWidth: true; Layout.fillHeight: true; search: searchCtl }
                 }
             })",
                   QUrl());
@@ -324,6 +409,38 @@ private slots:
         QTRY_VERIFY(find("pathField")->isVisible());
         QCOMPARE(find("pathField")->property("text").toString(), dir.filePath(QStringLiteral("Pictures/2026/东京")));
         paths->leave();
+
+        // F6 round (RegionFocus on PaneBarState.nextRegion): list -> (no sidebar) path bar -> the pane row's first
+        // button -> search -> list; Right moves along the row, Escape leaves it
+        auto *regions = win->property("regions").value<QObject *>();
+        QVERIFY(regions);
+        find("results")->forceActiveFocus();
+        auto step = [&](bool forward) {
+            QVariant next;
+            QMetaObject::invokeMethod(regions, "step", Q_RETURN_ARG(QVariant, next), Q_ARG(QVariant, forward),
+                                      Q_ARG(QVariant, QVariant::fromValue(window->activeFocusItem())));
+            return next.toString();
+        };
+        QCOMPARE(step(true), QStringLiteral("pathBar"));
+        QTRY_VERIFY(paths->editing());
+        QCOMPARE(step(true), QStringLiteral("toolbar"));
+        QVERIFY(!paths->editing());
+        QTRY_COMPARE(window->activeFocusItem(), find("upButton"));
+        QTest::keyClick(window, Qt::Key_Right);
+        QVERIFY(window->activeFocusItem() != find("upButton"));
+        QTest::keyClick(window, Qt::Key_Home);
+        QCOMPARE(window->activeFocusItem(), find("upButton"));
+        QCOMPARE(step(true), QStringLiteral("search"));
+        QCOMPARE(step(true), QStringLiteral("list"));
+        QCOMPARE(step(false), QStringLiteral("search"));
+
+        // a narrow row folds Sort, then New folder into "⋯" (fold.rs)
+        window->resize(620, 420);
+        QTRY_VERIFY(find("moreButton") && find("moreButton")->isVisible());
+        QVERIFY(!find("sortButton")->isVisible());
+        QTRY_VERIFY(!find("action-newFolder"));
+        window->resize(1100, 420);
+        QTRY_VERIFY(find("sortButton")->isVisible());
 
         const QString shots = qEnvironmentVariable("ERABU_SHOT_DIR");
         if (!shots.isEmpty()) {

@@ -4,7 +4,10 @@
 // Delete, in context_bar.rs:1206 `hide_order`), a divider, then the view tools: Sort ▾, the view ▾, the preview pane
 // and the split toggles. Which buttons show and whether they work is `paneState` (a PaneBarState); the path bar's is
 // `pathModel` (a PathBarModel). Presses go out as signals; the preview and split toggles only ask (the window's
-// controller decides, signal names in the PR). Standalone: PaneRow { paneState: PaneBarState {}; pathModel: PathBarModel {} }
+// controller decides, signal names in the PR). As the row narrows Sort, then the selection's buttons fold into "⋯"
+// (explorer/fold.rs, PaneBarState::shownActions), which asks for the selection's or the folder's menu (moreRequested).
+// From the keyboard (explorer/toolbar.rs:5-7, F6 reaches it through focusButtons()): Left / Right move between the
+// buttons, Home / End to the first and last, Space / Enter press, Escape goes back to the list (escaped). Standalone: PaneRow { paneState: PaneBarState {}; pathModel: PathBarModel {} }
 import QtQuick
 import QtQuick.Layouts
 import HxUi
@@ -39,6 +42,32 @@ Item {
     signal showHiddenToggled()
     signal previewToggleRequested()
     signal splitToggleRequested()
+    signal moreRequested(real x, real y)   // "⋯" (context_bar.rs:1226 `more_button`), the window point under it
+    signal escaped()                       // Escape on a button: the keyboard back to the list (toolbar.rs:365)
+
+    // F6 stops here: the keyboard on the first button (toolbar.rs:5)
+    function focusButtons() {
+        const list = bar.buttons();
+        if (list.length > 0)
+            list[0].forceActiveFocus(Qt.TabFocusReason);
+    }
+    // the buttons the keyboard walks, in the order drawn: shown and enabled
+    function buttons() {
+        const out = [];
+        const walk = item => {
+            for (let i = 0; i < item.children.length; ++i) {
+                const c = item.children[i];
+                if (!c.visible || c === path)
+                    continue; // the path bar is a stop of its own
+                if (c.focusPolicy !== undefined && c.activeFocusOnTab !== undefined && c.enabled && c.iconName !== undefined)
+                    out.push(c);
+                else
+                    walk(c);
+            }
+        };
+        walk(rowLayout);
+        return out.filter(b => b.visible).sort((a, b) => a.mapToItem(bar, 0, 0).x - b.mapToItem(bar, 0, 0).x);
+    }
 
     // context_bar.rs and locales/browse.yml sel.*: the buttons' icons and names
     readonly property var actionLooks: ({
@@ -54,11 +83,43 @@ Item {
     implicitHeight: 44
     implicitWidth: 900
 
+    // what the row gives way by (PaneBarState fold): never folding are Up, the divider, the view options, the preview and
+    // split toggles, the app's own buttons and the margins
+    Binding { target: bar.paneState; property: "rowWidth"; value: bar.width; when: !!bar.paneState }
+    Binding { target: bar.paneState; property: "buttonWidth"; value: bar.buttonSize; when: !!bar.paneState }
+    Binding { target: bar.paneState; property: "sortWidth"; value: bar.buttonSize + 14; when: !!bar.paneState }
+    Binding { target: bar.paneState; property: "gap"; value: bar.gap; when: !!bar.paneState }
+    Binding {
+        target: bar.paneState; property: "fixedWidth"; when: !!bar.paneState
+        value: rowLayout.anchors.leftMargin + rowLayout.anchors.rightMargin + (bar.buttonSize + bar.gap) * 3
+               + (bar.buttonSize + 14 + bar.gap) + (extraRow.implicitWidth + bar.gap) + (9 + bar.gap)
+    }
+
     RowLayout {
+        id: rowLayout
         anchors.fill: parent
         anchors.leftMargin: 8
         anchors.rightMargin: 12
         spacing: bar.gap
+        // the keyboard in the row (toolbar.rs:318 `toolbar_key`): the buttons pass on what they do not take
+        Keys.onPressed: e => {
+            if (e.modifiers & ~Qt.KeypadModifier)
+                return;
+            const list = bar.buttons();
+            const at = list.findIndex(b => b.activeFocus);
+            if (at < 0)
+                return;
+            let to = -1;
+            if (e.key === Qt.Key_Left) to = Math.max(0, at - 1);
+            else if (e.key === Qt.Key_Right) to = Math.min(list.length - 1, at + 1);
+            else if (e.key === Qt.Key_Home) to = 0;
+            else if (e.key === Qt.Key_End) to = list.length - 1;
+            else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { list[at].clicked(); e.accepted = true; return; }
+            else if (e.key === Qt.Key_Escape) { bar.escaped(); e.accepted = true; return; }
+            else return;
+            list[to].forceActiveFocus(Qt.TabFocusReason);
+            e.accepted = true;
+        }
         IconButton {
             objectName: "upButton"
             size: bar.buttonSize
@@ -77,7 +138,7 @@ Item {
             resultsTag: bar.resultsTag
         }
         Repeater {
-            model: bar.paneState ? bar.paneState.actions : []
+            model: bar.paneState ? bar.paneState.shownActions : []
             delegate: IconButton {
                 required property string modelData
                 objectName: "action-" + modelData
@@ -85,6 +146,8 @@ Item {
                 iconName: (bar.actionLooks[modelData] || {}).icon || "circle-dot"
                 kind: (bar.actionLooks[modelData] || {}).danger ? "danger" : "ghost"
                 tip: (bar.actionLooks[modelData] || {}).tip || modelData
+                // Space / Enter from the keyboard (the mouse goes through the area below)
+                onClicked: bar.actionClicked(modelData, 0)
                 // Delete with Shift deletes for good after asking, as in File Explorer (context_bar.rs:524); the
                 // presses go through this area for their modifiers, hover stays the button's
                 MouseArea {
@@ -93,12 +156,23 @@ Item {
                 }
             }
         }
+        // "⋯" with a selection: after its buttons (context_bar.rs:1226 `more_button`)
+        IconButton {
+            id: moreSel
+            objectName: "moreButton"
+            visible: !!bar.paneState && bar.paneState.moreShown && bar.paneState.selectionCount > 0 && !bar.paneState.searching
+            size: bar.buttonSize
+            iconName: "ellipsis"
+            tip: qsTr("更多操作") // locales/browse.yml sel.more
+            onClicked: { const p = moreSel.mapToItem(null, 0, moreSel.height); bar.moreRequested(p.x, p.y); }
+        }
         RowLayout { id: extraRow; spacing: bar.gap }
         Rectangle { implicitWidth: 1; implicitHeight: 18; color: Theme.border; Layout.leftMargin: 4; Layout.rightMargin: 4 }
         // Sort ▾ (sort_flyout.rs, sortopts.rs): the column, then the direction
         ToolButton {
             id: sortButton
             objectName: "sortButton"
+            visible: !(bar.paneState && bar.paneState.sortFolded)
             iconName: "arrow-up-down"
             tip: qsTr("排序")
             onClicked: sortMenu.popup(sortButton, 0, sortButton.height)
@@ -110,6 +184,16 @@ Item {
             iconName: bar.view === "grid" ? "layout-grid" : "list"
             tip: qsTr("视图选项")
             onClicked: viewMenu.popup(viewButton, 0, viewButton.height)
+        }
+        // "⋯" with nothing selected: among the view tools, holding Sort (fold.rs:33)
+        IconButton {
+            id: moreView
+            objectName: "moreViewButton"
+            visible: !!bar.paneState && bar.paneState.moreShown && !moreSel.visible
+            size: bar.buttonSize
+            iconName: "ellipsis"
+            tip: qsTr("更多操作")
+            onClicked: { const p = moreView.mapToItem(null, 0, moreView.height); bar.moreRequested(p.x, p.y); }
         }
         IconButton {
             objectName: "previewToggle"

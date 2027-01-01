@@ -1,5 +1,7 @@
 #include "SearchController.h"
 
+#include "SearchQuery.h"
+
 #include <QDateTime>
 #include <QUrl>
 #include <QDir>
@@ -120,8 +122,23 @@ SearchController::SearchController(QObject *parent)
     connect(&m_walk, &SubfolderSearch::done, this, [this](quint64 gen, bool full, bool failed) {
         if (gen != m_walk.generation())
             return;
+        if (m_similarWalk) {
+            m_similarWalk = false;
+            emit stateChanged();
+            return;
+        }
         m_full = full;
         m_failed = failed;
+        const bool possible = !failed && SearchQuery::parse(m_text).hasSimilar();
+        if (possible && m_results.rowCount() == 0) {
+            // nothing as typed: the similar names right away, under a note (similar.rs:10-11)
+            m_similar = QStringLiteral("only");
+            m_similarFrom = 0;
+            m_similarWalk = true;
+            m_walk.start(root(), m_showHidden, m_text, true);
+        } else if (possible && !full) {
+            m_similar = QStringLiteral("closed");
+        }
         emit stateChanged();
     });
 }
@@ -191,6 +208,9 @@ void SearchController::setMode(bool on)
         m_results.clear();
         m_within.clear();
         m_full = m_failed = false;
+        m_similar.clear();
+        m_similarFrom = -1;
+        m_similarWalk = false;
     }
     emit scopeChanged();
     emit filterTextChanged();
@@ -278,10 +298,24 @@ void SearchController::refresh()
         update();
 }
 
+void SearchController::openSimilar()
+{
+    if (m_similar != QLatin1String("closed"))
+        return;
+    m_similar = QStringLiteral("open");
+    m_similarFrom = m_results.rowCount();
+    m_similarWalk = true;
+    m_walk.start(root(), m_showHidden, m_text, true);
+    emit stateChanged();
+}
+
 void SearchController::update()
 {
     m_results.clear();
     m_full = m_failed = false;
+    m_similar.clear();
+    m_similarFrom = -1;
+    m_similarWalk = false;
     if (nothingToSearch()) {
         m_walk.stop();
     } else {

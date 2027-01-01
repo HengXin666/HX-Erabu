@@ -1,8 +1,12 @@
 // What a subfolder search found, shown in place of the folder (Arke explorer/search.rs, scope.rs:17-19; the list
 // keeps the search's own order): each item with the folder it is in, its size and date; "正在搜索…" while the walk
 // runs, a line when nothing matched, when the folder could not be searched or the first 5000 are shown.
+// "相近结果" (explorer/similar.rs; search.similar): closed, a row under the list that looks for them when pressed
+// (Enter / Space on it too); open, the row stays under the list as a heading (the Details list has no rows to put it
+// between, as Arke's List view); nothing matched as typed, a note above them.
 // `results` is a SearchController's results, `search` the controller. activated(path, isDir) opens one
 import QtQuick
+import QtQuick.Controls.Basic as B
 import QtQuick.Layouts
 import HxUi
 
@@ -14,10 +18,73 @@ Item {
     signal activated(string path, bool isDir)
     signal contextRequested(string path, real x, real y)
 
+    readonly property string similar: search ? search.similar : ""
+    property int rowHeight: 32
+
+    Rectangle {
+        // list.similar_only (locales/browse.yml:3497)
+        id: onlyNote
+        objectName: "similarOnlyNote"
+        visible: root.similar === "only" && !!root.results && root.results.count > 0
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: visible ? root.rowHeight : 0
+        color: Theme.muted
+        Text {
+            anchors.fill: parent
+            anchors.leftMargin: 16
+            verticalAlignment: Text.AlignVCenter
+            text: qsTr("没有完全匹配的项目，改为显示相近结果")
+            color: Theme.mutedForeground
+            font.pixelSize: Theme.fontSmall
+        }
+    }
+    B.AbstractButton {
+        // list.similar (locales/browse.yml:3479): closed, pressing it looks for them; open, a heading
+        id: similarRow
+        objectName: "similarRow"
+        visible: root.similar === "closed" || root.similar === "open"
+        anchors.bottom: parent.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: visible ? root.rowHeight : 0
+        enabled: root.similar === "closed"
+        focusPolicy: Qt.StrongFocus
+        hoverEnabled: true
+        Keys.onReturnPressed: clicked()
+        Keys.onEnterPressed: clicked()
+        onClicked: if (root.search) root.search.openSimilar()
+        background: Rectangle {
+            color: similarRow.hovered && similarRow.enabled ? Theme.hover : "transparent"
+            Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: Theme.border }
+            FocusRing { shown: similarRow.visualFocus; radius: 0 }
+        }
+        contentItem: Row {
+            leftPadding: 16
+            spacing: 6
+            Icon {
+                anchors.verticalCenter: parent.verticalCenter
+                name: root.similar === "open" ? "chevron-down" : "chevron-right"
+                size: 14
+                color: Theme.mutedForeground
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: qsTr("相近结果")
+                color: Theme.mutedForeground
+                font.pixelSize: Theme.fontSmall
+            }
+        }
+    }
+
     DetailList {
         id: list
         objectName: "searchResults"
-        anchors.fill: parent
+        anchors.top: onlyNote.bottom
+        anchors.bottom: similarRow.top
+        anchors.left: parent.left
+        anchors.right: parent.right
         model: root.results
         iconRole: "icon"
         titleRole: "name"

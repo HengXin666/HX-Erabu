@@ -28,6 +28,11 @@ FocusScope {
 
     implicitHeight: boxHeight
     implicitWidth: 420
+    // what the text needs with the magnifier, the scope chip and the clear button (top_bar.rs:343 `content`): the
+    // title row grows the box to it while typing
+    readonly property real contentWidth: 10 + 16 + 6 + textMetrics.advanceWidth + 12 + (chip.visible ? chip.implicitWidth + 6 : 0)
+                                         + (field.text !== "" ? 24 + 6 : 0) + 4
+    TextMetrics { id: textMetrics; font.pixelSize: Theme.fontBody; text: field.text }
 
     Rectangle {
         anchors.fill: parent

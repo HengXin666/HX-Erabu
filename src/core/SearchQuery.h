@@ -41,6 +41,12 @@ public:
     bool accepts(const QString &name, bool isDir, qint64 size, qint64 modified) const;
     // every name term is in the name (case-insensitive), or in one pinyin spelling of a Chinese name (Pinyin.h)
     bool nameMatches(const QString &name) const;
+    // "相近结果" (Arke explorer/similar.rs, index_query.rs:281 NameMatch::Similar): names that only have each term's
+    // letters in order (fuzzy; an ASCII term of one or two letters stays a substring, index_query.rs:1020
+    // `fuzzy_text`), as typed or in a pinyin spelling, and are no exact match
+    bool similarMatches(const QString &name) const;
+    // whether similar results can add anything (index_query.rs:1041 `has_similar`): a term longer than two ASCII letters
+    bool hasSimilar() const;
     bool matches(const QString &name, bool isDir, qint64 size, qint64 modified) const
     {
         return nameMatches(name) && accepts(name, isDir, size, modified);

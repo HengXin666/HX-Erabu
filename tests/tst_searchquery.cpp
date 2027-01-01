@@ -201,6 +201,25 @@ private slots:
         SubfolderSearch::setEntryDelayForTests(0);
     }
 
+    void similarNames()
+    {
+        // explorer/similar.rs, index_query.rs:1020-1047: letters in order but not as typed; 1-2 ASCII letters stay
+        // substrings, so a query of only those has no similar results
+        auto sim = [](const char *q, const char *name) {
+            return SearchQuery::parse(QString::fromUtf8(q), kClock).similarMatches(QString::fromUtf8(name));
+        };
+        QVERIFY(sim("rprt", "Report.pdf"));
+        QVERIFY(!sim("report", "Report.pdf")); // an exact match is no similar one
+        QVERIFY(!sim("rpx", "Report.pdf"));
+        QVERIFY(!SearchQuery::parse(QStringLiteral("ab"), kClock).hasSimilar());
+        QVERIFY(SearchQuery::parse(QStringLiteral("abc"), kClock).hasSimilar());
+        QVERIFY(SearchQuery::parse(QString::fromUtf8("东"), kClock).hasSimilar());
+        QVERIFY(sim("rprt pd", "Report.pdf")); // "pd" a substring, "rprt" fuzzy
+        QVERIFY(!sim("rprt fd", "Report.pdf"));
+        QVERIFY(sim("bgao", "报告.docx")); // in order in the pinyin spelling
+        QVERIFY(!sim("bgao", "notes.txt"));
+    }
+
     void chineseNamesMatchByPinyin()
     {
         // Arke core/src/pinyin.rs (#217), filter.rs:506-520: full pinyin and initials, Simplified and Traditional,
