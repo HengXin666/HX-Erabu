@@ -452,6 +452,105 @@ private slots:
             }
         }
     }
+    // the tabs in the title bar: the path box doubles as the search box (Arke top_bar.rs:5-25, 776-860; tests/
+    // title_bar_tabs.rs ctrl_f_turns_the_path_box_into_the_search_box, the_magnifier_and_the_close_button,
+    // a_query_keeps_the_search_box, an_empty_search_left_shows_the_path)
+    void searchInPathBox()
+    {
+        QTemporaryDir dir;
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("startFolder"), dir.path());
+        QQmlComponent c(&engine);
+        c.setData(R"(
+            import QtQuick
+            import QtQuick.Controls.Basic as B
+            import QtQuick.Layouts
+            import HxUi
+            import ErabuToolbar
+            import ")" + QUrl::fromLocalFile(QStringLiteral(ERABU_QML_DIR "/components/toolbar")).toString().toUtf8() + R"("
+            B.ApplicationWindow {
+                width: 1000; height: 200; visible: true
+                color: Theme.background
+                PathBarModel { id: pathBar; folder: startFolder }
+                SearchController { id: searchCtl; folder: startFolder }
+                PaneBarState { id: barState; folder: startFolder }
+                ColumnLayout {
+                    anchors.fill: parent
+                    PaneRow { objectName: "paneRow"; Layout.fillWidth: true; paneState: barState; pathModel: pathBar
+                              search: searchCtl; searchInPath: true; onSearchClosed: list.forceActiveFocus() }
+                    Item { id: list; objectName: "list"; focus: true; Layout.fillWidth: true; Layout.fillHeight: true; activeFocusOnTab: true }
+                }
+            })",
+                  QUrl());
+        std::unique_ptr<QObject> win(c.create());
+        QVERIFY2(win, qPrintable(c.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(win.get());
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        std::function<QQuickItem *(QQuickItem *, const QString &)> walk = [&](QQuickItem *it, const QString &name) -> QQuickItem * {
+            if (!it)
+                return nullptr;
+            if (it->objectName() == name)
+                return it;
+            for (QQuickItem *child : it->childItems())
+                if (QQuickItem *hit = walk(child, name))
+                    return hit;
+            return nullptr;
+        };
+        auto find = [&](const char *name) { return walk(window->contentItem(), QLatin1String(name)); };
+        auto *search = win->findChild<SearchController *>();
+        QQuickItem *row = find("paneRow"), *box = find("pathSearchBox"), *magnifier = find("pathSearch");
+        QVERIFY(row && box && magnifier);
+        QQuickItem *path = box->parentItem()->childItems().first();
+        // at rest: the path, a magnifier at its end
+        QVERIFY(path->isVisible() && !box->isVisible() && magnifier->isVisible());
+        QVERIFY(magnifier->mapToItem(path, QPointF(magnifier->width(), 0)).x() <= path->width() + 0.5);
+        const QRectF pathRect(path->mapToScene(QPointF(0, 0)), path->size());
+        // the magnifier: the same box, as wide, is the search with the keyboard
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, magnifier->mapToScene(QPointF(magnifier->width() / 2, magnifier->height() / 2)).toPoint());
+        QTRY_VERIFY(box->isVisible() && box->property("typing").toBool());
+        QVERIFY(!path->isVisible());
+        QCOMPARE(QRectF(box->mapToScene(QPointF(0, 0)), box->size()), pathRect);
+        QTest::keyClicks(window, QStringLiteral("item"));
+        QCOMPARE(search->text(), QStringLiteral("item"));
+        // a query keeps the box without the keyboard
+        find("list")->forceActiveFocus();
+        QTRY_VERIFY(!box->property("typing").toBool());
+        QVERIFY(box->isVisible());
+        // Esc with a query empties it and keeps it; Esc in the empty box brings the path back
+        QMetaObject::invokeMethod(row, "openSearch");
+        QTRY_VERIFY(box->property("typing").toBool());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QVERIFY(search->text().isEmpty());
+        QVERIFY(box->isVisible() && box->property("typing").toBool());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(path->isVisible());
+        QVERIFY(!box->isVisible());
+        // the ×: cleared, the path back
+        QMetaObject::invokeMethod(row, "openSearch");
+        QTRY_VERIFY(box->isVisible());
+        QTest::keyClicks(window, QStringLiteral("abc"));
+        QQuickItem *close = find("pathSearchClose");
+        QVERIFY(close && close->isVisible());
+        QSignalSpy closed(row, SIGNAL(searchClosed()));
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, close->mapToScene(QPointF(close->width() / 2, close->height() / 2)).toPoint());
+        QCOMPARE(closed.count(), 1);
+        QVERIFY(search->text().isEmpty());
+        find("list")->forceActiveFocus();
+        QTRY_VERIFY(path->isVisible());
+        // opened and left empty: the path again
+        QMetaObject::invokeMethod(row, "openSearch");
+        QTRY_VERIFY(box->isVisible());
+        find("list")->forceActiveFocus();
+        QTRY_VERIFY(path->isVisible());
+        QVERIFY(!box->isVisible());
+        // typing a path: never the search
+        QMetaObject::invokeMethod(row, "openSearch");
+        QTest::keyClicks(window, QStringLiteral("q"));
+        QVERIFY(box->isVisible());
+        win->findChild<PathBarModel *>()->edit();
+        QTRY_VERIFY(!box->isVisible());
+        QVERIFY(path->isVisible());
+    }
 };
 
 QTEST_MAIN(TstToolbar)

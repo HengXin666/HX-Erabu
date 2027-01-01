@@ -238,6 +238,63 @@ private slots:
         window->setWidth(500);
         QTRY_VERIFY(!find(QStringLiteral("strip1"))->isVisible() || !find(QStringLiteral("strip1"))->parentItem()->isVisible());
     }
+    // the tabs in the title bar (TitleTabs; Arke workspace/title_bar.rs:163-188 title_part, :224-319): one strip over
+    // the one side; with two drawn, each side's over it, meeting over the divider
+    void titleTabs()
+    {
+        PanesController panes;
+        panes.reset(QStringLiteral("/home/u/文档"));
+        panes.openFolderTab(QStringLiteral("/tmp"), false);
+        QQmlEngine engine;
+        engine.addImportPath(m_mods.path());
+        engine.rootContext()->setContextProperty(QStringLiteral("panes"), &panes);
+        QQmlComponent c(&engine);
+        c.setData(R"(
+            import QtQuick
+            import QtQuick.Controls.Basic as B
+            import HxUi
+            import HxErabu
+            B.ApplicationWindow {
+                width: 900; height: 48; visible: true
+                color: Theme.background
+                TitleTabs {
+                    objectName: "tabs"
+                    anchors.fill: parent
+                    split: panes.split
+                    twoDrawn: panes.split
+                    activeSide: panes.activeSide
+                    leftWidth: 400
+                    strip: Component {
+                        WindowTabBar {
+                            objectName: "title-strip" + side
+                            model: side === 1 ? panes.right : panes.left
+                            onNewTabRequested: panes.newTabOn(side)
+                        }
+                    }
+                }
+            })",
+                  QUrl());
+        std::unique_ptr<QObject> win(c.create());
+        QVERIFY2(win, qPrintable(c.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(win.get());
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto *tabs = win->findChild<QQuickItem *>(QStringLiteral("tabs"));
+        QVERIFY(tabs);
+        auto strip = [&](int side) { return tabs->property(side ? "rightStrip" : "leftStrip").value<QQuickItem *>(); };
+        QTRY_VERIFY(strip(0));
+        QVERIFY(!strip(1));
+        QCOMPARE(qRound(strip(0)->width()), 900); // one side: the whole row
+        QVERIFY(strip(0)->height() <= window->height());
+        panes.toggleSplit();
+        QTRY_VERIFY(strip(1));
+        QCOMPARE(qRound(strip(0)->width()), 400); // up to the divider
+        QCOMPARE(qRound(strip(1)->mapToItem(tabs, QPointF(0, 0)).x()), 401);
+        QCOMPARE(qRound(strip(1)->mapToItem(tabs, QPointF(0, 0)).x() + strip(1)->width()), 900);
+        QVERIFY(strip(1)->isVisible());
+        panes.toggleSplit();
+        QTRY_VERIFY(!strip(1));
+        QCOMPARE(qRound(strip(0)->width()), 900);
+    }
 };
 
 QTEST_MAIN(TstWindowUi)

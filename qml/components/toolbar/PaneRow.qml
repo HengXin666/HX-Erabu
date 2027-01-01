@@ -61,7 +61,7 @@ Item {
     signal splitDropped(var paths) // folders let go on the split toggle (context_bar.rs:423-434 DropTarget::Split)
     signal moreRequested(real x, real y)   // "⋯" (context_bar.rs:1226 `more_button`), the window point under it
     signal escaped()                       // Escape on a button: the keyboard back to the list (toolbar.rs:365)
-    signal searchClosed()                  // the × of the search in the path box: the keyboard back to the list
+    signal searchClosed()                  // the search in the path box ended (its ×, Esc when empty): the keyboard to the list
 
     // F6 stops here: the keyboard on the first button (toolbar.rs:5)
     function focusButtons() {
@@ -172,6 +172,7 @@ Item {
                 inPath: true
                 onTypingChanged: if (typing) bar.searchWanted = false
                 onClosed: bar.searchClosed()
+                onEscaped: bar.searchClosed() // Esc in the empty box: the path back, the keyboard to the list
             }
         }
         Repeater {
