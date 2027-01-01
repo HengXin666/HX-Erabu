@@ -91,7 +91,7 @@ Item {
         }
         // with the tabs in the title bar the sidebar's button ends the sidebar's stretch of the row, s_8 before the tabs
         // (Arke workspace/rail.rs:680-704: the buttons, the drag area, then the toggle)
-        Item { width: row.tabs ? Math.max(16, row.tabsX - 8 - 4 * row.buttonSize - 4 * lead.spacing) : 16; height: 1 }
+        Item { Layout.preferredWidth: row.tabs ? Math.max(16, row.tabsX - 8 - 4 * row.buttonSize - 4 * lead.spacing) : 16; height: 1 }
         IconButton {
             objectName: "sidebarButton"
             size: row.buttonSize

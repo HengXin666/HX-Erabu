@@ -150,7 +150,10 @@ Item {
         Item {
             id: pathSlot
             Layout.fillWidth: true
-            Layout.minimumWidth: 160
+            // top_bar.rs:219-225 path_min 160, path_min_split 64 (a split pane: half as wide, "… › current folder"); the
+            // box's own ›, ⌄ and magnifier need about 120 here, so no less than that
+            Layout.minimumWidth: bar.split ? 120 : 160
+            clip: true
             implicitHeight: path.implicitHeight
             PathBox {
                 id: path
