@@ -969,6 +969,9 @@ QString kindName(Kind k)
     case Kind::Pdf: return QStringLiteral("pdf");
     case Kind::Video: return QStringLiteral("video");
     case Kind::Audio: return QStringLiteral("audio");
+    case Kind::Document: return QStringLiteral("document");
+    case Kind::Workbook: return QStringLiteral("workbook");
+    case Kind::Slides: return QStringLiteral("slides");
     case Kind::Nothing: return QStringLiteral("nothing");
     case Kind::Unreadable: return QStringLiteral("unreadable");
     case Kind::Locked: return QStringLiteral("locked");
@@ -1046,6 +1049,42 @@ Loaded load(const QString &path, const Options &opt)
     }
     const QMimeType mime = mimeDb().mimeTypeForName(f.mime);
     const QString name = f.name;
+    // Office Open XML by extension (office.rs load_office). One that isn't a package at all falls through to the
+    // content checks below: HX-Erabu's own, a renamed archive or video still previews as what it is
+    if (const office::Kind ok = office::kindOf(name); ok != office::Kind::None) {
+        office::Error e = office::Error::None;
+        if (ok == office::Kind::Document) {
+            e = office::readDocument(path, &l.document);
+            l.kind = Kind::Document;
+        } else if (ok == office::Kind::Workbook) {
+            e = office::readWorkbook(path, opt.sheet, &l.workbook);
+            l.kind = Kind::Workbook;
+        } else {
+            e = office::readPresentation(path, &l.deck);
+            l.kind = Kind::Slides;
+            // a thumbnail that doesn't decode (some tools write WMF) just isn't shown
+            if (!l.deck.thumbnail.isEmpty() && !opt.scratch.isEmpty()) {
+                const QString out = opt.scratch + QStringLiteral("/slides-thumb.img");
+                QFile file(out);
+                QSize s;
+                if (file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(l.deck.thumbnail) == l.deck.thumbnail.size()) {
+                    file.close();
+                    if (opt.imageProbe && opt.imageProbe(out, &s))
+                        l.imageFile = out;
+                }
+            }
+            l.deck.thumbnail.clear();
+        }
+        if (e == office::Error::None)
+            return l;
+        if (e != office::Error::Malformed) {
+            l.kind = Kind::Unreadable;
+            l.reason = office::errorText(e);
+            return l;
+        }
+        l = Loaded{};
+        l.facts = facts(path);
+    }
     // HX-Erabu's own: an archive under another face (a video with a 7z after it, an Apate mask, a renamed one) is
     // previewed as the archive it holds; the name and the first bytes decide nothing here
     const bool archiveByName = archive::guessFromName(name) != archive::Format::Unknown;
@@ -1168,7 +1207,7 @@ QString label(const QString &key)
         {"preview.frame_rate", "帧速率"}, {"preview.taken", "拍摄时间"}, {"preview.camera", "相机"},
         {"preview.lens", "镜头"}, {"preview.exposure", "曝光"}, {"preview.encoding", "编码"},
         {"preview.encoding_legacy", "系统默认（GBK 等）"}, {"preview.gzip_name", "内含文件"},
-        {"preview.gzip_size", "原始大小"}, {"preview.pages", "页数"}, {"preview.archive_partial", "（仅读取了开头部分）"},
+        {"preview.gzip_size", "原始大小"}, {"preview.pages", "页数"}, {"preview.sheets", "工作表"}, {"preview.slides", "幻灯片"}, {"preview.archive_partial", "（仅读取了开头部分）"},
         {"preview.pdf_unreadable", "无法预览此 PDF（可能受保护或已损坏）"}, {"props.calculating", "正在计算…"},
         {"sel.calculate", "计算"}, {"props.size_on_disk", "磁盘大小"}, {"props.accessed", "访问日期"},
         {"props.contains_label", "包含"}, {"props.taken", "拍摄日期"}, {"preview.total_size", "总大小"},
@@ -1186,7 +1225,7 @@ QString detailIcon(const QString &key)
         {"preview.duration", "timer"}, {"preview.bitrate", "zap"}, {"preview.frame_rate", "film"},
         {"preview.taken", "image"}, {"preview.camera", "eye"}, {"preview.lens", "circle-dot"}, {"preview.exposure", "sun"},
         {"preview.encoding", "case-sensitive"}, {"preview.gzip_name", "package"}, {"preview.gzip_size", "layers"},
-        {"preview.pages", "file-text"}, {"archive.disguise", "shield"},
+        {"preview.pages", "file-text"}, {"preview.sheets", "table"}, {"preview.slides", "monitor"}, {"archive.disguise", "shield"},
     };
     return icons.value(key);
 }
@@ -1246,6 +1285,10 @@ QList<Row> detailRows(const Loaded &l, FolderTotal state, qint64 total)
     add(QStringLiteral("col.modified"), formatTimeLong(f.modified));
     if (l.kind == Kind::Pdf && l.pages > 0)
         add(QStringLiteral("preview.pages"), QLocale::system().toString(l.pages));
+    if (l.kind == Kind::Workbook) // office.rs details
+        add(QStringLiteral("preview.sheets"), QLocale::system().toString(int(l.workbook.names.size())));
+    if (l.kind == Kind::Slides)
+        add(QStringLiteral("preview.slides"), QLocale::system().toString(l.deck.count));
     rows.append({QStringLiteral("col.location"), label(QStringLiteral("col.location")), f.folder});
     return rows;
 }
@@ -1272,6 +1315,10 @@ QString lookMeta(const Loaded &l, FolderTotal state, qint64 total)
             parts << QStringLiteral("%1 × %2").arg(l.pixelSize.width()).arg(l.pixelSize.height());
         else if (l.kind == Kind::Pdf && l.pages > 0)
             parts << plural(l.pages, "%1 页", "%1 页");
+        else if (l.kind == Kind::Slides)
+            parts << plural(l.deck.count, "%1 张幻灯片", "%1 张幻灯片");
+        else if (l.kind == Kind::Workbook)
+            parts << plural(int(l.workbook.names.size()), "%1 个工作表", "%1 个工作表");
         else if (l.kind == Kind::Text)
             parts << encodingLabel(l.encoding);
     }

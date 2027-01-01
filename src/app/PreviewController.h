@@ -34,7 +34,7 @@ class PreviewController : public QObject
     Q_PROPERTY(QSize pageTarget READ pageTarget WRITE setPageTarget NOTIFY changed) // device pixels a PDF page fits
     Q_PROPERTY(int delay READ delay WRITE setDelay NOTIFY changed)                  // ms (PREVIEW_DELAY; tests: 0)
     // what it shows
-    Q_PROPERTY(QString kind READ kind NOTIFY changed)       // loading image text markdown gzip archive folder pdf video audio nothing unreadable locked summary none
+    Q_PROPERTY(QString kind READ kind NOTIFY changed)       // loading image text markdown gzip archive folder pdf video audio document workbook slides nothing unreadable locked summary none
     Q_PROPERTY(bool skeleton READ skeleton NOTIFY changed)  // loading for longer than LOADING_GRACE
     Q_PROPERTY(QString name READ name NOTIFY changed)
     Q_PROPERTY(QString itemPath READ itemPath NOTIFY changed) // the item the content is of
@@ -60,6 +60,9 @@ class PreviewController : public QObject
     Q_PROPERTY(QString meta READ meta NOTIFY changed)            // Quick Look's line under the name
     Q_PROPERTY(QString folderTotal READ folderTotal NOTIFY changed) // none ask calculating known
     Q_PROPERTY(QVariantMap summary READ summary NOTIFY changed)
+    // a .docx / .xlsx / .pptx (office.rs): {blocks:[{type, level, spans:[{text, bold, italic}], text, rows}]},
+    // {sheets, sheet, columns, rows, note}, {slides:[{title, lines:[{level, text}]}]}; note: what was left out
+    Q_PROPERTY(QVariantMap office READ office NOTIFY changed)
 
 public:
     explicit PreviewController(QObject *parent = nullptr);
@@ -108,11 +111,14 @@ public:
     QString meta() const;
     QString folderTotal() const;
     QVariantMap summary() const { return m_summary; }
+    QVariantMap office() const { return m_office; }
 
     // the size row's "计算" (pane.rs:860-873, folder_total.rs:67-72)
     Q_INVOKABLE void calculateSize();
     // Quick Look's page keys and buttons (preview.rs:355-367): prev next first last; false at the ends / one page
     Q_INVOKABLE bool turnPage(const QString &turn);
+    // a workbook's sheet tab (office.rs:261 show_sheet): read in the background while the current one stays up
+    Q_INVOKABLE void showSheet(int index);
     // read the item again (the same name saved again, preview.rs:379, load.rs:980)
     Q_INVOKABLE void reload();
     // the rest of a text file past its head (text.rs reads it as it comes into view): up to `bytes` more
@@ -134,6 +140,7 @@ private:
     void resetTo(erabu::preview::Kind kind);
     bool summaryMode() const;
     QString scratchFor(quint64 generation);
+    void fillOffice();
 
     QString m_path;
     QStringList m_selection;
@@ -157,6 +164,7 @@ private:
     erabu::preview::FolderTotal m_total = erabu::preview::FolderTotal::None;
     qint64 m_totalBytes = 0;
     QVariantMap m_summary;
+    QVariantMap m_office;
     std::unique_ptr<QTemporaryDir> m_scratch;
     bool m_readingMore = false;
 };

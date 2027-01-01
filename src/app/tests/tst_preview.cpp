@@ -19,6 +19,8 @@
 #include <QTest>
 #include <QtEndian>
 
+#include <array>
+
 #include <zlib.h>
 
 namespace p = erabu::preview;
@@ -42,6 +44,78 @@ QByteArray utf16(const QString &s, bool le)
         else { out.append(char(u >> 8)); out.append(char(u & 0xFF)); }
     }
     return out;
+}
+
+// a zip with every part stored (no compression), as the Office fixtures need
+QByteArray storedZip(const QList<QPair<QByteArray, QByteArray>> &parts)
+{
+    QByteArray out, central;
+    auto le16 = [](QByteArray &b, quint16 v) { b.append(char(v & 0xFF)); b.append(char(v >> 8)); };
+    auto le32 = [&](QByteArray &b, quint32 v) { le16(b, quint16(v & 0xFFFF)); le16(b, quint16(v >> 16)); };
+    for (const auto &[name, data] : parts) {
+        const quint32 crc = quint32(crc32(0, reinterpret_cast<const Bytef *>(data.constData()), uInt(data.size())));
+        const quint32 offset = quint32(out.size());
+        le32(out, 0x04034b50); le16(out, 20); le16(out, 0x0800); le16(out, 0); le16(out, 0); le16(out, 0);
+        le32(out, crc); le32(out, quint32(data.size())); le32(out, quint32(data.size()));
+        le16(out, quint16(name.size())); le16(out, 0);
+        out += name;
+        out += data;
+        le32(central, 0x02014b50); le16(central, 20); le16(central, 20); le16(central, 0x0800); le16(central, 0);
+        le16(central, 0); le16(central, 0); le32(central, crc); le32(central, quint32(data.size()));
+        le32(central, quint32(data.size())); le16(central, quint16(name.size())); le16(central, 0); le16(central, 0);
+        le16(central, 0); le16(central, 0); le32(central, 0); le32(central, offset);
+        central += name;
+    }
+    const quint32 at = quint32(out.size());
+    out += central;
+    le32(out, 0x06054b50); le16(out, 0); le16(out, 0); le16(out, quint16(parts.size())); le16(out, quint16(parts.size()));
+    le32(out, quint32(central.size())); le32(out, at); le16(out, 0);
+    return out;
+}
+
+QByteArray rels(const QList<std::array<const char *, 3>> &list)
+{
+    QByteArray out = R"(<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">)";
+    for (const auto &r : list)
+        out += QByteArray("<Relationship Id=\"") + r[0] + "\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
+             + r[1] + "\" Target=\"" + r[2] + "\"/>";
+    return out + "</Relationships>";
+}
+
+QByteArray docxBytes()
+{
+    const QByteArray w = R"(xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main")";
+    return storedZip({
+        {"_rels/.rels", rels({{"r1", "officeDocument", "word/document.xml"}})},
+        {"word/_rels/document.xml.rels", rels({{"r1", "styles", "styles.xml"}})},
+        {"word/styles.xml", "<w:styles " + w + R"(><w:style w:type="paragraph" w:styleId="H1"><w:name w:val="heading 1"/></w:style></w:styles>)"},
+        {"word/document.xml", "<w:document " + w + QStringLiteral(R"(><w:body><w:p><w:pPr><w:pStyle w:val="H1"/></w:pPr><w:r><w:t>季度报告</w:t></w:r></w:p><w:p><w:r><w:rPr><w:b/></w:rPr><w:t>结论：</w:t></w:r><w:r><w:t xml:space="preserve"> 收入增长 12%。</w:t></w:r></w:p><w:p><w:pPr><w:numPr><w:ilvl w:val="1"/><w:numId w:val="3"/></w:numPr></w:pPr><w:r><w:t>新客户</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>地区</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>收入</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:p><w:r><w:t>华东</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>120</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:br w:type="page"/></w:r></w:p><w:p><w:r><w:t>附录</w:t></w:r></w:p><w:sectPr/></w:body></w:document>)").toUtf8()},
+    });
+}
+
+QByteArray xlsxBytes()
+{
+    const QByteArray s = R"(xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships")";
+    return storedZip({
+        {"_rels/.rels", rels({{"r1", "officeDocument", "xl/workbook.xml"}})},
+        {"xl/_rels/workbook.xml.rels", rels({{"rId1", "worksheet", "worksheets/sheet1.xml"}, {"rId2", "worksheet", "/xl/worksheets/sheet2.xml"}, {"rId3", "sharedStrings", "sharedStrings.xml"}})},
+        {"xl/workbook.xml", "<workbook " + s + QStringLiteral(R"(><sheets><sheet name="销售" sheetId="1" r:id="rId1"/><sheet name="隐藏" state="hidden" sheetId="3" r:id="rId9"/><sheet name="汇总" sheetId="2" r:id="rId2"/></sheets></workbook>)").toUtf8()},
+        {"xl/sharedStrings.xml", "<sst " + s + QStringLiteral(R"(><si><t>产品</t></si><si><r><t>富</t></r><r><t>文本</t></r><rPh><t>ふ</t></rPh></si></sst>)").toUtf8()},
+        {"xl/worksheets/sheet1.xml", "<worksheet " + s + R"(><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="C1"><v>1.5</v></c></row><row r="3"><c r="B3" t="s"><v>1</v></c><c r="D3" t="b"><v>1</v></c></row><row r="300"><c r="A300"><v>9</v></c></row></sheetData></worksheet>)"},
+        {"xl/worksheets/sheet2.xml", "<worksheet " + s + QStringLiteral(R"(><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>合计</t></is></c></row></sheetData></worksheet>)").toUtf8()},
+    });
+}
+
+QByteArray pptxBytes()
+{
+    const QByteArray ns = R"(xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships")";
+    return storedZip({
+        {"_rels/.rels", rels({{"r1", "officeDocument", "ppt/presentation.xml"}})},
+        {"ppt/_rels/presentation.xml.rels", rels({{"rId2", "slide", "slides/slide2.xml"}, {"rId1", "slide", "slides/slide1.xml"}})},
+        {"ppt/presentation.xml", "<p:presentation " + ns + R"(><p:sldIdLst><p:sldId id="256" r:id="rId2"/><p:sldId id="257" r:id="rId1"/></p:sldIdLst></p:presentation>)"},
+        {"ppt/slides/slide2.xml", "<p:sld " + ns + QStringLiteral(R"(><p:cSld><p:spTree><p:sp><p:nvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>年度计划</a:t></a:r></a:p></p:txBody></p:sp><p:sp><p:txBody><a:p><a:r><a:t>目标</a:t></a:r></a:p><a:p><a:pPr lvl="1"/><a:r><a:t>增长 20%</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>)").toUtf8()},
+        {"ppt/slides/slide1.xml", "<p:sld " + ns + R"(><p:cSld><p:spTree/></p:cSld></p:sld>)"},
+    });
 }
 
 // a gzip member with a stored name, as `gzip` writes it
@@ -457,6 +531,89 @@ private slots:
         QVERIFY(c.generalRows().size() >= 3);
     }
 
+    // crates/formats/src/office.rs: a document's blocks, a sheet's cells, a deck's slides; and the controller on them
+    void office()
+    {
+        namespace o = p::office;
+        QCOMPARE(o::kindOf(QStringLiteral("a.DOCX")), o::Kind::Document);
+        QCOMPARE(o::kindOf(QStringLiteral("a.xltm")), o::Kind::Workbook);
+        QCOMPARE(o::kindOf(QStringLiteral("a.ppsx")), o::Kind::Presentation);
+        QCOMPARE(o::kindOf(QStringLiteral("a.doc")), o::Kind::None);
+        QCOMPARE(o::columnName(0), QStringLiteral("A"));
+        QCOMPARE(o::columnName(27), QStringLiteral("AB"));
+        const QString docx = file(QStringLiteral("office/report.docx"), docxBytes());
+        const QString xlsx = file(QStringLiteral("office/book.xlsx"), xlsxBytes());
+        const QString pptx = file(QStringLiteral("office/deck.pptx"), pptxBytes());
+
+        o::Document d;
+        QCOMPARE(o::readDocument(docx, &d), o::Error::None);
+        QCOMPARE(d.blocks.size(), 6);
+        QCOMPARE(d.blocks[0].type, o::Block::Heading);
+        QCOMPARE(d.blocks[0].level, 1);
+        QCOMPARE(d.blocks[0].text(), QStringLiteral("季度报告"));
+        QCOMPARE(d.blocks[1].spans.size(), 2);
+        QVERIFY(d.blocks[1].spans[0].bold && !d.blocks[1].spans[1].bold);
+        QCOMPARE(d.blocks[2].type, o::Block::ListItem);
+        QCOMPARE(d.blocks[2].level, 1);
+        QCOMPARE(d.blocks[3].type, o::Block::Table);
+        QCOMPARE(d.blocks[3].rows, (QList<QStringList>{{QStringLiteral("地区"), QStringLiteral("收入")}, {QStringLiteral("华东"), QStringLiteral("120")}}));
+        QCOMPARE(d.blocks[4].type, o::Block::PageBreak);
+        QCOMPARE(d.blocks[5].text(), QStringLiteral("附录"));
+
+        o::Workbook w;
+        QCOMPARE(o::readWorkbook(xlsx, 0, &w), o::Error::None);
+        QCOMPARE(w.names, (QStringList{QStringLiteral("销售"), QStringLiteral("汇总")})); // the hidden one left out
+        QCOMPARE(w.rows.size(), 3);
+        QCOMPARE(w.rows[0], (QStringList{QStringLiteral("产品"), QString(), QStringLiteral("1.5"), QString()}));
+        QCOMPARE(w.rows[2], (QStringList{QString(), QStringLiteral("富文本"), QString(), QStringLiteral("TRUE")}));
+        QVERIFY(w.moreRows && !w.moreCols);
+        QCOMPARE(o::sheetNote(w), QStringLiteral("只显示前 200 行"));
+        QCOMPARE(o::readWorkbook(xlsx, 1, &w), o::Error::None);
+        QCOMPARE(w.index, 1);
+        QCOMPARE(w.rows, (QList<QStringList>{{QStringLiteral("合计")}}));
+
+        o::Presentation deck;
+        QCOMPARE(o::readPresentation(pptx, &deck), o::Error::None);
+        QCOMPARE(deck.count, 2);
+        QCOMPARE(deck.slides[0].title, QStringLiteral("年度计划")); // show order, not part order
+        QCOMPARE(deck.slides[0].lines, (QList<QPair<int, QString>>{{0, QStringLiteral("目标")}, {1, QStringLiteral("增长 20%")}}));
+        QVERIFY(deck.slides[1].title.isEmpty() && deck.slides[1].lines.isEmpty());
+
+        // OLE compound file: an encrypted package; anything else is unreadable
+        const QString locked = file(QStringLiteral("office/locked.docx"), QByteArray("\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1", 8) + QByteArray(512, '\0'));
+        QCOMPARE(o::readDocument(locked, &d), o::Error::Protected);
+        QCOMPARE(o::readDocument(file(QStringLiteral("office/not.docx"), "hello"), &d), o::Error::Malformed);
+        p::Options opt;
+        opt.probeMedia = false;
+        const p::Loaded l = p::load(locked, opt);
+        QCOMPARE(l.kind, p::Kind::Unreadable);
+        QCOMPARE(l.reason, QStringLiteral("这个文件受密码保护"));
+
+        PreviewController c;
+        c.setDelay(0);
+        c.setActive(true);
+        c.setPath(xlsx);
+        QTRY_COMPARE(c.kind(), QStringLiteral("workbook"));
+        QCOMPARE(c.office().value("sheets").toStringList().size(), 2);
+        QCOMPARE(c.office().value("columns").toList().size(), 4);
+        bool sheetsRow = false;
+        for (const QVariant &r : c.details())
+            sheetsRow = sheetsRow || (r.toMap().value("label") == QStringLiteral("工作表") && r.toMap().value("value") == QStringLiteral("2"));
+        QVERIFY(sheetsRow);
+        QVERIFY(c.meta().contains(QStringLiteral("2 个工作表")));
+        c.showSheet(1);
+        QTRY_COMPARE(c.office().value("sheet").toInt(), 1);
+        c.setPath(pptx);
+        QTRY_COMPARE(c.kind(), QStringLiteral("slides"));
+        QCOMPARE(c.pages(), 2);
+        QVERIFY(c.turnPage(QStringLiteral("next")));
+        QCOMPARE(c.page(), 1);
+        QVERIFY(!c.turnPage(QStringLiteral("next")));
+        c.setPath(docx);
+        QTRY_COMPARE(c.kind(), QStringLiteral("document"));
+        QCOMPARE(c.office().value("blocks").toList().first().toMap().value("type").toString(), QStringLiteral("heading"));
+    }
+
     // the components on their own, offscreen: the pane shows what its controller read, Quick Look takes its keys
     void components()
     {
@@ -536,6 +693,40 @@ private slots:
             QTest::qWait(150);
             QVERIFY(window->grabWindow().save(dir + QStringLiteral("/preview-pane-%1.png").arg(QLatin1String(mode))));
         }
+
+        // Office files in the pane and on Quick Look's stage
+        const QString docx = file(QStringLiteral("ui/report.docx"), docxBytes());
+        const QString xlsx = file(QStringLiteral("ui/book.xlsx"), xlsxBytes());
+        const QString pptx = file(QStringLiteral("ui/deck.pptx"), pptxBytes());
+        const QList<QPair<QString, QString>> office = {{docx, QStringLiteral("document")}, {xlsx, QStringLiteral("workbook")}, {pptx, QStringLiteral("slides")}};
+        for (const auto &[path, kind] : office) {
+            pane->setProperty("path", path);
+            QTRY_COMPARE(ctl->kind(), kind);
+            QTest::qWait(100);
+            if (!dir.isEmpty())
+                QVERIFY(window->grabWindow().save(dir + QStringLiteral("/preview-pane-%1.png").arg(kind)));
+        }
+        QVERIFY(win->findChild<QQuickItem *>(QStringLiteral("office-slides"))->isVisible());
+        look->setProperty("path", pptx);
+        QMetaObject::invokeMethod(look, "open");
+        QTRY_COMPARE(lookCtl->kind(), QStringLiteral("slides"));
+        QTest::keyClick(window, Qt::Key_PageDown); // the next slide, not the next item
+        QCOMPARE(lookCtl->page(), 1);
+        QCOMPARE(win->property("stepped").toInt(), 0);
+        QTest::keyClick(window, Qt::Key_PageUp);
+        QCOMPARE(lookCtl->page(), 0);
+        if (!dir.isEmpty()) {
+            QTest::qWait(100);
+            QVERIFY(window->grabWindow().save(dir + QStringLiteral("/quick-look-slides.png")));
+        }
+        look->setProperty("path", xlsx);
+        QTRY_COMPARE(lookCtl->kind(), QStringLiteral("workbook"));
+        if (!dir.isEmpty()) {
+            QTest::qWait(100);
+            QVERIFY(window->grabWindow().save(dir + QStringLiteral("/quick-look-workbook.png")));
+        }
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!look->property("visible").toBool());
 
         // the Properties window
         QQmlComponent props(&engine);

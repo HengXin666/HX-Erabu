@@ -5,6 +5,7 @@
 // merges and the embedded slide thumbnail.
 #pragma once
 
+#include <QByteArray>
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -57,6 +58,7 @@ struct Presentation {
     QList<Slide> slides; // show order, at most kMaxSlides
     int count = 0;
     bool truncated = false;
+    QByteArray thumbnail; // docProps/thumbnail.jpeg, usually the first slide (empty when missing or over the cap)
 };
 
 Error readDocument(const QString &path, Document *out);

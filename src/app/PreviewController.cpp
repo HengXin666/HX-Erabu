@@ -305,6 +305,7 @@ void PreviewController::resetTo(p::Kind kind)
     m_loaded = p::Loaded{};
     m_loaded.kind = kind;
     m_entries.clear();
+    m_office.clear();
     m_total = p::FolderTotal::None;
     m_totalBytes = 0;
     m_skeleton = false;
@@ -394,6 +395,11 @@ void PreviewController::land(quint64 generation, p::Loaded loaded)
     m_grace.stop();
     m_skeleton = false;
     m_loaded = std::move(loaded);
+    if (m_loaded.kind == p::Kind::Slides) { // Quick Look pages through the slides like a PDF's pages
+        m_loaded.pages = int(m_loaded.deck.slides.size());
+        m_loaded.page = 0;
+    }
+    fillOffice();
     m_entries.clear();
     static const QMimeDatabase db;
     if (m_loaded.kind == p::Kind::Folder) {
@@ -457,13 +463,18 @@ void PreviewController::startTotal()
 
 bool PreviewController::turnPage(const QString &turn)
 {
-    if (m_loaded.kind != p::Kind::Pdf || m_loaded.pages <= 1)
+    if ((m_loaded.kind != p::Kind::Pdf && m_loaded.kind != p::Kind::Slides) || m_loaded.pages <= 1)
         return false;
     const p::Turn t = turn == QLatin1String("prev") ? p::Turn::Prev : turn == QLatin1String("next") ? p::Turn::Next
                     : turn == QLatin1String("first") ? p::Turn::First : p::Turn::Last;
     const int next = p::turned(m_loaded.page, m_loaded.pages, t);
     if (next < 0)
         return false;
+    if (m_loaded.kind == p::Kind::Slides) { // office.rs:285: the slide is already read
+        m_loaded.page = next;
+        emit changed();
+        return true;
+    }
     const quint64 gen = ++m_generation;
     const QString dir = scratchFor(gen);
     const QString path = m_loaded.facts.path;
@@ -509,6 +520,69 @@ void PreviewController::readMore(int bytes)
             return;
         self->m_loaded.text = r.first;
         self->m_loaded.textGoesOn = r.second;
+        emit self->changed();
+    });
+}
+
+void PreviewController::fillOffice()
+{
+    namespace o = p::office;
+    m_office.clear();
+    const QString truncated = QStringLiteral("预览内容已截断"); // preview.office_truncated
+    if (m_loaded.kind == p::Kind::Document) {
+        static const char *types[] = {"heading", "paragraph", "list", "table", "pagebreak", "image"};
+        QVariantList blocks;
+        for (const o::Block &b : std::as_const(m_loaded.document.blocks)) {
+            QVariantList spans, rows;
+            for (const o::Span &sp : b.spans)
+                spans << QVariantMap{{"text", sp.text}, {"bold", sp.bold}, {"italic", sp.italic}};
+            for (const QStringList &r : b.rows)
+                rows << QVariant(r);
+            blocks << QVariantMap{{"type", QString::fromLatin1(types[b.type])}, {"level", b.level}, {"spans", spans},
+                                  {"text", b.text()}, {"rows", rows}};
+        }
+        m_office = {{"blocks", blocks}, {"note", m_loaded.document.truncated ? truncated : QString()}};
+    } else if (m_loaded.kind == p::Kind::Workbook) {
+        const o::Workbook &w = m_loaded.workbook;
+        QVariantList rows, columns;
+        int cols = 0;
+        for (const QStringList &r : w.rows) {
+            rows << QVariant(r);
+            cols = std::max(cols, int(r.size()));
+        }
+        for (int c = 0; c < cols; ++c)
+            columns << o::columnName(c);
+        m_office = {{"sheets", QVariant(w.names)}, {"sheet", w.index}, {"columns", columns}, {"rows", rows},
+                    {"note", o::sheetNote(w)}, {"empty", rows.isEmpty()}};
+    } else if (m_loaded.kind == p::Kind::Slides) {
+        QVariantList slides;
+        for (const o::Slide &sl : std::as_const(m_loaded.deck.slides)) {
+            QVariantList lines;
+            for (const auto &l : sl.lines)
+                lines << QVariantMap{{"level", l.first}, {"text", l.second}};
+            slides << QVariantMap{{"title", sl.title}, {"lines", lines}};
+        }
+        m_office = {{"slides", slides}, {"count", m_loaded.deck.count}, {"note", m_loaded.deck.truncated ? truncated : QString()}};
+    }
+}
+
+void PreviewController::showSheet(int index)
+{
+    if (m_loaded.kind != p::Kind::Workbook || index == m_loaded.workbook.index || index < 0
+        || index >= m_loaded.workbook.names.size())
+        return;
+    const quint64 gen = m_generation;
+    const QString path = m_loaded.facts.path;
+    QPointer<PreviewController> self(this);
+    QtConcurrent::run([path, index] {
+        p::office::Workbook w;
+        p::office::readWorkbook(path, index, &w);
+        return w;
+    }).then(this, [self, gen](const p::office::Workbook &w) {
+        if (!self || gen != self->m_generation || self->m_loaded.kind != p::Kind::Workbook || w.names.isEmpty())
+            return;
+        self->m_loaded.workbook = w;
+        self->fillOffice();
         emit self->changed();
     });
 }

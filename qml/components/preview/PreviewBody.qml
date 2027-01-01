@@ -27,7 +27,9 @@ Item {
 
     // Ctrl+A / Ctrl+C on the text (select.rs): true when there was text to take
     function selectAll() { return textLoader.item && textLoader.item.selectAllText ? textLoader.item.selectAllText() : false; }
-    function zoomKey(which) { return imageLoader.item && imageLoader.item.zoomKey ? imageLoader.item.zoomKey(which) : false; }
+    // Office documents zoom with Ctrl+wheel / Ctrl+= / Ctrl+- in Quick Look (quick_look.rs:230-270)
+    function officeZoom(which) { return officeView.visible ? officeView.zoomKey(which) : false; }
+    function zoomKey(which) { return imageLoader.item && imageLoader.item.zoomKey ? imageLoader.item.zoomKey(which) : officeZoom(which); }
     function toggleZoom() { if (imageLoader.item && imageLoader.item.toggle) imageLoader.item.toggle(); }
 
     // the loading skeleton (pane.rs:2102 loading_skeleton): a soft pulse, only after LOADING_GRACE
@@ -177,6 +179,17 @@ Item {
                 onLinkActivated: link => Qt.openUrlExternally(link)
             }
         }
+    }
+
+    // a .docx / .xlsx / .pptx (office.rs): the document's blocks, the sheet's grid, the slides' text
+    OfficeView {
+        id: officeView
+        anchors.fill: parent
+        visible: ["document", "workbook", "slides"].includes(body.kind)
+        ctl: visible ? body.ctl : null
+        stage: body.stage
+        textSize: body.textSize
+        subtle: body.subtle
     }
 
     // a folder's contents (pane.rs:1235-1336) and an archive's (pane.rs:1338-1441)

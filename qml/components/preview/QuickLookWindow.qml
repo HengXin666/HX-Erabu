@@ -98,7 +98,7 @@ FocusScope {
 
         Keys.onPressed: e => {
             const ctrl = e.modifiers & Qt.ControlModifier, shift = e.modifiers & Qt.ShiftModifier;
-            const pages = ctl.kind === "pdf" && ctl.pages > 1;
+            const pages = (ctl.kind === "pdf" || ctl.kind === "slides") && ctl.pages > 1;
             let done = true;
             if (e.key === Qt.Key_Escape || (e.key === Qt.Key_Space && !ctrl)) look.close();
             else if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter) && ctrl && shift) {
@@ -153,13 +153,13 @@ FocusScope {
                 id: stage
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                color: ctl.kind === "image" || ctl.kind === "pdf" || ctl.kind === "video" ? Theme.muted : Theme.background
+                color: ["image", "pdf", "video", "document", "workbook", "slides"].includes(ctl.kind) ? Theme.muted : Theme.background // theme::stage()
                 clip: true
                 PreviewBody {
                     id: stageBody
                     anchors.fill: parent
                     anchors.margins: ctl.kind === "pdf" ? Theme.space5 : 0
-                    anchors.bottomMargin: ctl.kind === "pdf" && ctl.pages > 1 ? 56 : anchors.margins // pdf_pad_bottom
+                    anchors.bottomMargin: (ctl.kind === "pdf" || ctl.kind === "slides") && ctl.pages > 1 ? 56 : anchors.margins // pdf_pad_bottom
                     stage: true
                     ctl: ctl
                     onPasswordRequested: look.passwordRequested(ctl.itemPath)
@@ -167,7 +167,7 @@ FocusScope {
                 }
                 // the page pill (page_controls, quick_look.rs:334-396)
                 Rectangle {
-                    visible: ctl.kind === "pdf" && ctl.pages > 1
+                    visible: (ctl.kind === "pdf" || ctl.kind === "slides") && ctl.pages > 1
                     anchors.horizontalCenter: parent.horizontalCenter
                     anchors.bottom: parent.bottom
                     anchors.bottomMargin: Theme.space3
@@ -181,7 +181,7 @@ FocusScope {
                         anchors.centerIn: parent
                         spacing: Theme.space1
                         IconButton { objectName: "ql-prev-page"; iconName: "chevron-left"; size: 26; enabled: ctl.page > 0; tip: qsTr("上一页"); onClicked: ctl.turnPage("prev") }
-                        Text { text: qsTr("第 %1 页，共 %2 页").arg(ctl.page + 1).arg(ctl.pages); color: Theme.foreground; font.pixelSize: Theme.fontCaption }
+                        Text { text: (ctl.kind === "slides" ? qsTr("第 %1 张幻灯片，共 %2 张") : qsTr("第 %1 页，共 %2 页")).arg(ctl.page + 1).arg(ctl.pages); color: Theme.foreground; font.pixelSize: Theme.fontCaption }
                         IconButton { objectName: "ql-next-page"; iconName: "chevron-right"; size: 26; enabled: ctl.page + 1 < ctl.pages; tip: qsTr("下一页"); onClicked: ctl.turnPage("next") }
                     }
                 }
@@ -201,7 +201,7 @@ FocusScope {
                     clip: true
                     spacing: Theme.space4
                     visible: card.width >= look.hintsMinWidth
-                    readonly property bool pages: ctl.kind === "pdf" && ctl.pages > 1
+                    readonly property bool pages: (ctl.kind === "pdf" || ctl.kind === "slides") && ctl.pages > 1
                     readonly property bool turn: pages && !look.sideBySide
                     Repeater {
                         model: [{ keys: parent.turn ? ["↑", "↓"] : ["←", "→", "↑", "↓"], label: qsTr("上一个/下一个") }]

@@ -6,6 +6,7 @@
 // (PreviewController, PropertiesController); the functions that only parse are unit tested in tests/tst_preview.cpp.
 #pragma once
 
+#include "OfficePreview.h"
 #include <QDateTime>
 #include <QList>
 #include <QSize>
@@ -141,13 +142,14 @@ ArchiveList listArchive(const QString &path, int limit, const std::atomic_bool *
 QString archiveSummary(const ArchiveList &a); // pane.rs:2052
 
 // ---- one read -------------------------------------------------------------------------------------------------
-enum class Kind { Loading, Image, Text, Markdown, Gzip, Archive, Folder, Pdf, Video, Audio, Nothing, Unreadable, Locked };
+enum class Kind { Loading, Image, Text, Markdown, Gzip, Archive, Folder, Pdf, Video, Audio, Document, Workbook, Slides, Nothing, Unreadable, Locked };
 QString kindName(Kind k);
 
 struct Options {
     bool showHidden = false;
     QSize pdfTarget{1200, 1600}; // device pixels
     QString scratch;             // where rendered PDF pages and video frames go
+    int sheet = 0;               // which sheet of a workbook (office.rs: a click on a sheet tab)
     const std::atomic_bool *cancel = nullptr;
     bool probeMedia = true;      // ffprobe / thumbnailers (tests turn the external programs off)
     // whether Qt decodes the picture at path, and its size as shown (EXIF-turned); given by the app (Qt Gui): this
@@ -172,6 +174,9 @@ struct Loaded {
     int pages = 0, page = 0;
     std::optional<MediaDetails> media;
     QString reason;          // Unreadable
+    office::Document document; // Document (office.rs)
+    office::Workbook workbook; // Workbook: the sheet `workbook.index`
+    office::Presentation deck; // Slides; imageFile is its thumbnail when one decodes
 };
 Loaded load(const QString &path, const Options &opt);
 

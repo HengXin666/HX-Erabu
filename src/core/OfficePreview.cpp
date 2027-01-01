@@ -24,6 +24,7 @@ constexpr qint64 kMaxMeta = 1024 * 1024;             // MAX_META
 constexpr qint64 kMaxStyles = 2 * 1024 * 1024;       // MAX_STYLES
 constexpr qint64 kMaxSlide = 1024 * 1024;            // MAX_SLIDE
 constexpr qint64 kMaxSlidesTotal = 16 * 1024 * 1024; // MAX_SLIDES_TOTAL
+constexpr qint64 kMaxThumbnail = 4 * 1024 * 1024;     // MAX_THUMBNAIL
 constexpr int kMaxParts = 50000;                     // MAX_PARTS
 constexpr int kMaxText = 200000;                     // MAX_TEXT
 constexpr int kMaxTableRows = 300;                   // MAX_TABLE_ROWS
@@ -862,8 +863,10 @@ Error readPresentation(const QString &path, Presentation *out)
     QString main = relOf(root, QLatin1String("/officeDocument"));
     if (main.isEmpty()) main = QStringLiteral("ppt/presentation.xml");
     const QList<Rel> rels = parseRels(pkg.find(relsName(main)), main);
-    const QString mainL = main.toLower();
-    pkg.read([&](const QString &n) { return n == mainL ? kMaxMeta : 0; });
+    QString thumb = relOf(root, QLatin1String("/thumbnail"));
+    if (thumb.isEmpty()) thumb = QStringLiteral("docProps/thumbnail.jpeg");
+    const QString mainL = main.toLower(), thumbL = thumb.toLower();
+    pkg.read([&](const QString &n) { return n == mainL ? kMaxMeta : n == thumbL ? kMaxThumbnail : 0; });
     const Part *pres = pkg.find(main);
     if (!pres)
         return Error::Malformed;
@@ -877,6 +880,8 @@ Error readPresentation(const QString &path, Presentation *out)
                 slides << relById(rels, relId(x)).toLower();
         }
     deck.truncated = deck.count > kMaxSlides;
+    if (const Part *t = pkg.find(thumb); t && !t->truncated)
+        deck.thumbnail = t->bytes;
     const QSet<QString> wanted(slides.cbegin(), slides.cend());
     pkg.read([&](const QString &n) { return wanted.contains(n) ? kMaxSlide : 0; }, kMaxSlidesTotal);
     for (const QString &s : slides) {
