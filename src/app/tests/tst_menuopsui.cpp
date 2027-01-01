@@ -171,7 +171,7 @@ private slots:
             }
         }
         QVERIFY2(!sortKey.isEmpty() && !descKey.isEmpty(), "排序方式 and 递减 have access keys");
-        QVERIFY(QMetaObject::invokeMethod(menu, "popup"));
+        QVERIFY(QMetaObject::invokeMethod(menu, "open"));
         QTRY_VERIFY(menu->property("opened").toBool());
         QTest::qWait(50); // the submenus get their keys after the model (Qt.callLater)
         QTest::keyClick(window, sortKey.at(0).toLatin1());
