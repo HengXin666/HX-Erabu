@@ -459,6 +459,11 @@ AppWindow {
             onActivated: i => win.activate(i)
             onContextRequested: (i, x, y) => fileUi.popup(i, x, y)
             onCurrentIndexChanged: if (!keep.moving && Picker.mode === "save" && currentIndex >= 0 && !Picker.files.get(currentIndex).isDir) Picker.currentName = Picker.files.get(currentIndex).name
+            WheelHandler {
+                acceptedModifiers: Qt.ControlModifier
+                target: null
+                onWheel: ev => win.zoomBy(ev.pixelDelta.y !== 0 && ev.angleDelta.y === 0 ? ev.pixelDelta.y / 48 : ev.angleDelta.y / 120)
+            }
         }
     }
 
