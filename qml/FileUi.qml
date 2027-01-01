@@ -16,6 +16,7 @@ Item {
     // whether a path is a favorite
     property string peerFolder: ""
     property bool canSplit: false
+    property bool hasTabs: false // the window has tabs: 在新标签页中打开 shows
     property var isPinned: null
 
     function paths() {
@@ -25,7 +26,7 @@ Item {
     }
     function state(list) {
         return { folder: Picker.folder, paths: list, showHidden: Picker.showHidden, sortKey: Picker.files.sortKey,
-                 ascending: Picker.files.ascending, rowCount: Picker.files.count, hasTabs: false,
+                 ascending: Picker.files.ascending, rowCount: Picker.files.count, hasTabs: hasTabs,
                  picking: !Picker.browsing, viewMode: Picker.view, peerFolder: peerFolder, canSplit: canSplit,
                  pinned: !!isPinned && isPinned(list.length === 1 ? list[0] : Picker.folder) };
     }

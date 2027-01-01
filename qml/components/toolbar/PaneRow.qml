@@ -42,6 +42,7 @@ Item {
     signal showHiddenToggled()
     signal previewToggleRequested()
     signal splitToggleRequested()
+    signal splitDropped(var paths) // folders let go on the split toggle (context_bar.rs:423-434 DropTarget::Split)
     signal moreRequested(real x, real y)   // "⋯" (context_bar.rs:1226 `more_button`), the window point under it
     signal escaped()                       // Escape on a button: the keyboard back to the list (toolbar.rs:365)
 
@@ -210,6 +211,15 @@ Item {
             active: bar.split
             tip: bar.split ? qsTr("取消拆分") : qsTr("拆分为两个窗格")
             onClicked: bar.splitToggleRequested()
+            DropArea {
+                anchors.fill: parent
+                keys: ["text/uri-list"]
+                onDropped: drop => {
+                    if (!drop.hasUrls) return;
+                    bar.splitDropped(drop.urls.map(u => decodeURIComponent(u.toString().replace(/^file:\/\//, ""))));
+                    drop.accept(Qt.LinkAction);
+                }
+            }
         }
     }
 

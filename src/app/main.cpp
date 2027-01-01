@@ -20,6 +20,7 @@
 // AppImage (HX-UI-Qt swap_guard.h) and confirm once the UI loaded (and the portal owns its bus name); a build that
 // starts twice without confirming puts the previous one back and runs it instead
 #include "Bench.h"
+#include "BrowseService.h"
 #include "CompressActions.h"
 #include "CompressCli.h"
 #include "DBusPlain.h"
@@ -267,7 +268,9 @@ int main(int argc, char *argv[])
     erabu::FileActions::setInstance(&actions);
     erabu::ArchiveTasks tasks(erabu::makeEngineTask);
     erabu::ArchiveTasks::setInstance(&tasks);
-    picker.archive()->setTasks(&tasks);
+    // each side's archive browser extracts through the one task list
+    picker.paneAt(0)->archive()->setTasks(&tasks);
+    picker.paneAt(1)->archive()->setTasks(&tasks);
     // the archive rows of the context menu; disguised archives are recognised by a cached quick detect
     erabu::DetectCache detectCache;
     erabu::addArchiveActions(actions.registry(), detectCache);
@@ -321,7 +324,13 @@ int main(int argc, char *argv[])
         }
         // the desktop entry passes %U: a local path or a file:// URL
         const QString arg = p.positionalArguments().value(0);
-        picker.browse(arg.startsWith(QLatin1String("file:")) ? QUrl(arg).toLocalFile() : arg);
+        const QString path = arg.startsWith(QLatin1String("file:")) ? QUrl(arg).toLocalFile() : arg;
+        // one window (Arke's Single window): a browse window already open takes the folder in a tab
+        if (erabu::BrowseService::handOver(path.isEmpty() ? QString() : QFileInfo(path).absoluteFilePath()))
+            return 0;
+        erabu::BrowseService single([&picker](const QString &where) { picker.openInTab(where); });
+        single.serve();
+        picker.browse(path);
         return quit(app.exec());
     }
 

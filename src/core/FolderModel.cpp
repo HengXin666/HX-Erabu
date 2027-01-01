@@ -202,6 +202,12 @@ QVariant FolderModel::data(const QModelIndex &index, int role) const
                    ? QString()
                    : QString::number((std::max<qint64>(0, e->size - e->packed) * 100) / e->size) + u'%';
     case LockedRole: return e->locked;
+    case MarkRole: return m_marks.value(e->name);
+    case MarkTextRole: {
+        const QString m = m_marks.value(e->name);
+        return m == QLatin1String("unique") ? tr("仅此侧") : m == QLatin1String("newer") ? tr("较新")
+             : m == QLatin1String("older") ? tr("较旧") : m == QLatin1String("differs") ? tr("不同") : QString();
+    }
     default: return {};
     }
 }
@@ -218,7 +224,8 @@ QHash<int, QByteArray> FolderModel::roleNames() const
             {TypeTextRole, "typeText"}, {ExtensionTextRole, "extensionText"}, {PermissionsTextRole, "permissionsText"},
             {IsLinkRole, "isLink"},     {LinkTargetRole, "linkTarget"}, {TagsRole, "tags"},
             {SizeSubtleRole, "sizeSubtle"}, {GroupRole, "group"}, {ModifiedFullTextRole, "modifiedFullText"},
-            {CreatedFullTextRole, "createdFullText"}};
+            {CreatedFullTextRole, "createdFullText"},
+            {MarkRole, "mark"},       {MarkTextRole, "markText"}};
 }
 
 QList<Entry> FolderModel::list(const QString &folder, const IconTheme *, const HideRules &rules, QString *error)
@@ -245,6 +252,7 @@ void FolderModel::setFolder(const QString &folder)
     if (m_total)
         m_total->cancel();
     m_walkable = -1;
+    m_marks.clear();
     m_params.text.clear();
     m_params.dirSizes.reset();
     ++m_session;
@@ -704,6 +712,26 @@ QVariantMap FolderModel::folderTotal(bool walk)
         out.insert(QStringLiteral("total"), s.bytes);
     }
     return out;
+}
+
+void FolderModel::setMarks(const QHash<QString, QString> &marks)
+{
+    if (marks == m_marks)
+        return;
+    m_marks = marks;
+    if (rowCount() > 0)
+        emit dataChanged(index(0), index(rowCount() - 1), {MarkRole, MarkTextRole});
+}
+
+QVariantList FolderModel::markedRows() const
+{
+    QVariantList rows;
+    if (m_marks.isEmpty())
+        return rows;
+    for (int i = 0; i < rowCount(); ++i)
+        if (m_marks.contains(data(index(i), NameRole).toString()))
+            rows.append(i);
+    return rows;
 }
 
 } // namespace erabu

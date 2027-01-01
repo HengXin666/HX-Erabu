@@ -28,6 +28,8 @@ struct Shot
     // a view key pressed before the grab (Ctrl+Shift+<digit>, as Arke binds the views) and the icon size it must give
     int viewKey = 0;
     int expectIcon = 0;
+    bool split = false; // two tabs and two sides (PanesController::newTab, toggleSplit) before the grab
+    bool tabs = false;  // three more tabs on the fixture's folders, one pinned (one side)
 };
 
 const Shot kShots[] = {
@@ -43,6 +45,8 @@ const Shot kShots[] = {
     {"browse-commands", PickMode::Open, "list", false, false, true, "commands"},
     {"browse-icons-xl", PickMode::Open, "list", false, false, true, nullptr, Qt::Key_1, 192},
     {"browse-icons-small", PickMode::Open, "list", false, false, true, nullptr, Qt::Key_4, 48},
+    {"browse-split", PickMode::Open, "list", false, true, true, nullptr, 0, 0, true},
+    {"browse-tabs", PickMode::Open, "list", false, false, true, nullptr, 0, 0, false, true},
 };
 
 QVariant plainFilter(const QString &name, const QStringList &globs)
@@ -130,7 +134,19 @@ void Shooter::shoot(int i)
     else
         m_picker->begin(quint64(i + 1), req);
     m_picker->setView(QString::fromLatin1(s.view));
-    m_window->setProperty("previewOn", s.preview);
+    m_picker->panes()->setPreviewOn(s.preview);
+    if (s.tabs) {
+        // the fixture's folders in tabs of their own, the first one pinned (it goes first), the window's own in front
+        for (const char *sub : {"2026", "东京", "壁纸"})
+            m_picker->panes()->openFolderTab(QDir(m_folder).filePath(QString::fromUtf8(sub)), false);
+        m_picker->panes()->togglePin(0, 1);
+    }
+    if (s.split) {
+        // a second tab on the left, then the right side on the same folder (Arke's split button)
+        m_picker->panes()->newTab();
+        m_picker->panes()->toggleSplit();
+        m_picker->navigate(QDir(m_folder).filePath(QStringLiteral("壁纸"))); // the right side elsewhere: two full views
+    }
     auto *conn = new QMetaObject::Connection;
     auto grab = [this, i, s, conn] {
         QObject::disconnect(*conn);

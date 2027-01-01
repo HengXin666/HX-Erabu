@@ -31,7 +31,7 @@ qt_add_qml_module(hx-erabu
     URI HxErabu
     VERSION 1.0
     QML_FILES ${ERABU_QML}
-    SOURCES Picker.cpp PickerFlow.cpp Picker.h FileActions.cpp FileActions.h ArchiveBrowser.cpp ArchiveBrowser.h
+    SOURCES Picker.cpp PickerFlow.cpp Picker.h Pane.h BrowseService.h FolderCompare.h TabsModel.cpp TabsModel.h PanesController.cpp PanesController.h FileActions.cpp FileActions.h ArchiveBrowser.cpp ArchiveBrowser.h
         ArchiveMenu.cpp ArchiveMenu.h ArchiveTasks.cpp ArchiveTasks.h Vault.cpp Vault.h CompressActions.cpp CompressActions.h
         ListOps.cpp ListOps.h ListStatus.cpp ListStatus.h
         PathBarModel.cpp PathBarModel.h SearchController.cpp SearchController.h PaneBarState.cpp PaneBarState.h
@@ -66,6 +66,7 @@ if(ERABU_BUILD_TESTS)
 
     # Picker's Pick and Browse roles (accept answers the portal vs opens the file), without QML
     add_executable(tst_browse tests/tst_browse.cpp Picker.cpp PickerFlow.cpp Picker.h Session.h
+        Pane.h TabsModel.cpp TabsModel.h PanesController.cpp PanesController.h
         ArchiveBrowser.cpp ArchiveBrowser.h ArchiveTasks.cpp ArchiveTasks.h)
     target_include_directories(tst_browse PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(tst_browse PRIVATE Erabu::Core Qt6::Concurrent Qt6::DBus Qt6::Quick Qt6::Test)
@@ -84,6 +85,25 @@ if(ERABU_BUILD_TESTS)
     set_target_properties(tst_sidebar PROPERTIES AUTOMOC ON)
     add_test(NAME tst_sidebar COMMAND tst_sidebar)
     set_tests_properties(tst_sidebar PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;HXUI_REDUCED_MOTION=1" TIMEOUT 60)
+
+    # the window's tabs and two sides without a listing (TabsModel, PanesController: Arke workspace/tabs.rs, sides.rs)
+    add_executable(tst_panes tests/tst_panes.cpp TabsModel.cpp TabsModel.h PanesController.cpp PanesController.h)
+    target_include_directories(tst_panes PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(tst_panes PRIVATE Qt6::Qml Qt6::Test)
+    set_target_properties(tst_panes PROPERTIES AUTOMOC ON)
+    add_test(NAME tst_panes COMMAND tst_panes)
+
+    # qml/components/window/*.qml alone, each on a PanesController with no listing (offscreen; ERABU_SHOT_DIR=dir saves
+    # them in light and dark)
+    add_executable(tst_windowui tests/tst_windowui.cpp TabsModel.cpp TabsModel.h PanesController.cpp PanesController.h
+                   ListOps.cpp ListOps.h ListStatus.cpp ListStatus.h)
+    target_include_directories(tst_windowui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_definitions(tst_windowui PRIVATE ERABU_QML_DIR="${PROJECT_SOURCE_DIR}/qml")
+    target_link_libraries(tst_windowui PRIVATE Erabu::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test)
+    hxui_link(tst_windowui)
+    set_target_properties(tst_windowui PROPERTIES AUTOMOC ON)
+    add_test(NAME tst_windowui COMMAND tst_windowui)
+    set_tests_properties(tst_windowui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;HXUI_REDUCED_MOTION=1" TIMEOUT 60)
 
     # the icon provider under Qt Quick's threaded loading
     add_executable(tst_icons tests/tst_icons.cpp ImageProviders.cpp ImageProviders.h)
@@ -113,6 +133,7 @@ if(ERABU_BUILD_TESTS)
 
     # browsing into archives and extracting from the menu, on the real engine (a zip the test writes)
     add_executable(tst_archivebrowse tests/tst_archivebrowse.cpp Picker.cpp PickerFlow.cpp Picker.h Session.h
+        Pane.h TabsModel.cpp TabsModel.h PanesController.cpp PanesController.h
         ArchiveBrowser.cpp ArchiveBrowser.h ArchiveMenu.cpp ArchiveMenu.h ArchiveTasks.cpp ArchiveTasks.h EngineTask.cpp EngineTask.h
         FileActions.cpp FileActions.h)
     target_include_directories(tst_archivebrowse PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

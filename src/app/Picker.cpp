@@ -1,7 +1,10 @@
 #include "Picker.h"
 
 #include "DesktopFiles.h"
+#include "FolderCompare.h"
 #include "IconTheme.h"
+
+#include "PeerFolder.h"
 
 #include <QDesktopServices>
 #include <QMimeDatabase>
@@ -33,25 +36,39 @@ Picker::Picker(const QString &viewStoreFile, QObject *parent)
     : PickerHost(parent), m_open(&QDesktopServices::openUrl), m_store(viewStoreFile)
 {
     m_theme = QSharedPointer<const IconTheme>::create(IconTheme::loadInstalled());
-    m_files.setIconTheme(m_theme);
-    // tag colors and the Details columns are kept with the window state (ViewStore "ui")
+    // tag colors are kept with the window state (ViewStore "ui"), one set for both sides
     m_tagColors.fromJson(m_store.uiObject(QStringLiteral("tags")));
-    m_files.setTagColors(&m_tagColors);
     connect(&m_tagColors, &TagColors::changed, this, [this] { m_store.setUiObject(QStringLiteral("tags"), m_tagColors.toJson()); });
-    m_columns.fromJson(m_store.uiObject(QStringLiteral("columns")));
-    // folder_view.rs:506-525: a change to the columns in a folder gives the folder columns of its own
-    connect(&m_columns, &ListColumns::edited, this, [this] {
-        if (m_applyingColumns || folder().isEmpty() || folder().startsWith(QLatin1String("recent:")))
-            return;
-        m_view.columns = m_columns.toJson();
-        m_store.setFolderView(folder(), m_view);
+    m_panes[0] = new Pane(0, this);
+    m_panes[1] = new Pane(1, this);
+    setupPane(m_panes[0]);
+    setupPane(m_panes[1]);
+    connect(m_panes[0]->files(), &FolderModel::showHiddenChanged, this, &Picker::showHiddenChanged);
+    for (Pane *p : m_panes) {
+        connect(p->files(), &FolderModel::settled, this, &Picker::refreshCompare);
+        connect(p->files(), &FolderModel::listed, this, &Picker::refreshCompare);
+        connect(p->files(), &FolderModel::folderChanged, this, &Picker::refreshCompare);
+    }
+    connect(&m_layout, &PanesController::splitChanged, this, &Picker::refreshCompare);
+    // the comparison's marks as a column of each side's Details view
+    connect(this, &Picker::compareChanged, this, [this] {
+        for (Pane *p : m_panes)
+            p->columns()->setComparing(m_comparing);
     });
-    m_archive.setIconTheme(m_theme);
-    m_archive.setOpener([this](const QUrl &url) { return m_open && m_open(url); });
-    m_archive.setEntersHere([this](const QString &archive) { return browsing() && opensHere(archive); });
-    connect(&m_archive, &ArchiveBrowser::navigateRequested, this, &Picker::navigate);
-    // a zip's own columns after the others (prefs.rs Col::OF_ZIP)
-    connect(&m_archive, &ArchiveBrowser::activeChanged, this, [this] { m_columns.setArchive(m_archive.active()); });
+    // each side lists the folder of the tab it shows; the side in use is "the folder" of the toolbar, menus, keys
+    connect(&m_layout, &PanesController::sideFolderChanged, this, &Picker::show);
+    connect(&m_layout, &PanesController::activeSideChanged, this, [this] {
+        emit paneChanged();
+        emit viewChanged();
+        emit folderChanged();
+    });
+    // Back / Forward become possible or not without the folder changing (a tab reopened on the same folder)
+    connect(&m_layout, &PanesController::folderChanged, this, &Picker::folderChanged);
+    // the last tab closed: the window closes, as Arke's does by default (tabs.rs close_tab)
+    connect(&m_layout, &PanesController::lastTabClosed, this, [this] {
+        if (browsing())
+            reject();
+    });
     m_defaultApp = [apps = std::shared_ptr<MimeApps>()](const QString &mime) mutable {
         if (!apps)
             apps = std::make_shared<MimeApps>(MimeApps::fromEnvironment());
@@ -59,15 +76,24 @@ Picker::Picker(const QString &viewStoreFile, QObject *parent)
             apps->refresh();
         return apps->defaultFor(mime);
     };
-    m_files.setShowHidden(kdeShowHidden());
-    connect(&m_files, &FolderModel::folderChanged, this, &Picker::folderChanged);
-    connect(&m_files, &FolderModel::showHiddenChanged, this, &Picker::showHiddenChanged);
+    // the other side's folder for the rows that put what they make there (解压到另一个窗格, menu/archive.rs
+    // peer_on_disk): the side showing `folder` and the split's other side
+    setPeerFolderLookup([this](const QString &folder) -> QString {
+        if (!m_layout.split())
+            return {};
+        for (int s = 0; s < 2; ++s) {
+            const Pane *p = m_panes[s];
+            if (p->folder() == folder || (p->archive()->active() && p->archive()->contains(folder)))
+                return m_panes[1 - s]->folder();
+        }
+        return {};
+    });
 
     // kdeglobals is replaced by rename: watch its folder, then read "show hidden files" again
     m_configWatch.addPath(QFileInfo(kdeglobalsFile()).absolutePath());
     connect(&m_configWatch, &QFileSystemWatcher::directoryChanged, this, [this] {
         if (!active())
-            m_files.setShowHidden(kdeShowHidden());
+            setShowHidden(kdeShowHidden());
     });
 }
 
@@ -203,7 +229,8 @@ void Picker::setCurrentFilter(int i)
     if (i == m_filter || i < -1 || i >= m_req.filters.size())
         return;
     m_filter = i;
-    m_files.setTypeFilter(i >= 0 ? m_req.filters.at(i) : FileFilter{});
+    for (Pane *p : m_panes)
+        p->files()->setTypeFilter(i >= 0 ? m_req.filters.at(i) : FileFilter{});
     if (m_req.mode == PickMode::Save && i >= 0) {
         // swap the typed name's extension for the new filter's, as KDE and GTK do
         const QString ext = m_req.filters.at(i).firstExtension();
@@ -250,27 +277,32 @@ void Picker::setCurrentName(const QString &n)
 
 void Picker::setView(const QString &v)
 {
-    if (v == m_view.view)
+    FolderView view = pane()->viewSettings();
+    if (v == view.view)
         return;
-    m_view.view = v;
-    m_store.setFolderView(folder(), m_view);
+    view.view = v;
+    m_store.setFolderView(folder(), view);
+    pane()->setViewSettings(view);
     emit viewChanged();
 }
 
 void Picker::showIcons(int size)
 {
     size = std::clamp(size, 48, 256);
-    if (m_view.view == QLatin1String("grid") && m_view.icon == size)
+    FolderView view = pane()->viewSettings();
+    if (view.view == QLatin1String("grid") && view.icon == size)
         return;
-    m_view.view = QStringLiteral("grid");
-    m_view.icon = size;
-    m_store.setFolderView(folder(), m_view);
+    view.view = QStringLiteral("grid");
+    view.icon = size;
+    m_store.setFolderView(folder(), view);
+    pane()->setViewSettings(view);
     emit viewChanged();
 }
 
 void Picker::setShowHidden(bool on)
 {
-    m_files.setShowHidden(on);
+    for (Pane *p : m_panes)
+        p->files()->setShowHidden(on);
 }
 
 void Picker::setArchivesAsFolders(bool on)
@@ -293,28 +325,130 @@ bool Picker::opensHere(const QString &archive) const
 
 void Picker::sortBy(const QString &key, bool ascending)
 {
-    m_files.sortBy(key, ascending);
-    m_view.sort = key;
-    m_view.ascending = ascending;
-    m_store.setFolderView(folder(), m_view);
+    FolderView view = pane()->viewSettings();
+    pane()->files()->sortBy(key, ascending);
+    view.sort = key;
+    view.ascending = ascending;
+    m_store.setFolderView(folder(), view);
+    pane()->setViewSettings(view);
+}
+
+void Picker::setupPane(Pane *p)
+{
+    p->files()->setIconTheme(m_theme);
+    p->archive()->setIconTheme(m_theme);
+    p->archive()->setOpener([this](const QUrl &url) { return m_open && m_open(url); });
+    p->archive()->setEntersHere([this](const QString &archive) { return browsing() && opensHere(archive); });
+    // a folder asked for from inside an archive of this side: this side comes in use and goes there
+    connect(p->archive(), &ArchiveBrowser::navigateRequested, this, [this, p](const QString &path) {
+        m_layout.activateSide(p->side());
+        navigate(path);
+    });
+    p->files()->setShowHidden(kdeShowHidden());
+    p->files()->setTagColors(&m_tagColors);
+    // each side its own Details columns (Arke: each Explorer its own), the app-wide ones to begin with
+    p->columns()->fromJson(m_store.uiObject(QStringLiteral("columns")));
+    // folder_view.rs:506-525: a change to the columns in a folder gives the folder columns of its own
+    connect(p->columns(), &ListColumns::edited, this, [this, p] {
+        const QString f = p->folder();
+        if (p->applyingColumns() || f.isEmpty() || f.startsWith(QLatin1String("recent:")))
+            return;
+        p->viewSettings().columns = p->columns()->toJson();
+        m_store.setFolderView(f, p->viewSettings());
+    });
+    // a zip's own columns after the others (prefs.rs Col::OF_ZIP)
+    connect(p->archive(), &ArchiveBrowser::activeChanged, this, [p] { p->columns()->setArchive(p->archive()->active()); });
+    connect(p->files(), &FolderModel::folderChanged, this, [this, p] {
+        if (p == pane())
+            emit folderChanged();
+    });
+}
+
+bool Picker::openBeside(const QStringList &paths)
+{
+    QStringList folders;
+    for (const QString &p : paths)
+        if (QFileInfo(p).isDir())
+            folders.append(QFileInfo(p).absoluteFilePath());
+    if (folders.isEmpty() || folders.size() > 2)
+        return false;
+    m_layout.openBeside(folders);
+    return true;
+}
+
+void Picker::toggleCompare()
+{
+    if (m_comparing) {
+        endCompare();
+        return;
+    }
+    if (!m_layout.split() || m_panes[0]->folder().isEmpty() || m_panes[1]->folder().isEmpty())
+        return;
+    m_comparing = true;
+    m_compareFolders[0] = m_panes[0]->folder();
+    m_compareFolders[1] = m_panes[1]->folder();
+    refreshCompare();
+}
+
+void Picker::endCompare()
+{
+    if (!m_comparing)
+        return;
+    m_comparing = false;
+    m_panes[0]->files()->setMarks({});
+    m_panes[1]->files()->setMarks({});
+    emit compareChanged();
+}
+
+void Picker::refreshCompare()
+{
+    if (!m_comparing)
+        return;
+    // going elsewhere on either side, or back to one side, ends it (the test in Arke's tabs.rs)
+    if (!m_layout.split() || m_panes[0]->folder() != m_compareFolders[0] || m_panes[1]->folder() != m_compareFolders[1]) {
+        endCompare();
+        return;
+    }
+    QList<compare::Item> rows[2];
+    for (int s = 0; s < 2; ++s) {
+        const FolderModel *m = m_panes[s]->files();
+        for (int i = 0; i < m->rowCount(); ++i) {
+            const QModelIndex ix = m->index(i);
+            const QDateTime t = m->data(ix, FolderModel::ModifiedRole).toDateTime();
+            rows[s].append({m->data(ix, FolderModel::NameRole).toString(), m->data(ix, FolderModel::IsDirRole).toBool(),
+                            m->data(ix, FolderModel::SizeRole).toLongLong(), t.isValid() ? t.toMSecsSinceEpoch() : -1});
+        }
+    }
+    const compare::Result r = compare::compare(rows[0], rows[1]);
+    m_panes[0]->files()->setMarks(r.left);
+    m_panes[1]->files()->setMarks(r.right);
+    emit compareChanged();
+}
+
+QVariantList Picker::compareCounts() const
+{
+    return {m_comparing ? m_panes[0]->files()->markCount() : 0, m_comparing ? m_panes[1]->files()->markCount() : 0};
 }
 
 void Picker::setGrouped(bool on)
 {
-    if (on == m_view.grouped)
+    Pane *p = pane();
+    if (on == p->grouped())
         return;
-    m_view.grouped = on;
-    m_files.setGrouped(on);
-    m_store.setFolderView(folder(), m_view);
+    p->viewSettings().grouped = on;
+    p->files()->setGrouped(on);
+    if (!p->folder().isEmpty() && !p->folder().startsWith(QLatin1String("recent:")))
+        m_store.setFolderView(p->folder(), p->viewSettings());
+    emit p->viewChanged();
     emit viewChanged();
 }
 
-void Picker::applyColumns()
+void Picker::applyColumns(Pane *p)
 {
     // folder_view.rs: the folder's own columns, else the app-wide ones
-    m_applyingColumns = true;
-    m_columns.fromJson(m_view.columns.isEmpty() ? m_store.uiObject(QStringLiteral("columns")) : m_view.columns);
-    m_applyingColumns = false;
+    p->setApplyingColumns(true);
+    p->columns()->fromJson(p->viewSettings().columns.isEmpty() ? m_store.uiObject(QStringLiteral("columns")) : p->viewSettings().columns);
+    p->setApplyingColumns(false);
 }
 
 } // namespace erabu

@@ -163,6 +163,16 @@ void ViewStore::setUiValue(const QString &key, const QJsonValue &value)
         m_ui.insert(key, value);
 }
 
+QJsonObject ViewStore::session() const
+{
+    return m_ui.value(QStringLiteral("session")).toObject();
+}
+
+void ViewStore::setSession(const QJsonObject &session)
+{
+    m_ui.insert(QStringLiteral("session"), session);
+}
+
 bool ViewStore::save()
 {
     if (m_readOnly)

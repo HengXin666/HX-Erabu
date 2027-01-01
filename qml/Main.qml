@@ -4,17 +4,20 @@
 // its default app (Picker.accept), the bottom row is a status line, Esc does not close
 import QtQuick
 import QtQuick.Layouts
+import QtQml.Models
 import HxUi
 import HxErabu
 
 AppWindow {
     id: win
-    property bool previewOn: false
-    // the pane row's toggles only ask; the window's controllers answer (docs/arke-parity/pathbar-toolbar.md T-signals)
+    // the preview pane's switch is the window skeleton's (PanesController, kept in the session; WindowFrame answers
+    // previewToggleRequested)
+    readonly property bool previewOn: Picker.panes.previewOn
+    // the pane row's toggles only ask; the window's controllers answer (docs/arke-parity/pathbar-toolbar.md T-signals):
+    // WindowFrame (components/window) answers all three
     signal previewToggleRequested()
     signal splitToggleRequested()
     signal newTabRequested(string path, bool activate)
-    onPreviewToggleRequested: previewOn = !previewOn
     property string forcedTheme: ""
     readonly property var selectedPaths: {
         const v = view.item;
@@ -37,14 +40,9 @@ AppWindow {
         if (r === "navigated" && view.item)
             view.item.forceActiveFocus();
     }
-    // files let go on the view: into the folder row under them (i >= 0) or this folder
-    function dropFiles(i, urls, action) {
-        const paths = urls.map(u => decodeURIComponent(u.toString().replace(/^file:\/\//, ""))).filter(p => p.startsWith("/"));
-        if (i < 0 && view.item && view.item.draggingOut)
-            return; // our own files let go beside themselves
-        const target = i >= 0 ? Picker.files.get(i).path : Picker.folder;
-        fileUi.dropInto(paths, target); // Arke's drop policy (FileUi.qml)
-    }
+    // files let go on a side's view (SideView.filesDropped): into the folder row under them or its folder, by Arke's
+    // drop policy (FileUi.dropInto reads the keys held)
+    function dropFiles(target, paths, move) { fileUi.dropInto(paths, target); }
     function selectForShot(i) { if (view.item) view.item.select(i, 0); }
     // Space: Quick Look on the cursor's item (components/preview/QuickLookWindow.qml); inside an archive the file is
     // taken out to the cache first (Picker.archive.previewReady)
@@ -125,6 +123,22 @@ AppWindow {
     // the view keys are not for a name being edited or a text field (rename editor, filter, file name, path bar)
     readonly property bool viewKeys: !(view.item && view.item.renameIndex >= 0) && !titleRow.searchBox.typing && !nameField.activeFocus && !pathBar.editing
     function shotUi(kind) { fileUi.shot(kind); }
+    // "选择" on the comparison chip (saved.rs select_differences): the marked items on both sides
+    function selectDifferences() { view.sides.forEach(v => { if (v) v.selectMarked(); }); }
+    // keys a side's view leaves unhandled: Esc as Arke's escape (selection.rs:584-611; Quick Look closes itself, then the
+    // filter is cleared, then the selection), Ctrl+numpad plus fits the columns, the rest are file keys (FileUi)
+    function sideKey(e) {
+        const v = view.item;
+        if (e.key === Qt.Key_Escape && e.modifiers === Qt.NoModifier && v) {
+            if (searchCtl.text !== "") searchCtl.reset();
+            else v.clearSelection();
+            return true;
+        }
+        // Arke's fit_columns "ctrl-+" (commands.rs:598-605): the numpad key and Ctrl+Shift+= both give "+"
+        if (e.key === Qt.Key_Plus && (e.modifiers & Qt.ControlModifier) && !(e.modifiers & Qt.AltModifier))
+            return win.fitColumns();
+        return fileUi.key(e);
+    }
     function activate(index) {
         const e = Picker.files.get(index);
         if (e.isDir)
@@ -198,7 +212,34 @@ AppWindow {
     Component.onCompleted: Theme.mode = Picker.systemDark ? "dark" : "light"
     onForcedThemeChanged: Theme.mode = forcedTheme
 
-    onClosing: close => { if (Picker.active) Picker.reject(); }
+    onClosing: close => { win.keepPlace(); if (Picker.active) Picker.reject(); }
+    // window_place.rs: the browse window opens at the size (and, where the system lets it, the place) it had, never
+    // larger than the screen, maximized again if it was; what it has now is kept for the session
+    function keepPlace() {
+        if (!Picker.browsing || !visible)
+            return;
+        const max = visibility === Window.Maximized;
+        const old = Picker.windowPlace;
+        Picker.windowPlace = max ? Object.assign({}, old, { maximized: true })
+                                 : { x: x, y: y, width: width, height: height, maximized: false };
+    }
+    function applyPlace() {
+        const p = Picker.windowPlace;
+        if (!Picker.browsing || !p || !p.width)
+            return;
+        const sw = Screen.desktopAvailableWidth, sh = Screen.desktopAvailableHeight;
+        width = Math.max(minimumWidth, Math.min(p.width, sw > 0 ? sw : p.width));
+        height = Math.max(minimumHeight, Math.min(p.height, sh > 0 ? sh : p.height));
+        if (p.x !== undefined && sw > 0 && p.x >= 0 && p.y >= 0 && p.x + 80 < sw && p.y + 80 < sh) {
+            x = p.x;
+            y = p.y;
+        }
+        if (p.maximized)
+            showMaximized();
+    }
+    onWidthChanged: Qt.callLater(keepPlace)
+    onHeightChanged: Qt.callLater(keepPlace)
+    onVisibilityChanged: Qt.callLater(keepPlace)
 
     Shortcut { sequences: [StandardKey.Cancel]; enabled: Picker.active && !Picker.browsing && !pathBar.editing && !titleRow.searchBox.typing; onActivated: Picker.reject() }
     // keys as Arke binds them (crates/app/src/commands.rs): focus_path_bar Ctrl+L / Alt+D, refresh F5 / Ctrl+R, the views
@@ -237,6 +278,7 @@ AppWindow {
         function onActiveChanged() {
             if (!Picker.active)
                 return;
+            win.applyPlace();
             searchCtl.reset();
             if (Picker.mode === "save") { nameField.forceActiveFocus(); nameField.selectBase(); }
             else if (view.item) view.item.forceActiveFocus();
@@ -244,17 +286,21 @@ AppWindow {
         function onFolderChanged() { places.revealFolder(); }
         function onReveal(name) { pendingReveal.name = name; pendingReveal.tryNow(); }
     }
-    // the pane's archive (qml/components/archive)
-    ArchivePane {
-        browser: Picker.archive
-        // an archived file taken out for Quick Look: show it while it is still the cursor's item
-        onPreviewReady: (path, localFile) => {
-            if (win.currentEntry && win.currentEntry.path === path)
-                peek.path = localFile;
+    // each side's archive (qml/components/archive): each side's own ArchiveBrowser answers for its own archive
+    Instantiator {
+        model: 2
+        delegate: ArchivePane {
+            required property int index
+            browser: Picker.paneAt(index).archive
+            // an archived file taken out for Quick Look: show it while it is still the cursor's item
+            onPreviewReady: (path, localFile) => {
+                if (win.currentEntry && win.currentEntry.path === path)
+                    peek.path = localFile;
+            }
+            onNotice: text => win.toast(text, "error")
+            onTold: text => win.toast(text, "info", 6000)
+            onChooseDestination: (archive, selected) => destDialog.ask(archive, selected)
         }
-        onNotice: text => win.toast(text, "error")
-        onTold: text => win.toast(text, "info", 6000)
-        onChooseDestination: (archive, selected) => destDialog.ask(archive, selected)
     }
     QtObject {
         id: pendingReveal
@@ -269,7 +315,13 @@ AppWindow {
         }
     }
     Connections { target: Picker.files; function onListed() { pendingReveal.tryNow(); } }
-    KeepSelection { id: keep; view: view.item; model: Picker.files }
+    // the file view of the side in use (each side keeps its own SideView below: its selection and scroll stay)
+    QtObject {
+        id: view
+        property var sides: [null, null] // each SideView puts itself here
+        readonly property var side: sides[Picker.panes.activeSide === 1 && Picker.panes.split ? 1 : 0]
+        readonly property var item: side ? side.item : null
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -289,6 +341,7 @@ AppWindow {
             iconSize: Picker.iconSize
             showHidden: Picker.showHidden
             previewShown: win.previewOn
+            split: Picker.panes.split
             onUpClicked: Picker.up()
             onActionClicked: (id, mods) => {
                 if (id === "paste") FileActions.paste(Picker.folder);
@@ -301,6 +354,8 @@ AppWindow {
             onShowHiddenToggled: Picker.showHidden = !Picker.showHidden
             onPreviewToggleRequested: win.previewToggleRequested()
             onSplitToggleRequested: win.splitToggleRequested()
+            // a folder (or two) let go on the split toggle opens beside (context_bar.rs:423-434 DropTarget::Split)
+            onSplitDropped: paths => Picker.openBeside(paths)
             onMoreRequested: (x, y) => fileUi.popupPaths(fileUi.paths(), x, y)
             onEscaped: if (view.item) view.item.forceActiveFocus()
             pathBox.onNewTabRequested: (p, activate) => win.newTabRequested(p, activate)
@@ -308,6 +363,8 @@ AppWindow {
             pathBox.onFilesDropped: (p, urls, action) => FileActions.transfer(urls.map(u => decodeURIComponent(u.toString().replace(/^file:\/\//, ""))), p, action === Qt.MoveAction)
             pathBox.onClearRecentRequested: Picker.clearRecentLocations()
             pathBox.onDone: if (view.item) view.item.forceActiveFocus()
+            // the two sides' sync and compare toggles, and the compare chip (components/window/SplitTools.qml)
+            SplitTools { onSelectDifferencesRequested: win.selectDifferences() }
             PaneExtras {
                 onVaultRequested: win.openVault()
                 onSettingsRequested: fileUi.editCommands()
@@ -339,87 +396,75 @@ AppWindow {
             }
             Rectangle { Layout.fillHeight: true; width: 1; color: Theme.border }
 
-            Item {
+            // tabs on top of one side or two (components/window); the file view below is the side in use's
+            WindowFrame {
+                id: frame
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                Loader {
-                    id: view
+                selectedPaths: win.selectedPaths
+                listFocused: !!view.item && view.item.activeFocus
+            }
+            // each side its own full file view on its own Pane (Arke's one Explorer per side, sides.rs)
+            // Instantiator, not Repeater: a Repeater puts its items in its own parent, each side goes into its slot
+            Instantiator {
+                id: sides
+                model: 2
+                delegate: SideView {
+                    id: sv
+                    required property int index
+                    sideIndex: index
+                    parent: frame.slotOf(index)
                     anchors.fill: parent
-                    anchors.bottomMargin: statusBar.visible ? statusBar.height : 0
-                    visible: !searchCtl.showingResults
-                    anchors.margins: Picker.view === "grid" ? Theme.space2 : 0
-                    sourceComponent: Picker.view === "grid" ? gridView : Picker.view === "flow" ? flowView : listView
-                    onLoaded: pendingReveal.tryNow()
-                    // file keys the view leaves unhandled (Ctrl+C / X / V, Delete, Alt+Enter ...); Esc as Arke's escape
-                    // (selection.rs:584-611): Quick Look closes itself, then the filter is cleared, then the selection
-                    Keys.onPressed: e => {
-                        // the keys the rename editor leaves are not file keys: Ctrl+D must not trash the file being renamed
-                        if (item && item.renameIndex >= 0) {
-                            e.accepted = false;
-                            return;
-                        }
-                        if (e.key === Qt.Key_Escape && e.modifiers === Qt.NoModifier && item) {
-                            if (searchCtl.text !== "") searchCtl.reset();
-                            else item.clearSelection();
-                            e.accepted = true;
-                        } else if (e.key === Qt.Key_Plus && (e.modifiers & Qt.ControlModifier) && !(e.modifiers & Qt.AltModifier)) {
-                            // Arke's fit_columns "ctrl-+" (commands.rs:598-605): the numpad key and Ctrl+Shift+= both give "+"
-                            e.accepted = win.fitColumns();
-                        } else {
-                            e.accepted = fileUi.key(e);
-                        }
-                    }
+                    enabled: index === 0 || Picker.panes.split
+                    // a subfolder search's results take the side in use's place (SearchResults below)
+                    visible: !(searchCtl.showingResults && Picker.panes.activeSide === sideIndex)
+                    pane: Picker.paneAt(sideIndex)
+                    browsing: Picker.browsing
+                    multiSelect: Picker.multiple
+                    showHidden: Picker.showHidden
+                    comparing: Picker.comparing
+                    filterText: Picker.panes.activeSide === sideIndex ? searchCtl.text : ""
+                    tileWidth: px => win.tileWidth(px)
+                    keyHandler: e => win.sideKey(e)
+                    function inUse() { if (Picker.panes.activeSide !== sideIndex) Picker.panes.activateSide(sideIndex); }
+                    onActivated: i => { inUse(); win.activate(i); }
+                    onContextRequested: (i, x, y) => { inUse(); fileUi.popup(i, x, y); }
+                    onRenameCommitted: (i, text) => FileActions.rename(files.get(i).path, text)
+                    // the header already picked the direction (DetailsHeader.startsAscending, sort.rs:53-57)
+                    onSortRequested: (key, asc) => { inUse(); Picker.sortBy(key, asc); }
+                    onGroupByRequested: on => { inUse(); Picker.grouped = on; }
+                    statusShown: Picker.browsing
+                    onFilesDropped: (target, paths, move) => win.dropFiles(target, paths, move)
+                    onFolderDropped: p => { inUse(); if (p !== "") Picker.navigate(p); }
+                    onZoomRequested: n => { inUse(); win.zoomBy(n); }
+                    onPeekRequested: win.peekCurrent()
+                    onCurrentFileChanged: name => { if (Picker.mode === "save" && Picker.panes.activeSide === sideIndex) Picker.currentName = name; }
+                    onItemChanged: if (Picker.panes.activeSide === sideIndex) pendingReveal.tryNow()
+                    moving: keepSide.moving
+                    Component.onCompleted: { const a = view.sides.slice(); a[index] = sv; view.sides = a; }
+                    // each side keeps its own selection on its files while its rows move
+                    KeepSelection { id: keepSide; view: sv.item; model: sv.files }
                 }
-                EmptyFolder {
-                    anchors.centerIn: view
-                    visible: Picker.files.count === 0 && !Picker.files.loading && !searchCtl.showingResults
-                    fillable: Picker.browsing && Picker.files.error === "" && searchCtl.text === "" && !Picker.folder.startsWith("recent:") && !Picker.archive.active
-                    iconName: Picker.files.error !== "" ? "circle-alert" : (searchCtl.text !== "" ? "search" : "folder-open")
-                    title: Picker.files.error === "denied" ? qsTr("没有权限读取这个文件夹")
-                         : Picker.files.error === "not-found" ? qsTr("文件夹不存在")
-                         : Picker.files.error === "not-archive" ? qsTr("这不是能打开的压缩包")
-                         : Picker.files.error !== "" ? Picker.files.error
-                         : searchCtl.text !== "" ? qsTr("没有匹配 “%1” 的文件").arg(searchCtl.text)
-                         : Picker.archive.emptyText !== "" ? Picker.archive.emptyText : qsTr("此文件夹为空")
-                    text: Picker.files.hiddenCount > 0 && !Picker.showHidden ? qsTr("%1 个隐藏项, Ctrl+H 显示").arg(Picker.files.hiddenCount) : ""
-                }
-                StatusBar {
-                    id: statusBar
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    visible: Picker.browsing
-                    status: ListStatus {
-                        model: Picker.files
-                        rows: view.item ? view.item.selection : []
-                    }
-                }
-                FileUi {
-                    id: fileUi
-                    anchors.fill: parent
-                    view: view.item
-                    activate: i => win.activate(i)
-                }
-                SearchResults {
-                    // a subfolder search's results in place of the folder (components/toolbar/SearchResults.qml)
-                    anchors.fill: parent
-                    visible: searchCtl.showingResults
-                    search: searchCtl
-                    onActivated: (p, isDir) => { if (isDir) Picker.navigate(p); else Picker.accept([p]); }
-                    onContextRequested: (p, x, y) => fileUi.popupPaths([p], x, y)
-                }
-                FixedArchiveDrop { anchors.fill: parent; enabled: Picker.archive.active && !Picker.archive.changeable }
-                DropArea {
-                    anchors.fill: parent
-                    enabled: (!view.item || !view.item.acceptDrops) && !(Picker.archive.active && !Picker.archive.changeable)
-                    keys: ["text/uri-list"]
-                    onDropped: drop => {
-                        if (!drop.hasUrls) return;
-                        const p = decodeURIComponent(drop.urls[0].toString().replace(/^file:\/\//, ""));
-                        Picker.navigate(p);
-                        drop.accept(Qt.CopyAction);
-                    }
-                }
+            }
+            SearchResults {
+                // a subfolder search's results in place of the side in use's folder (components/toolbar/SearchResults.qml)
+                parent: frame.activeSlot
+                anchors.fill: parent
+                visible: searchCtl.showingResults
+                search: searchCtl
+                onActivated: (p, isDir) => { if (isDir) Picker.navigate(p); else Picker.accept([p]); }
+                onContextRequested: (p, x, y) => fileUi.popupPaths([p], x, y)
+            }
+            FileUi {
+                id: fileUi
+                parent: frame
+                anchors.fill: parent
+                view: view.item
+                activate: i => win.activate(i)
+                // the other side's folder for 复制/移到另一个窗格 (MenuContext.peerFolder), none while one side shows
+                peerFolder: Picker.panes.split ? Picker.paneAt(1 - Picker.panes.activeSide).folder : ""
+                canSplit: frame.canSplit
+                hasTabs: frame.canOpenTabs
             }
 
             PreviewPane {
@@ -483,112 +528,6 @@ AppWindow {
                     const dot = text.lastIndexOf(".");
                     select(0, dot > 0 ? dot : text.length);
                 }
-            }
-        }
-    }
-
-    Component {
-        id: listView
-        DetailsView {
-            model: Picker.files
-            columnSet: Picker.columns
-            iconRole: "icon"
-            nameRole: "name"
-            dimRole: "dim"
-            sortKey: Picker.files.sortKey
-            ascending: Picker.files.ascending
-            grouped: Picker.grouped
-            onGroupByRequested: on => Picker.grouped = on
-            multiSelect: Picker.multiple
-            spaceSelects: !Picker.browsing
-            Keys.onSpacePressed: event => { if (Picker.browsing) win.peekCurrent(); else event.accepted = false; }
-            dragData: rows => ({ "text/uri-list": rows.map(i => Picker.files.get(i).url.toString()).join("\r\n") })
-            // the header already picked the direction (DetailsHeader.startsAscending, sort.rs:53-57; a click on the
-            // sorted column flips it)
-            onSortRequested: (key, asc) => Picker.sortBy(key, asc)
-            onActivated: i => win.activate(i)
-            renamable: !Picker.folder.startsWith("recent:") && (!Picker.archive.active || Picker.archive.changeable)
-            folderRole: "isDir"
-            typeAheadRole: "name"
-            onContextRequested: (i, x, y) => fileUi.popup(i, x, y)
-            onRenameCommitted: (i, text) => FileActions.rename(Picker.files.get(i).path, text)
-            acceptDrops: !Picker.folder.startsWith("recent:") && (!Picker.archive.active || Picker.archive.changeable)
-            onDropOnIndex: (i, urls, action) => win.dropFiles(i, urls, action)
-            onCurrentIndexChanged: if (!keep.moving && Picker.mode === "save" && currentIndex >= 0 && !Picker.files.get(currentIndex).isDir) Picker.currentName = Picker.files.get(currentIndex).name
-            WheelHandler {
-                acceptedModifiers: Qt.ControlModifier
-                target: null
-                // wheel_notches (icons.rs:46-51): a notch is 120 eighths of a degree, a touchpad's 48 px one step
-                onWheel: ev => win.zoomBy(ev.pixelDelta.y !== 0 && ev.angleDelta.y === 0 ? ev.pixelDelta.y / 48 : ev.angleDelta.y / 120)
-            }
-            PinchHandler {
-                target: null
-                property real last: 1
-                onActiveChanged: last = 1
-                // PINCH_PER_STEP (icons.rs:36-38): 20 % of scale is one step
-                onActiveScaleChanged: { win.zoomBy((activeScale - last) / 0.2); last = activeScale; }
-            }
-        }
-    }
-    Component {
-        id: gridView
-        IconView {
-            model: Picker.files
-            sourceRole: "source"
-            titleRole: "name"
-            compactRole: "compact"
-            // the tile's width at this folder's icon size, as Arke's grid lays out its columns
-            cellSize: win.tileWidth(Picker.iconSize) - spacing
-            aspect: 1
-            fillMode: Image.PreserveAspectFit
-            multiSelect: Picker.multiple
-            spaceSelects: !Picker.browsing
-            Keys.onSpacePressed: event => { if (Picker.browsing) win.peekCurrent(); else event.accepted = false; }
-            onActivated: i => win.activate(i)
-            renamable: !Picker.folder.startsWith("recent:") && (!Picker.archive.active || Picker.archive.changeable)
-            folderRole: "isDir"
-            typeAheadRole: "name"
-            onContextRequested: (i, x, y) => fileUi.popup(i, x, y)
-            onRenameCommitted: (i, text) => FileActions.rename(Picker.files.get(i).path, text)
-            acceptDrops: !Picker.folder.startsWith("recent:") && (!Picker.archive.active || Picker.archive.changeable)
-            onDropOnIndex: (i, urls, action) => win.dropFiles(i, urls, action)
-            onCurrentIndexChanged: if (!keep.moving && Picker.mode === "save" && currentIndex >= 0 && !Picker.files.get(currentIndex).isDir) Picker.currentName = Picker.files.get(currentIndex).name
-            WheelHandler {
-                acceptedModifiers: Qt.ControlModifier
-                target: null
-                // wheel_notches (icons.rs:46-51): a notch is 120 eighths of a degree, a touchpad's 48 px one step
-                onWheel: ev => win.zoomBy(ev.pixelDelta.y !== 0 && ev.angleDelta.y === 0 ? ev.pixelDelta.y / 48 : ev.angleDelta.y / 120)
-            }
-            PinchHandler {
-                target: null
-                property real last: 1
-                onActiveChanged: last = 1
-                // PINCH_PER_STEP (icons.rs:36-38): 20 % of scale is one step
-                onActiveScaleChanged: { win.zoomBy((activeScale - last) / 0.2); last = activeScale; }
-            }
-        }
-    }
-
-    Component {
-        id: flowView
-        FlowView {
-            model: Picker.files
-            iconRole: "icon"
-            nameRole: "name"
-            dimRole: "dim"
-            multiSelect: Picker.multiple
-            spaceSelects: !Picker.browsing
-            Keys.onSpacePressed: event => { if (Picker.browsing) win.peekCurrent(); else event.accepted = false; }
-            onActivated: i => win.activate(i)
-            onContextRequested: (i, x, y) => fileUi.popup(i, x, y)
-            dragData: rows => ({ "text/uri-list": rows.map(i => Picker.files.get(i).url.toString()).join("\r\n") })
-            acceptDrops: !Picker.folder.startsWith("recent:") && !Picker.archive.active
-            onDropOnIndex: (i, urls, action) => win.dropFiles(i, urls, action)
-            onCurrentIndexChanged: if (!keep.moving && Picker.mode === "save" && currentIndex >= 0 && !Picker.files.get(currentIndex).isDir) Picker.currentName = Picker.files.get(currentIndex).name
-            WheelHandler {
-                acceptedModifiers: Qt.ControlModifier
-                target: null
-                onWheel: ev => win.zoomBy(ev.pixelDelta.y !== 0 && ev.angleDelta.y === 0 ? ev.pixelDelta.y / 48 : ev.angleDelta.y / 120)
             }
         }
     }
