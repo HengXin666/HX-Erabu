@@ -10,7 +10,7 @@ Row {
     id: root
     property var tags: []
     property int markWidth: ListStyle.tagWidth
-    readonly property int left: Math.max(0, tags.length - ListStyle.tagShown)
+    readonly property int more: Math.max(0, tags.length - ListStyle.tagShown)
     spacing: ListStyle.tagGap
 
     Repeater {
@@ -44,9 +44,9 @@ Row {
         }
     }
     Text {
-        visible: root.left > 0
+        visible: root.more > 0
         anchors.verticalCenter: parent.verticalCenter
-        text: "+" + root.left
+        text: "+" + root.more
         color: ListStyle.textMuted
         font.pixelSize: ListStyle.captionFont
     }
