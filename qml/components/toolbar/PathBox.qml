@@ -19,6 +19,9 @@ Item {
     property var thisPc: []
     property var network: []
     property string resultsTag: "" // "“x”的搜索结果" in place of the trailing › while search results show (#562)
+    // the tabs in the title bar (Arke explorer/path_bar.rs:1358-1360, top_bar.rs:817 `path_search_magnifier`): a
+    // magnifier ends the bar; it (or Ctrl+F) turns the same box into the search box (searchRequested)
+    property bool searchButton: false
     readonly property bool editing: !!model && model.editing
     // ── looks (Arke theme.rs: h_ctl 32, s_4 padding, r_8, fs_14 / fs_15 semibold for the current folder) ──
     property int barHeight: 32
@@ -39,6 +42,7 @@ Item {
     signal done() // the keyboard leaves the bar: back to the list (path_bar.rs:727)
     signal tabOut() // Tab with nothing to complete: the next stop (path_bar.rs:981)
     signal clearRecentRequested() // "清除历史记录" (menu/commands.rs:232): Picker.clearRecentLocations()
+    signal searchRequested() // the magnifier at the bar's end (searchButton)
 
     function parentOf(p) { const i = p.lastIndexOf("/"); return i <= 0 ? "/" : p.slice(0, i); }
     function edit() { if (model) model.edit(); }
@@ -81,7 +85,8 @@ Item {
                 return (i > 0 ? box.chevronWidth : 0) + Math.ceil(m.advanceWidth) + box.crumbPad * 2;
             });
         }
-        readonly property real room: width - lead.width - tail.width - recentButton.width - tag.width - box.blankTight
+        readonly property real room: width - lead.width - tail.width - recentButton.width - (searchIcon.visible ? searchIcon.width : 0)
+                                     - tag.width - box.blankTight
         // the levels that fold into "…" (path_bar.rs:1151 `crumbs_to_hide`), from the middle outwards
         readonly property var fit: box.model ? box.model.fit(widths, room - (box.blankMin - box.blankTight), box.chevronWidth + 24,
                                                              box.blankMin - box.blankTight) : ({ from: -1, to: -1 })
@@ -201,7 +206,7 @@ Item {
         IconButton {
             id: recentButton
             objectName: "recentLocations"
-            anchors.right: parent.right
+            anchors.right: searchIcon.visible ? searchIcon.left : parent.right
             anchors.verticalCenter: parent.verticalCenter
             size: 24
             iconSize: 14
@@ -209,6 +214,20 @@ Item {
             tip: qsTr("最近的位置（Alt+↓）")
             focusPolicy: Qt.NoFocus
             onClicked: box.showRecent(false)
+        }
+        IconButton {
+            // after the recent locations, the bar's last control (path_bar.rs:1407-1410)
+            id: searchIcon
+            objectName: "pathSearch"
+            visible: box.searchButton
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            size: 24
+            iconSize: 14
+            iconName: "search"
+            tip: qsTr("搜索（Ctrl+F）")
+            focusPolicy: Qt.NoFocus
+            onClicked: box.searchRequested()
         }
     }
 

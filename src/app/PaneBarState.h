@@ -36,6 +36,12 @@ class PaneBarState : public QObject
     Q_PROPERTY(qreal buttonWidth MEMBER m_buttonWidth NOTIFY changed)
     Q_PROPERTY(qreal sortWidth MEMBER m_sortWidth NOTIFY changed)
     Q_PROPERTY(qreal gap MEMBER m_gap NOTIFY changed)
+    // the least the path box takes (its slot's minimum); set, the folder's buttons fold too when even that leaves no room
+    Q_PROPERTY(qreal pathMinWidth MEMBER m_pathMinWidth NOTIFY changed)
+    // the app's own buttons (PaneExtras, the split tools): with the path box at its least and still no room they go
+    // behind a "⋯" of their own (extrasFolded) before Paste and New folder do
+    Q_PROPERTY(qreal extrasWidth MEMBER m_extrasWidth NOTIFY changed)
+    Q_PROPERTY(bool extrasFolded READ extrasFolded NOTIFY changed)
     Q_PROPERTY(QStringList shownActions READ shownActions NOTIFY changed) // `actions` less those folded into "⋯"
     Q_PROPERTY(bool sortFolded READ sortFolded NOTIFY changed)
     Q_PROPERTY(bool moreShown READ moreShown NOTIFY changed)
@@ -51,6 +57,7 @@ public:
     QStringList shownActions() const { return fold().shown; }
     bool sortFolded() const { return fold().sortFolded; }
     bool moreShown() const { return fold().more; }
+    bool extrasFolded() const { return fold().extras; }
 
     // fold.rs:41-55 `path_bar_width`: the share of the row the path bar keeps, 40 % between 240 and 520
     static qreal pathBarWidth(qreal row);
@@ -69,6 +76,7 @@ private:
         QStringList shown;
         bool sortFolded = false;
         bool more = false;
+        bool extras = false;
     };
     bool listsFolder() const;
     Fold fold() const;
@@ -84,6 +92,8 @@ private:
     qreal m_buttonWidth = 32;
     qreal m_sortWidth = 46;
     qreal m_gap = 4;
+    qreal m_pathMinWidth = -1; // unset
+    qreal m_extrasWidth = 0;
 };
 
 } // namespace erabu

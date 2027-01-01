@@ -121,7 +121,7 @@ AppWindow {
         return true;
     }
     // the view keys are not for a name being edited or a text field (rename editor, filter, file name, path bar)
-    readonly property bool viewKeys: !(view.item && view.item.renameIndex >= 0) && !titleRow.searchBox.typing && !nameField.activeFocus && !pathBar.editing
+    readonly property bool viewKeys: !(view.item && view.item.renameIndex >= 0) && !searchTyping && !nameField.activeFocus && !pathBar.editing
     // --shot: the file list's own popups (FileUi.shot), or Home, Settings, the palette and the welcome page over it
     function shotUi(kind) {
         if (kind === "home-keys") kind = "home"; // then the arrow keys Shooter sends
@@ -170,53 +170,95 @@ AppWindow {
     readonly property string browseTitle: Picker.folder.startsWith("recent:") ? qsTr("最近")
         : Picker.folder === "/" ? "/" : Picker.folder.slice(Picker.folder.lastIndexOf("/") + 1)
     title: Picker.browsing ? browseTitle + " — HX-Erabu" : Picker.title
-    // the title row holds the navigation and the search box (components/toolbar/TitleRow.qml); picking keeps its title
-    titleText: Picker.browsing ? "" : Picker.title
-    titleLeading: TitleRow {
-        id: titleRow
-        // the title bar's row (HX-UI TitleBar: leading, title text, window buttons) minus the three 32 px window
-        // buttons and the row's 4 px gaps, so the search box never pushes them off
-        width: Math.max(0, (parent && parent.parent ? parent.parent.width : win.width) - 3 * 32 - 6 * 4)
-        height: 44
-        search: searchCtl
-        canBack: Picker.canBack
-        canForward: Picker.canForward
-        canRefresh: Picker.folder !== ""
-        backHistory: (Picker.folder, Picker.history(true))
-        forwardHistory: (Picker.folder, Picker.history(false))
-        // the sidebar's button and Ctrl+B are one toggle: the sidebar to its column of icons and back (Arke rail.rs:242
-        // `toggle_sidebar`, the button :438); the state is SidebarModel.railed, remembered
-        sidebarShown: !Sidebar.railed
-        onBackClicked: Picker.back()
-        onForwardClicked: Picker.forward()
-        onRefreshClicked: win.refresh()
-        onHistoryPicked: (back, steps) => Picker.goHistory(back, steps)
-        onSidebarToggled: places.toggleRail()
-        searchBox.onToList: if (view.item) { view.item.forceActiveFocus(); if (view.item.currentIndex < 0 && Picker.files.count > 0) view.item.select(0, 0); }
-        searchBox.onActivateFirst: if (!searchCtl.showingResults && Picker.files.count > 0) win.activate(0)
-        searchBox.onEscaped: if (view.item) view.item.forceActiveFocus()
+    // the window draws its own title row on the frame's colour, as the sidebar's (TitleBar in `shell` below)
+    showTitleBar: false
+
+    // ---- each side's pane row (SideRow: its own path bar, search and buttons); the side in use's is `paneRow` ----
+    readonly property int usedSide: Picker.panes.split && Picker.panes.activeSide === 1 ? 1 : 0
+    readonly property Item paneRow: frame.rowOf(usedSide)
+    readonly property var pathBar: paneRow ? paneRow.pathModel : idlePath
+    readonly property var searchCtl: paneRow ? paneRow.search : idleSearch
+    readonly property var paneBarState: paneRow ? paneRow.paneState : idleState
+    // the search box: the side in use's path box with the tabs in the title bar, else the title row's
+    readonly property Item searchBox: frame.tabsInTitle ? (paneRow ? paneRow.searchBox : null) : titleRow.searchBox
+    readonly property bool searchTyping: !!searchBox && searchBox.typing
+    readonly property Item listItem: view.item
+    readonly property var sideViews: view.sides
+    function focusSearchBox() {
+        if (frame.tabsInTitle) { if (paneRow) paneRow.openSearch(); }
+        else titleRow.searchBox.focusField();
+    }
+    // stand-ins before a side's row is made
+    PathBarModel { id: idlePath }
+    SearchController { id: idleSearch }
+    PaneBarState { id: idleState }
+
+    // a side's row (qml/SideRow.qml) with what its buttons do
+    Component {
+        id: sideRowComponent
+        // (SideRow's own `view`, the view mode, hides Main's `view` in here: win.listItem / win.sideViews instead)
+        SideRow {
+            id: sideRowItem
+            list: win.sideViews[side] ? win.sideViews[side].item : null
+            previewShown: win.previewOn
+            searchInPath: frame.tabsInTitle
+            onUpClicked: Picker.up()
+            onActionClicked: (id, mods) => {
+                if (id === "paste") FileActions.paste(Picker.folder);
+                else if (id === "newFolder") FileActions.create(Picker.folder, true);
+                else if (id === "delete") fileUi.run(mods & Qt.ShiftModifier ? "delete" : "trash");
+                else fileUi.run(id);
+            }
+            onSortPicked: (key, asc) => Picker.sortBy(key, asc)
+            onViewPicked: (v, size) => { if (v === "grid") Picker.showIcons(size); else Picker.view = "list"; }
+            onShowHiddenToggled: Prefs.show_hidden = !Picker.showHidden
+            onPreviewToggleRequested: win.previewToggleRequested()
+            onSplitToggleRequested: win.splitToggleRequested()
+            // a folder (or two) let go on the split toggle opens beside (context_bar.rs:423-434 DropTarget::Split)
+            onSplitDropped: paths => Picker.openBeside(paths)
+            onMoreRequested: (x, y) => fileUi.popupPaths(fileUi.paths(), x, y)
+            onEscaped: if (win.listItem) win.listItem.forceActiveFocus()
+            onSearchClosed: if (win.listItem) win.listItem.forceActiveFocus()
+            pathBox.onNewTabRequested: (p, activate) => win.newTabRequested(p, activate)
+            pathBox.onFolderMenuRequested: (p, x, y) => fileUi.popupPaths([p], x, y)
+            pathBox.onFilesDropped: (p, urls, action) => FileActions.transfer(urls.map(u => decodeURIComponent(u.toString().replace(/^file:\/\//, ""))), p, action === Qt.MoveAction)
+            pathBox.onClearRecentRequested: Picker.clearRecentLocations()
+            pathBox.onDone: if (win.listItem) win.listItem.forceActiveFocus()
+            onNotice: (text, kind) => win.toast(text, kind)
+            searchBox.onToList: win.searchToList()
+            searchBox.onActivateFirst: if (!sideRowItem.searchCtl.showingResults && Picker.files.count > 0) win.activate(0)
+            searchBox.onEscaped: if (win.listItem) win.listItem.forceActiveFocus()
+            // the two sides' sync and compare toggles, the compare chip and HX-Erabu's own buttons: one set, on the
+            // side in use's row (components/window/SplitTools.qml, components/toolbar/PaneExtras.qml)
+            SplitTools { visible: sideRowItem.inUse; onSelectDifferencesRequested: win.selectDifferences() }
+            PaneExtras {
+                visible: sideRowItem.inUse
+                onVaultRequested: win.openVault()
+                onSettingsRequested: fileUi.editCommands()
+            }
+        }
+    }
+    function searchToList() {
+        if (view.item) {
+            view.item.forceActiveFocus();
+            if (view.item.currentIndex < 0 && Picker.files.count > 0) view.item.select(0, 0);
+        }
+    }
+
+    // the title row: the navigation group, then the tabs (with the tabs in the title bar) or the search box
+    // (components/toolbar/TitleRow.qml)
+    Component {
+        id: titleTabsComponent
+        TitleTabs {
+            strip: frame.tabStrip
+            split: Picker.panes.split
+            twoDrawn: frame.twoDrawn
+            activeSide: Picker.panes.activeSide
+            leftWidth: frame.leftWidth
+        }
     }
     function refresh() { if (!Picker.archive.active) Picker.files.reload(); searchCtl.refresh(); }
-    // the path bar, the search box and the pane row's state (C++; the components only draw them)
-    PathBarModel {
-        id: pathBar
-        folder: Picker.folder
-        showHidden: Picker.showHidden
-        recent: Picker.recentLocations
-        // typed with a trailing "/": Picker.navigateTyped goes into an archive by that name (path_edit.rs:224-229)
-        onNavigateRequested: p => p.length > 1 && p.endsWith("/") ? Picker.navigateTyped(p) : Picker.navigate(p)
-        onNotice: (text, kind) => win.toast(text, kind)
-    }
-    SearchController { id: searchCtl; folder: Picker.folder; showHidden: Picker.showHidden }
-    Binding { target: Picker.files; property: "filterText"; value: searchCtl.filterText }
-    PaneBarState {
-        id: paneBarState
-        folder: Picker.folder
-        selectionCount: view.item ? view.item.selectionCount : 0
-        searching: searchCtl.showingResults
-        inArchive: Picker.archive.active
-        clipboardHasFiles: FileActions.clipboardHasFiles
-    }
+    // the path bar, the search box and the pane row's state are each side's own (qml/SideRow.qml)
     shadow: true
     color: "transparent"
     // the mode, accent and type come from Look (qml/Look.qml), which hands HX-UI's Theme the same
@@ -271,7 +313,7 @@ AppWindow {
     onHeightChanged: Qt.callLater(keepPlace)
     onVisibilityChanged: Qt.callLater(keepPlace)
 
-    Shortcut { sequences: [StandardKey.Cancel]; enabled: Picker.active && !Picker.browsing && !pathBar.editing && !titleRow.searchBox.typing; onActivated: Picker.reject() }
+    Shortcut { sequences: [StandardKey.Cancel]; enabled: Picker.active && !Picker.browsing && !pathBar.editing && !win.searchTyping; onActivated: Picker.reject() }
     // keys as Arke binds them (crates/app/src/commands.rs): focus_path_bar Ctrl+L / Alt+D, refresh F5 / Ctrl+R, the views
     // Ctrl+Shift+6 and Ctrl+Shift+1-4 (commands.rs:548-582; shifted digits arrive as their symbols on some layouts, so both
     // spellings; not while a name is being edited or a text field has the keys); the
@@ -295,15 +337,15 @@ AppWindow {
             toggle_hidden: () => Prefs.show_hidden = !Prefs.show_hidden,
             // the search box (commands.rs:397-437): Ctrl+F this folder (back to it when already searching wider),
             // Ctrl+Shift+F the subfolders, Alt+S one or the other
-            focus_filter: () => { searchCtl.focusFilter(titleRow.searchBox.typing); titleRow.searchBox.focusField(); },
-            focus_search: () => { searchCtl.focusSearch(); titleRow.searchBox.focusField(); },
-            toggle_search_mode: { run: () => { searchCtl.toggleMode(); titleRow.searchBox.focusField(); }, enabled: () => Picker.browsing },
+            focus_filter: () => { searchCtl.focusFilter(win.searchTyping); win.focusSearchBox(); },
+            focus_search: () => { searchCtl.focusSearch(); win.focusSearchBox(); },
+            toggle_search_mode: { run: () => { searchCtl.toggleMode(); win.focusSearchBox(); }, enabled: () => Picker.browsing },
             // Ctrl+B the sidebar (commands.rs:297); F6 / Shift+F6: list, sidebar, path bar, the pane row, search
             // (commands.rs:303-312; components/toolbar/RegionFocus.qml)
             toggle_sidebar: () => places.toggleRail(),
             focus_next_region: () => regions.step(true, win.activeFocusItem),
             focus_prev_region: () => regions.step(false, win.activeFocusItem),
-            go_up: { run: () => Picker.up(), enabled: () => !titleRow.searchBox.typing && !nameField.activeFocus && !pathBar.editing },
+            go_up: { run: () => Picker.up(), enabled: () => !win.searchTyping && !nameField.activeFocus && !pathBar.editing },
             go_back: () => Picker.back(),
             go_forward: () => Picker.forward(),
             view_details: { run: () => Picker.view = "list", enabled: () => win.viewKeys },
@@ -316,7 +358,7 @@ AppWindow {
     }
     // the shifted digits arrive as their symbols on some layouts: CommandKeys binds both spellings (Commands.bindings)
     RegionFocus { id: regions; paneState: paneBarState; list: view.item; sidebar: places; sidebarShown: !Sidebar.railed
-                  paneRow: paneRow; pathModel: pathBar; searchBox: titleRow.searchBox }
+                  paneRow: win.paneRow; pathModel: win.pathBar; searchBox: win.searchBox }
     // Backspace goes up only from the files, as Arke's FileList binding (go_up's "backspace" in FileList)
     Shortcut { sequence: "Backspace"; enabled: !!view.item && view.item.activeFocus && view.item.renameIndex < 0; onActivated: Picker.up() }
     Shortcut { sequence: "F3"; onActivated: win.previewToggleRequested() }
@@ -327,7 +369,7 @@ AppWindow {
             if (!Picker.active)
                 return;
             win.applyPlace();
-            searchCtl.reset();
+            [0, 1].forEach(s => { const r = frame.rowOf(s); if (r) r.search.reset(); });
             if (Picker.mode === "save") { nameField.forceActiveFocus(); nameField.selectBase(); }
             else if (view.item) view.item.forceActiveFocus();
             win.offerWelcome();
@@ -372,55 +414,52 @@ AppWindow {
         readonly property var item: side ? side.item : null
     }
 
+    // the window on the frame's colour (Arke theme.rs:1591 frame(): the title row and the sidebar); each side's folder
+    // is a paper on it (SplitPanes, WindowFrame), as is the preview pane
+    Rectangle {
+        id: shell
+        anchors.fill: parent
+        radius: Math.max(0, win.cornerRadius - 1)
+        color: Look.frame
+    }
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
 
-        PaneRow {
-            id: paneRow
+        TitleBar {
+            id: titleBar
             Layout.fillWidth: true
-            paneState: paneBarState
-            pathModel: pathBar
-            thisPc: Sidebar.thisPc
-            network: Sidebar.network
-            resultsTag: searchCtl.resultsTag
-            sortKey: Picker.files.sortKey
-            ascending: Picker.files.ascending
-            view: Picker.view
-            iconSize: Picker.iconSize
-            showHidden: Picker.showHidden
-            previewShown: win.previewOn
-            split: Picker.panes.split
-            onUpClicked: Picker.up()
-            onActionClicked: (id, mods) => {
-                if (id === "paste") FileActions.paste(Picker.folder);
-                else if (id === "newFolder") FileActions.create(Picker.folder, true);
-                else if (id === "delete") fileUi.run(mods & Qt.ShiftModifier ? "delete" : "trash");
-                else fileUi.run(id);
-            }
-            onSortPicked: (key, asc) => Picker.sortBy(key, asc)
-            onViewPicked: (v, size) => { if (v === "grid") Picker.showIcons(size); else Picker.view = "list"; }
-            onShowHiddenToggled: Prefs.show_hidden = !Picker.showHidden
-            onPreviewToggleRequested: win.previewToggleRequested()
-            onSplitToggleRequested: win.splitToggleRequested()
-            // a folder (or two) let go on the split toggle opens beside (context_bar.rs:423-434 DropTarget::Split)
-            onSplitDropped: paths => Picker.openBeside(paths)
-            onMoreRequested: (x, y) => fileUi.popupPaths(fileUi.paths(), x, y)
-            onEscaped: if (view.item) view.item.forceActiveFocus()
-            pathBox.onNewTabRequested: (p, activate) => win.newTabRequested(p, activate)
-            pathBox.onFolderMenuRequested: (p, x, y) => fileUi.popupPaths([p], x, y)
-            pathBox.onFilesDropped: (p, urls, action) => FileActions.transfer(urls.map(u => decodeURIComponent(u.toString().replace(/^file:\/\//, ""))), p, action === Qt.MoveAction)
-            pathBox.onClearRecentRequested: Picker.clearRecentLocations()
-            pathBox.onDone: if (view.item) view.item.forceActiveFocus()
-            // the two sides' sync and compare toggles, and the compare chip (components/window/SplitTools.qml)
-            SplitTools { onSelectDifferencesRequested: win.selectDifferences() }
-            PaneExtras {
-                onVaultRequested: win.openVault()
-                onSettingsRequested: fileUi.editCommands()
+            Layout.preferredHeight: Look.hBar
+            window: win
+            text: Picker.browsing ? "" : Picker.title
+            leading: TitleRow {
+                id: titleRow
+                // the title bar's row (HX-UI TitleBar: leading, title text, window buttons) minus the three 32 px window
+                // buttons and the row's 4 px gaps, so nothing pushes them off
+                width: Math.max(0, (parent && parent.parent ? parent.parent.width : win.width) - 3 * 32 - 6 * 4)
+                height: Look.hBar
+                search: searchCtl
+                // the tabs over the panes' left edge (Arke title_bar.rs:269-319): past the sidebar, less the title bar's inset
+                tabs: frame.tabStrip ? titleTabsComponent : null
+                tabsX: places.width - Theme.space4
+                canBack: Picker.canBack
+                canForward: Picker.canForward
+                canRefresh: Picker.folder !== ""
+                backHistory: (Picker.folder, Picker.history(true))
+                forwardHistory: (Picker.folder, Picker.history(false))
+                // the sidebar's button and Ctrl+B are one toggle: the sidebar to its column of icons and back (Arke rail.rs:242
+                // `toggle_sidebar`, the button :438); the state is SidebarModel.railed, remembered
+                sidebarShown: !Sidebar.railed
+                onBackClicked: Picker.back()
+                onForwardClicked: Picker.forward()
+                onRefreshClicked: win.refresh()
+                onHistoryPicked: (back, steps) => Picker.goHistory(back, steps)
+                onSidebarToggled: places.toggleRail()
+                searchBox.onToList: win.searchToList()
+                searchBox.onActivateFirst: if (!searchCtl.showingResults && Picker.files.count > 0) win.activate(0)
+                searchBox.onEscaped: if (view.item) view.item.forceActiveFocus()
             }
         }
-
-        Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
 
         RowLayout {
             Layout.fillWidth: true
@@ -473,15 +512,18 @@ AppWindow {
                 }
                 onSettingsClicked: win.page = win.page === "settings" ? "" : "settings"
             }
-            Rectangle { Layout.fillHeight: true; width: 1; color: Theme.border }
-
-            // tabs on top of one side or two (components/window); the file view below is the side in use's
+            // each side's tabs (in the title row, or on top of it) and its pane row (components/window); the file view
+            // below is the side in use's
             WindowFrame {
                 id: frame
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 selectedPaths: win.selectedPaths
                 listFocused: !!view.item && view.item.activeFocus
+                sideRow: sideRowComponent
+                // the tab strip's place (Arke TabStripPlace, settings.rs:243-252; the setting tab_strip_place, HX-Erabu's
+                // default title_bar: src/core/SettingsStore.cpp)
+                tabsInTitle: Prefs.tab_strip_place !== "own_row"
             }
             // each side its own full file view on its own Pane (Arke's one Explorer per side, sides.rs)
             // Instantiator, not Repeater: a Repeater puts its items in its own parent, each side goes into its slot
@@ -502,7 +544,8 @@ AppWindow {
                     multiSelect: Picker.multiple
                     showHidden: Picker.showHidden
                     comparing: Picker.comparing
-                    filterText: Picker.panes.activeSide === sideIndex ? searchCtl.text : ""
+                    // the side's own query (SideRow.search), for the empty state's words
+                    filterText: frame.rowOf(sideIndex) ? frame.rowOf(sideIndex).search.text : ""
                     tileWidth: px => win.tileWidth(px)
                     keyHandler: e => win.sideKey(e)
                     function inUse() { if (Picker.panes.activeSide !== sideIndex) Picker.panes.activateSide(sideIndex); }
@@ -583,6 +626,12 @@ AppWindow {
 
             PreviewPane {
                 visible: win.previewOn
+                // a paper of its own beside the sides' (Arke explorer/view.rs:650-668)
+                paper: Look.paper
+                bordered: false
+                radius: Look.rPaper
+                Layout.rightMargin: Look.paperGap
+                Layout.bottomMargin: Look.paperGap
                 Layout.preferredWidth: 280
                 Layout.fillHeight: true
                 // preview.rs:446-477 preview_target: the cursor's item while it is selected, else the only selected one
@@ -620,10 +669,12 @@ AppWindow {
             onCancelRequested: i => ArchiveTasks.cancel(i)
         }
 
-        Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
-
+        // picking: the name, filters and buttons; browsing it has only an archive's password line to show, else the
+        // files reach the window's foot as Arke's paper does (its status row is the list's own, StatusBar)
+        Rectangle { visible: bottom.visible; Layout.fillWidth: true; height: 1; color: Theme.border }
         BottomBar {
             id: bottom
+            visible: !Picker.browsing || (Picker.archive.active && (Picker.archive.status !== "" || Picker.archive.description !== ""))
             Layout.fillWidth: true
             nameField: nameField
             selectionCount: view.item ? view.item.selectionCount : 0

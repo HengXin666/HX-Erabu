@@ -9,6 +9,7 @@
 // From the keyboard (explorer/toolbar.rs:5-7, F6 reaches it through focusButtons()): Left / Right move between the
 // buttons, Home / End to the first and last, Space / Enter press, Escape goes back to the list (escaped). Standalone: PaneRow { paneState: PaneBarState {}; pathModel: PathBarModel {} }
 import QtQuick
+import QtQuick.Controls.Basic as B
 import QtQuick.Layouts
 import HxUi
 
@@ -27,11 +28,27 @@ Item {
     property bool showHidden: false
     property bool previewShown: false
     property bool split: false
+    // the tabs in the title bar (Arke settings.rs:243-252 TabStripPlace::TitleBar, top_bar.rs:5-25): the path box doubles
+    // as this pane's search box, in the same slot and at the same width. `search` is this pane's SearchController. The
+    // box shows the search while it has the keyboard or holds a query (top_bar.rs:781-790 `path_shows_search`), never
+    // while the path is being typed; left empty, the path comes back.
+    property var search: null
+    property bool searchInPath: false
+    property bool searchWanted: false // the magnifier or Ctrl+F asked for it, until the box has the keyboard
+    readonly property bool searchShown: searchInPath && !!search && !(pathModel && pathModel.editing)
+                                        && (searchWanted || searchField.typing || searchField.optionsOpen || search.text !== "" || search.showingResults)
+    readonly property alias searchBox: searchField
     // ── looks (Arke: h_ctx row, s_4 gaps, icon-only action buttons) ──
     property int buttonSize: 32
     property int gap: 4
 
     readonly property alias pathBox: path
+    // the magnifier, Ctrl+F, F6: the search box in the path box, with the keyboard (FocusFilter, top_bar.rs:817-833)
+    function openSearch() {
+        searchWanted = true;
+        searchField.focusField();
+        Qt.callLater(() => { if (!searchField.typing) searchWanted = false; });
+    }
     // the app's own buttons after the folder's or selection's (HX-Erabu's PaneExtras)
     default property alias extras: extraRow.data
 
@@ -45,6 +62,7 @@ Item {
     signal splitDropped(var paths) // folders let go on the split toggle (context_bar.rs:423-434 DropTarget::Split)
     signal moreRequested(real x, real y)   // "⋯" (context_bar.rs:1226 `more_button`), the window point under it
     signal escaped()                       // Escape on a button: the keyboard back to the list (toolbar.rs:365)
+    signal searchClosed()                  // the search in the path box ended (its ×, Esc when empty): the keyboard to the list
 
     // F6 stops here: the keyboard on the first button (toolbar.rs:5)
     function focusButtons() {
@@ -58,8 +76,8 @@ Item {
         const walk = item => {
             for (let i = 0; i < item.children.length; ++i) {
                 const c = item.children[i];
-                if (!c.visible || c === path)
-                    continue; // the path bar is a stop of its own
+                if (!c.visible || c === pathSlot)
+                    continue; // the path bar (or the search in its place) is a stop of its own
                 if (c.focusPolicy !== undefined && c.activeFocusOnTab !== undefined && c.enabled && c.iconName !== undefined)
                     out.push(c);
                 else
@@ -90,11 +108,22 @@ Item {
     Binding { target: bar.paneState; property: "buttonWidth"; value: bar.buttonSize; when: !!bar.paneState }
     Binding { target: bar.paneState; property: "sortWidth"; value: bar.buttonSize + 14; when: !!bar.paneState }
     Binding { target: bar.paneState; property: "gap"; value: bar.gap; when: !!bar.paneState }
+    Binding { target: bar.paneState; property: "pathMinWidth"; value: pathSlot.Layout.minimumWidth; when: !!bar.paneState }
     Binding {
         target: bar.paneState; property: "fixedWidth"; when: !!bar.paneState
         value: rowLayout.anchors.leftMargin + rowLayout.anchors.rightMargin + (bar.buttonSize + bar.gap) * 3
-               + (bar.buttonSize + 14 + bar.gap) + (extraRow.implicitWidth + bar.gap) + (9 + bar.gap)
+               + (bar.buttonSize + 14 + bar.gap) + (9 + bar.gap)
     }
+    Binding {
+        // folded, the row sits in a closed popup and may measure 0 there: keep the last width then
+        target: bar.paneState; property: "extrasWidth"; restoreMode: Binding.RestoreNone
+        when: !!bar.paneState && (!bar.extrasFolded || extraRow.implicitWidth > 0)
+        value: extraRow.implicitWidth > 0 ? extraRow.implicitWidth + bar.gap : 0
+    }
+    // a pane too narrow for the app's own buttons: they go behind a "⋯" of their own (PaneBarState.extrasFolded)
+    readonly property bool extrasFolded: !!paneState && paneState.extrasFolded
+    onExtrasFoldedChanged: if (!extrasFolded) extrasPopup.close()
+
 
     RowLayout {
         id: rowLayout
@@ -129,14 +158,37 @@ Item {
             tip: qsTr("上一级（Alt+↑）")
             onClicked: bar.upClicked()
         }
-        PathBox {
-            id: path
+        // the path box's slot: the path, or this pane's search in its place (path-bar / path-search-box)
+        Item {
+            id: pathSlot
             Layout.fillWidth: true
-            Layout.minimumWidth: 160
-            model: bar.pathModel
-            thisPc: bar.thisPc
-            network: bar.network
-            resultsTag: bar.resultsTag
+            // top_bar.rs:219-225 path_min 160, path_min_split 64 (a split pane: half as wide, "… › current folder"); the
+            // box's own ›, ⌄ and magnifier need about 120 here, so no less than that
+            Layout.minimumWidth: bar.split ? 120 : 160
+            clip: true
+            implicitHeight: path.implicitHeight
+            PathBox {
+                id: path
+                anchors.fill: parent
+                visible: !bar.searchShown
+                model: bar.pathModel
+                thisPc: bar.thisPc
+                network: bar.network
+                resultsTag: bar.resultsTag
+                searchButton: bar.searchInPath && !!bar.search
+                onSearchRequested: bar.openSearch()
+            }
+            SearchBox {
+                id: searchField
+                objectName: "pathSearchBox"
+                anchors.fill: parent
+                visible: bar.searchShown
+                search: bar.search
+                inPath: true
+                onTypingChanged: if (typing) bar.searchWanted = false
+                onClosed: bar.searchClosed()
+                onEscaped: bar.searchClosed() // Esc in the empty box: the path back, the keyboard to the list
+            }
         }
         Repeater {
             model: bar.paneState ? bar.paneState.shownActions : []
@@ -167,7 +219,31 @@ Item {
             tip: qsTr("更多操作") // locales/browse.yml sel.more
             onClicked: { const p = moreSel.mapToItem(null, 0, moreSel.height); bar.moreRequested(p.x, p.y); }
         }
-        RowLayout { id: extraRow; spacing: bar.gap }
+        Item {
+            id: extrasSlot
+            visible: !bar.extrasFolded
+            implicitWidth: extraRow.implicitWidth
+            implicitHeight: extraRow.implicitHeight
+            RowLayout { id: extraRow; parent: bar.extrasFolded ? extrasHolder : extrasSlot; spacing: bar.gap }
+        }
+        IconButton {
+            id: extrasMore
+            objectName: "extrasMoreButton"
+            visible: bar.extrasFolded
+            size: bar.buttonSize
+            iconName: "ellipsis"
+            active: extrasPopup.opened
+            tip: qsTr("更多工具")
+            onClicked: extrasPopup.opened ? extrasPopup.close() : extrasPopup.open()
+            B.Popup {
+                id: extrasPopup
+                y: extrasMore.height + 4
+                x: extrasMore.width - width
+                padding: 4
+                background: Rectangle { radius: Theme.radiusMd; color: Theme.popover; border.color: Theme.border }
+                contentItem: Item { id: extrasHolder; implicitWidth: extraRow.implicitWidth; implicitHeight: extraRow.implicitHeight }
+            }
+        }
         Rectangle { implicitWidth: 1; implicitHeight: 18; color: Theme.border; Layout.leftMargin: 4; Layout.rightMargin: 4 }
         // Sort ▾ (sort_flyout.rs, sortopts.rs): the column, then the direction
         ToolButton {
