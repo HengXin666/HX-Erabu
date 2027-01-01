@@ -107,6 +107,7 @@ Item {
     Binding { target: bar.paneState; property: "buttonWidth"; value: bar.buttonSize; when: !!bar.paneState }
     Binding { target: bar.paneState; property: "sortWidth"; value: bar.buttonSize + 14; when: !!bar.paneState }
     Binding { target: bar.paneState; property: "gap"; value: bar.gap; when: !!bar.paneState }
+    Binding { target: bar.paneState; property: "pathMinWidth"; value: pathSlot.Layout.minimumWidth; when: !!bar.paneState }
     Binding {
         target: bar.paneState; property: "fixedWidth"; when: !!bar.paneState
         value: rowLayout.anchors.leftMargin + rowLayout.anchors.rightMargin + (bar.buttonSize + bar.gap) * 3

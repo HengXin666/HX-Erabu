@@ -36,6 +36,8 @@ class PaneBarState : public QObject
     Q_PROPERTY(qreal buttonWidth MEMBER m_buttonWidth NOTIFY changed)
     Q_PROPERTY(qreal sortWidth MEMBER m_sortWidth NOTIFY changed)
     Q_PROPERTY(qreal gap MEMBER m_gap NOTIFY changed)
+    // the least the path box takes (its slot's minimum); set, the folder's buttons fold too when even that leaves no room
+    Q_PROPERTY(qreal pathMinWidth MEMBER m_pathMinWidth NOTIFY changed)
     Q_PROPERTY(QStringList shownActions READ shownActions NOTIFY changed) // `actions` less those folded into "⋯"
     Q_PROPERTY(bool sortFolded READ sortFolded NOTIFY changed)
     Q_PROPERTY(bool moreShown READ moreShown NOTIFY changed)
@@ -84,6 +86,7 @@ private:
     qreal m_buttonWidth = 32;
     qreal m_sortWidth = 46;
     qreal m_gap = 4;
+    qreal m_pathMinWidth = -1; // unset
 };
 
 } // namespace erabu

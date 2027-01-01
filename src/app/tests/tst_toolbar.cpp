@@ -222,6 +222,15 @@ private slots:
         s.setProperty("clipboardHasFiles", true); // Paste and New folder never fold
         QCOMPARE(s.shownActions(), (QStringList{"paste", "newFolder"}));
         QVERIFY(s.sortFolded());
+        // a split pane narrower than the path box's least width and the rest: those fold too
+        s.setProperty("pathMinWidth", 120);
+        s.setProperty("rowWidth", 400); // 400-120-200 = 80: one button (36) and "⋯" (36)
+        QCOMPARE(s.shownActions(), (QStringList{"newFolder"}));
+        s.setProperty("rowWidth", 340);
+        QVERIFY(s.shownActions().isEmpty());
+        QVERIFY(s.moreShown());
+        s.setProperty("rowWidth", 1400);
+        QCOMPARE(s.shownActions(), (QStringList{"paste", "newFolder"}));
     }
 
     void similarResults()

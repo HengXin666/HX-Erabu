@@ -100,7 +100,14 @@ PaneBarState::Fold PaneBarState::fold() const
         while (!f.shown.isEmpty() && needs(f.shown.size(), false, true) > room)
             f.shown.removeFirst();
     }
-    // with all of that folded the path bar gives up its share (fold.rs:29 step 6): the layout lets it shrink
+    // with all of that folded the path bar gives up its share (fold.rs:29 step 6): the layout lets it shrink, down to
+    // its least width; a pane narrower still (a split window) folds what is left, Paste and New folder too, rather
+    // than push the view tools past the pane's edge
+    if (m_pathMinWidth >= 0) {
+        const qreal least = m_rowWidth - m_pathMinWidth - m_fixedWidth;
+        while (!f.shown.isEmpty() && needs(f.shown.size(), false, true) > least)
+            f.shown.removeFirst();
+    }
     return f;
 }
 
