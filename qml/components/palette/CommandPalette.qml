@@ -132,9 +132,10 @@ Item {
                                 font: Look.font(Look.fs14, true)
                                 elide: Text.ElideRight
                             }
+                            // kept when empty (a command has no parent): it takes the row's spare width, so the name
+                            // stays at the start and the key at the end
                             Text {
                                 Layout.fillWidth: true
-                                visible: row.parentText !== ""
                                 text: root.marked(row.parentText, row.parentMarks)
                                 textFormat: Text.StyledText
                                 color: Look.textSubtle
