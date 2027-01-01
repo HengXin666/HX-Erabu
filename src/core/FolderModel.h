@@ -41,6 +41,8 @@ class FolderModel : public QAbstractListModel
     Q_PROPERTY(bool folderSizes READ folderSizes WRITE setFolderSizes NOTIFY folderSizesChanged)
     // groups follow the sort (Arke's group_by "Same as sort", explorer/groups.rs): the group role names them
     Q_PROPERTY(bool grouped READ grouped WRITE setGrouped NOTIFY groupedChanged)
+    // the group role's number: a view reads its groups again only when a change names it
+    Q_PROPERTY(int groupRole READ groupRole CONSTANT)
 
 public:
     enum Role { NameRole = Qt::UserRole + 1, PathRole, UrlRole, IsDirRole, SizeRole, SizeTextRole, ModifiedRole,
@@ -100,6 +102,7 @@ public:
     Q_INVOKABLE QVariantMap folderTotal(bool walk);
     // the status row's total is hidden: stop its walk (status_total.rs: leaving the folder or searching)
     Q_INVOKABLE void stopTotal();
+    static int groupRole() { return GroupRole; }
     FolderSizes *sizes() const { return m_sizes; }
     Q_INVOKABLE void sortBy(const QString &key, bool ascending);
     Q_INVOKABLE QVariantMap get(int row) const;

@@ -12,6 +12,15 @@ ThumbnailGrid {
     id: root
     readonly property alias marquee: marquee
 
+    // the selected folders' sizes for the status row (sizes.rs: the selected ones; all of them when sorted by size)
+    function askSizes() {
+        if (model && typeof model.wantSizes === "function")
+            model.wantSizes(selection.slice());
+    }
+    onSelectionChanged: sizesLater.restart()
+    onCountChanged: sizesLater.restart()
+    Timer { id: sizesLater; interval: 60; onTriggered: root.askSizes() }
+
     // the tiles a box (content coordinates) reaches into: whole cells, row by row
     function hitsIn(left, top, right, bottom) {
         const out = [];

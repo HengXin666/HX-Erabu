@@ -5,6 +5,9 @@
 // Home / End; Shift extends, Ctrl moves the cursor. The marquee selects the cells it reaches (Flow::hits).
 // Columns here are one width (the longest name on screen, between min_cell and the list's width) where Arke measures
 // each column on its own. Answers to what DetailsView answers to (selection, select(), kit, renameIndex ...).
+// Drag and drop as the Details view does them (DetailsRow / DetailsView): a press on a selected item keeps the
+// selection so a drag carries all of it (dragData(rows) gives the mime data); files dropped on a folder go into it,
+// elsewhere into the folder shown (dropOnIndex(index or -1, urls, action)).
 //   FlowView { model: files; onActivated: i => open(i) }
 import QtQuick
 import QtQuick.Controls.Basic as B
@@ -24,6 +27,9 @@ GridView {
     property int renameIndex: -1   // rename stays with the Details and Icons views
     property bool acceptDrops: false
     property var dragData: null
+    property int dragActions: Qt.CopyAction | Qt.LinkAction
+    property bool draggingOut: false
+    readonly property int dropIndex: priv.dropIndex
     property int rowHeight: ListStyle.rowHeightTight
     readonly property var selection: kit.list
     readonly property int selectionCount: kit.list.length
@@ -70,7 +76,16 @@ GridView {
         kit.valuesAt(nameRole, rows).forEach(v => { metrics.text = String(v ?? ""); w = Math.max(w, metrics.advanceWidth); });
         longest = w;
     }
-    onCountChanged: { kit.countChanged(); Qt.callLater(measure); }
+    onCountChanged: { kit.countChanged(); Qt.callLater(measure); sizesLater.restart(); }
+    QtObject { id: priv; property int dropIndex: -1 }
+
+    // the selected folders' sizes for the status row (sizes.rs: the selected ones; all of them when sorted by size)
+    function askSizes() {
+        if (model && typeof model.wantSizes === "function")
+            model.wantSizes(selection.slice());
+    }
+    onSelectionChanged: sizesLater.restart()
+    Timer { id: sizesLater; interval: 60; onTriggered: root.askSizes() }
     onModelChanged: kit.modelReplaced()
 
     flow: GridView.FlowTopToBottom
@@ -168,14 +183,16 @@ GridView {
         width: root.cellWidth
         height: root.cellHeight
         readonly property bool selected: root.kit.map[index] === true
+        readonly property bool dropTarget: root.dropIndex === index
         Rectangle {
             anchors.fill: parent
             anchors.topMargin: ListStyle.rowWashInset
             anchors.bottomMargin: ListStyle.rowWashInset
             anchors.rightMargin: 4
             radius: ListStyle.rowRadius
-            color: cell.selected ? ListStyle.selection(root.activeFocus) : hover.hovered ? ListStyle.wash : "transparent"
-            border.width: root.currentIndex === cell.index && root.activeFocus ? 1 : 0
+            color: cell.dropTarget ? ListStyle.dropWash
+                 : cell.selected ? ListStyle.selection(root.activeFocus) : hover.hovered ? ListStyle.wash : "transparent"
+            border.width: cell.dropTarget || (root.currentIndex === cell.index && root.activeFocus) ? 1 : 0
             border.color: ListStyle.signalLine
         }
         Row {
@@ -207,8 +224,10 @@ GridView {
         Tooltip { shown: hover.hovered && nameWidth.truncated; text: cell.model[root.nameRole] ?? "" }
         Text { id: nameWidth; visible: false; text: cell.model[root.nameRole] ?? ""; width: cell.width - ListStyle.rowPadLeft - ListStyle.rowPadRight - ListStyle.icon - ListStyle.colGap; elide: Text.ElideRight; font.pixelSize: ListStyle.nameFont }
         MouseArea {
+            id: area
             anchors.fill: parent
             acceptedButtons: Qt.LeftButton | Qt.RightButton
+            drag.target: root.dragData ? dragProxy : null
             onPressed: mouse => {
                 root.forceActiveFocus(Qt.MouseFocusReason);
                 if (mouse.button === Qt.RightButton) {
@@ -218,9 +237,31 @@ GridView {
                     root.contextRequested(cell.index, p.x, p.y);
                     return;
                 }
-                root.select(cell.index, mouse.modifiers);
+                // a press on a selected item keeps the selection, so a drag takes all of it (DetailsRow)
+                if (!cell.selected || mouse.modifiers !== Qt.NoModifier)
+                    root.select(cell.index, mouse.modifiers);
+                else
+                    root.currentIndex = cell.index;
+            }
+            onReleased: mouse => {
+                if (mouse.button === Qt.LeftButton && !drag.active && cell.selected && mouse.modifiers === Qt.NoModifier
+                        && root.selectionCount > 1)
+                    root.select(cell.index, 0);
+                dragProxy.Drag.drop();
+                dragProxy.x = 0;
+                dragProxy.y = 0;
             }
             onDoubleClicked: root.activated(cell.index)
+        }
+        Item {
+            id: dragProxy
+            width: 1
+            height: 1
+            Drag.active: area.drag.active
+            Drag.dragType: Drag.Automatic
+            Drag.supportedActions: root.dragActions
+            Drag.mimeData: root.dragData && area.drag.active ? root.dragData(root.selection) : ({})
+            Drag.onActiveChanged: root.draggingOut = Drag.active
         }
     }
 
@@ -253,5 +294,25 @@ GridView {
         view: root
         sideways: true
         z: 5
+    }
+
+    // files dropped on a folder go into it, elsewhere into the folder shown (DetailsView's DropArea)
+    DropArea {
+        parent: root
+        anchors.fill: parent
+        enabled: root.acceptDrops
+        function target(d) {
+            const i = root.indexAt(d.x + root.contentX, d.y + root.contentY);
+            return i >= 0 && root.isFolder(i) && !(root.draggingOut && root.isSelected(i)) ? i : -1;
+        }
+        onEntered: drag => { drag.accepted = drag.hasUrls; priv.dropIndex = drag.accepted ? target(drag) : -1; }
+        onPositionChanged: drag => priv.dropIndex = target(drag)
+        onExited: priv.dropIndex = -1
+        onDropped: drop => {
+            const i = target(drop);
+            priv.dropIndex = -1;
+            drop.accept(drop.proposedAction);
+            root.dropOnIndex(i, drop.urls, drop.proposedAction);
+        }
     }
 }

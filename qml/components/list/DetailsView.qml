@@ -197,7 +197,15 @@ ListView {
         function onLayoutChanged() { Qt.callLater(root.refreshGroups); }
         function onRowsInserted() { Qt.callLater(root.refreshGroups); }
         function onRowsRemoved() { Qt.callLater(root.refreshGroups); }
-        function onDataChanged() { if (root.grouped) Qt.callLater(root.refreshGroups); }
+        // only a change that can move a group: every role, or the group role (the model's groupRole; a model
+        // without one reads them again on every change)
+        function onDataChanged(topLeft, bottomRight, roles) {
+            if (!root.grouped)
+                return;
+            const g = root.model && root.model.groupRole !== undefined ? root.model.groupRole : -1;
+            if (g < 0 || !roles || roles.length === 0 || roles.indexOf(g) >= 0)
+                Qt.callLater(root.refreshGroups);
+        }
         function onFolderChanged() { root.foldedGroups = []; }
     }
 

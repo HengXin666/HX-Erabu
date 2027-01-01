@@ -65,7 +65,6 @@ AppWindow {
         const t = (px - a) / (b - a);
         return Math.round(wa * (1 - t) + wb * t);
     }
-    // ZoomTarget::order / step (icons.rs:94-113) without the List view Erabu does not have: Details, then the ladder
     // ZoomTarget::order (icons.rs:95-114): Details, List, then the icon ladder
     function zoomStep(larger) {
         const at = Picker.iconSize;
@@ -380,9 +379,9 @@ AppWindow {
             spaceSelects: !Picker.browsing
             Keys.onSpacePressed: event => { if (Picker.browsing) win.peekCurrent(); else event.accepted = false; }
             dragData: rows => ({ "text/uri-list": rows.map(i => Picker.files.get(i).url.toString()).join("\r\n") })
-            // a column picked anew starts as Arke's starts_ascending (crates/core/src/sort.rs:50-57): name and type A to Z,
-            // dates and sizes newest / largest first; a click on the sorted column flips it
-            onSortRequested: (key, asc) => Picker.sortBy(key, key === Picker.files.sortKey ? asc : key === "name" || key === "type")
+            // the header already picked the direction (DetailsHeader.startsAscending, sort.rs:53-57; a click on the
+            // sorted column flips it)
+            onSortRequested: (key, asc) => Picker.sortBy(key, asc)
             onActivated: i => win.activate(i)
             renamable: !Picker.folder.startsWith("recent:") && !Picker.archive.active
             folderRole: "isDir"
@@ -458,6 +457,9 @@ AppWindow {
             Keys.onSpacePressed: event => { if (Picker.browsing) win.peekCurrent(); else event.accepted = false; }
             onActivated: i => win.activate(i)
             onContextRequested: (i, x, y) => fileUi.popup(i, x, y)
+            dragData: rows => ({ "text/uri-list": rows.map(i => Picker.files.get(i).url.toString()).join("\r\n") })
+            acceptDrops: !Picker.folder.startsWith("recent:") && !Picker.archive.active
+            onDropOnIndex: (i, urls, action) => win.dropFiles(i, urls, action)
             onCurrentIndexChanged: if (!keep.moving && Picker.mode === "save" && currentIndex >= 0 && !Picker.files.get(currentIndex).isDir) Picker.currentName = Picker.files.get(currentIndex).name
             WheelHandler {
                 acceptedModifiers: Qt.ControlModifier
