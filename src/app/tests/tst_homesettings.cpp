@@ -231,6 +231,16 @@ private slots:
         // a switch: flips the setting, and back
         QQuickItem *hidden = nullptr;
         QTRY_VERIFY((hidden = findItem(content, QStringLiteral("setting-show-hidden"))));
+        // the page has the room beside the list of pages, and its rows' controls are inside the window (#69: the list
+        // of pages took the whole width, the rows were drawn off to the right)
+        QQuickItem *list = nullptr;
+        for (QQuickItem *i : panel->findChildren<QQuickItem *>())
+            if (QByteArray(i->metaObject()->className()).startsWith("QQuickListView"))
+                list = i;
+        QVERIFY(list);
+        QVERIFY2(list->width() > panel->width() / 2, qPrintable(QString::number(list->width())));
+        const QPointF end = hidden->mapToScene(QPointF(hidden->width(), hidden->height()));
+        QVERIFY2(end.x() <= window->width() && end.y() <= window->height(), qPrintable(QString::number(end.x())));
         clickItem(window, hidden);
         QTRY_COMPARE(prefs.get(QStringLiteral("show_hidden")).toBool(), true);
         QTRY_COMPARE(hidden->property("checked").toBool(), true);
@@ -256,11 +266,6 @@ private slots:
         // the page scrolls under the wheel (a window too low for the page)
         window->setHeight(260);
         QTRY_COMPARE(panel->height(), 260.0);
-        QQuickItem *list = nullptr;
-        for (QQuickItem *i : panel->findChildren<QQuickItem *>())
-            if (QByteArray(i->metaObject()->className()).startsWith("QQuickListView"))
-                list = i;
-        QVERIFY(list);
         const qreal before = list->property("contentY").toReal();
         const QPoint mid = list->mapToScene(QPointF(list->width() / 2, list->height() / 2)).toPoint();
         for (int i = 0; i < 4; ++i) {

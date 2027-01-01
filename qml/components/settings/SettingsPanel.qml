@@ -35,6 +35,9 @@ Rectangle {
 
         // ---- the pages (settings_panel.rs nav) ----
         ColumnLayout {
+            // a layout in a layout fills by default: with the page's ListView (no implicit width) the only other filler,
+            // the list of pages took the whole width and the page got 2 px, its rows drawn off to the right (#69)
+            Layout.fillWidth: false
             Layout.preferredWidth: Look.widthForText(240)
             Layout.fillHeight: true
             Layout.margins: Look.s12
