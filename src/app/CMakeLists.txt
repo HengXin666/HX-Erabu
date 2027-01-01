@@ -17,7 +17,8 @@ qt_add_executable(hx-erabu
     Watchdog.cpp Watchdog.h
 )
 
-# qml/*.qml and the areas' components (qml/components/<area>/*.qml), all in the one HxErabu module by file name
+# qml/*.qml and the areas' components (qml/components/<area>/*.qml: list, toolbar, sidebar), all in the one
+# HxErabu module by file name; ListStyle a singleton of looks only
 file(GLOB_RECURSE ERABU_QML CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/qml/*.qml)
 list(SORT ERABU_QML)
 foreach(f ${ERABU_QML})
@@ -35,6 +36,7 @@ qt_add_qml_module(hx-erabu
         ListOps.cpp ListOps.h ListStatus.cpp ListStatus.h
         PathBarModel.cpp PathBarModel.h SearchController.cpp SearchController.h PaneBarState.cpp PaneBarState.h
         PreviewController.cpp PreviewController.h PropertiesController.cpp PropertiesController.h
+        SidebarModel.cpp SidebarModel.h Disks.cpp Disks.h NetMounts.cpp NetMounts.h
 )
 
 target_include_directories(hx-erabu PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -70,6 +72,18 @@ if(ERABU_BUILD_TESTS)
     set_target_properties(tst_browse PROPERTIES AUTOMOC ON)
     add_test(NAME tst_browse COMMAND tst_browse)
     set_tests_properties(tst_browse PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+
+    # the sidebar's model on a places file, a mount list and a gvfs folder of the test's own; qml/components/sidebar on
+    # it offscreen (ERABU_SHOT_DIR=dir saves the sidebar in light and dark)
+    add_executable(tst_sidebar tests/tst_sidebar.cpp SidebarModel.cpp SidebarModel.h Disks.cpp Disks.h NetMounts.cpp NetMounts.h
+        ImageProviders.cpp ImageProviders.h)
+    target_include_directories(tst_sidebar PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_definitions(tst_sidebar PRIVATE ERABU_QML_DIR="${PROJECT_SOURCE_DIR}/qml")
+    target_link_libraries(tst_sidebar PRIVATE Erabu::Core Qt6::Concurrent Qt6::DBus Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test)
+    hxui_link(tst_sidebar)
+    set_target_properties(tst_sidebar PROPERTIES AUTOMOC ON)
+    add_test(NAME tst_sidebar COMMAND tst_sidebar)
+    set_tests_properties(tst_sidebar PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;HXUI_REDUCED_MOTION=1" TIMEOUT 60)
 
     # the icon provider under Qt Quick's threaded loading
     add_executable(tst_icons tests/tst_icons.cpp ImageProviders.cpp ImageProviders.h)

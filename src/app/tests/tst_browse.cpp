@@ -1,8 +1,6 @@
 // Picker's two roles: browsing opens files with their app and keeps the window, picking answers the portal
 #include "Picker.h"
 
-#include <QDBusConnection>
-#include <QDBusMessage>
 #include <QQuickItem>
 #include <QQuickView>
 #include <QSignalSpy>
@@ -176,38 +174,6 @@ Item {
         QCOMPARE(finished.count(), 1);
         QCOMPARE(finished.at(0).at(0).toULongLong(), 7u);
         QVERIFY(!picker.active());
-    }
-
-    // a share gvfs mounts shows under Network on MountTracker's signal, as in Arke gvfs_devices.rs:323 `watch`
-    void aGvfsMountSignalListsTheSharesAgain()
-    {
-        QDBusConnection bus = QDBusConnection::sessionBus();
-        if (!bus.isConnected())
-            QSKIP("no session bus");
-        QTemporaryDir runtime;
-        QVERIFY(QDir().mkpath(runtime.filePath(QStringLiteral("gvfs"))));
-        const QByteArray was = qgetenv("XDG_RUNTIME_DIR");
-        qputenv("XDG_RUNTIME_DIR", runtime.path().toUtf8());
-        const auto listed = [](const Picker &p, const QString &folder) {
-            for (const QVariant &v : p.network())
-                if (v.toMap().value(QStringLiteral("path")).toString() == folder)
-                    return true;
-            return false;
-        };
-        Picker picker(m_dir.filePath(QStringLiteral("views.json")));
-        const QString share = runtime.filePath(QStringLiteral("gvfs/smb-share:server=nas,share=media"));
-        QVERIFY(!listed(picker, share));
-        QVERIFY(QDir().mkpath(share));
-        QTest::qWait(50);
-        QVERIFY(!listed(picker, share)); // nothing polls the folder
-        QVERIFY(bus.send(QDBusMessage::createSignal(QStringLiteral("/org/gtk/vfs/mounttracker"),
-                                                    QStringLiteral("org.gtk.vfs.MountTracker"), QStringLiteral("Mounted"))));
-        QTRY_VERIFY(listed(picker, share));
-        QVERIFY(QDir().rmdir(share));
-        QVERIFY(bus.send(QDBusMessage::createSignal(QStringLiteral("/org/gtk/vfs/mounttracker"),
-                                                    QStringLiteral("org.gtk.vfs.MountTracker"), QStringLiteral("Unmounted"))));
-        QTRY_VERIFY(!listed(picker, share));
-        qputenv("XDG_RUNTIME_DIR", was);
     }
 };
 

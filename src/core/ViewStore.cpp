@@ -155,6 +155,14 @@ void ViewStore::clearRecentLocations()
     m_ui.remove(QStringLiteral("recent"));
 }
 
+void ViewStore::setUiValue(const QString &key, const QJsonValue &value)
+{
+    if (value.isNull() || value.isUndefined())
+        m_ui.remove(key);
+    else
+        m_ui.insert(key, value);
+}
+
 bool ViewStore::save()
 {
     if (m_readOnly)

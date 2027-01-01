@@ -113,7 +113,7 @@ HX-Erabu 位置: `FA` = src/app/FileActions.cpp, `SM` = src/core/StandardMenu.cp
 | 82 | 放回原文件夹: 无效; Ctrl 旁边复制; Alt 菜单 复制/快捷方式 | drop_policy.rs 头 Folders | DropPolicy here | 已补 |
 | 83 | 不能拖进被拖的文件夹自身 (useful) | 同上 | dropDecision useful | 已补 |
 | 84 | 只能复制的来源 (另一程序/临时文件) | drop_policy.rs:44-52 | Allowed onlyCopy | 部分: 规则有, 来源判定未接 |
-| 85 | 拖到回收站: 回收, Shift 永久删除, Alt 问 | 头 The Recycle Bin | DropPolicy Target::Trash | 部分: 规则有; 侧栏回收站行尚未接受拖放 |
+| 85 | 拖到回收站: 回收, Shift 永久删除, Alt 问 | 头 The Recycle Bin | DropPolicy Target::Trash | 已补: 侧栏回收站行与底部条回收站接受拖放, 走同一 DropPolicy (侧栏 #61, sidebar.md B4) |
 | 86 | 拖到程序: 用它打开 | 头 Programs | DropPolicy Target::Program | 部分: 规则有, 视图未标程序目标 |
 | 87 | 拖动卡片文字/键提示 (dnd.keys) | drop_policy.rs Label, dnd.rs | dropDecision text/keysHint | 部分: 文字有, 卡片未画 (视图层) |
 | 88 | 弹簧文件夹 (SPRING_DELAY 800 ms) | drop_policy.rs:244 | — | 缺 (视图层) |
@@ -136,7 +136,7 @@ HX-Erabu 位置: `FA` = src/app/FileActions.cpp, `SM` = src/core/StandardMenu.cp
 
 | # | Arke | 位置 | HX-Erabu | 本 PR |
 |---|---|---|---|---|
-| 98 | 侧栏回收站行, 打开回收站页 | recycle_bin.rs 头, held.rs | PlacesPane 回收站行 → FileUi.openTrash | 已补; 有无内容的图标变化 (held.rs) 缺 |
+| 98 | 侧栏回收站行, 打开回收站页 | recycle_bin.rs 头, held.rs | SidebarPane 回收站行 (列表、底部条、图标列) `trashRequested` → FileUi.openTrash (侧栏 #61) | 已补; 有无内容的图标变化 (held.rs) 缺 |
 | 99 | 列出所有盘的回收站: 名称/原位置/删除日期/大小 | recycle_bin.rs, columns.rs | src/core/TrashBin.cpp, ops/TrashPage.qml | 已补 (home + 各挂载点 .Trash/$uid, .Trash-$uid) |
 | 100 | 排序 (sort.rs), 再点同列反向 | sort.rs | TrashBin::sortBy | 已补 |
 | 101 | 搜索框按名称和原位置过滤 | recycle_bin.rs page_filter | TrashBin filter | 已补 |

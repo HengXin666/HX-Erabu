@@ -7,6 +7,7 @@ add_library(erabucore STATIC
     CustomCommands.cpp CustomCommands.h
     DesktopFiles.cpp DesktopFiles.h
     DropPolicy.cpp DropPolicy.h
+    Favorites.cpp Favorites.h
     FileClipboard.cpp FileClipboard.h
     FileJob.cpp FileJob.h
     FileOpsQueue.cpp FileOpsQueue.h
@@ -32,6 +33,7 @@ add_library(erabucore STATIC
     PathInput.cpp PathInput.h
     PathText.cpp PathText.h
     Pinyin.cpp Pinyin.h pinyin.qrc
+    NetPlaces.cpp NetPlaces.h
     PickRequest.cpp PickRequest.h
     PreviewData.cpp PreviewData.h
     SearchQuery.cpp SearchQuery.h
@@ -42,6 +44,8 @@ add_library(erabucore STATIC
     Trash.cpp Trash.h
     TrashBin.cpp TrashBin.h
     UndoStack.cpp UndoStack.h
+    UDisksModel.cpp UDisksModel.h
+    UserPlaces.cpp UserPlaces.h
     ViewStore.cpp ViewStore.h
     ZipEdit.cpp ZipEdit.h
     ArchiveNames.cpp ArchiveNames.h

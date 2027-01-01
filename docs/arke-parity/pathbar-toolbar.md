@@ -50,7 +50,7 @@ Arke 源码 rev `df73254` (crates/app/src/**, crates/core/src/**, crates/platfor
 | `PaneRow.previewToggleRequested()` → `win.previewToggleRequested()` | 预览窗格按钮, F3 | `win.previewOn = !previewOn` | 窗口骨架 / 预览 (s9 / s14) |
 | `PaneRow.splitToggleRequested()` → `win.splitToggleRequested()` | 拆分按钮 | 无 | 窗口骨架 (s9) |
 | `PathBox.newTabRequested(path, activate)` → `win.newTabRequested(path, activate)` | Ctrl+单击 / 中键单击面包屑 | 无 | 标签页 (s9) |
-| `TitleRow.sidebarToggled()` | 侧栏按钮, Ctrl+B | `win.sidebarShown` 切换, `PlacesPane.visible` 绑定它 | 侧栏 (s10) 可改接 |
+| `TitleRow.sidebarToggled()` | 侧栏按钮 (Ctrl+B 是 SidebarPane 的) | `Sidebar.railed` 切换: 收成图标列/展开 (rail.rs:242 `toggle_sidebar`; 侧栏 #61 统一, sidebar.md E6) | 侧栏 (s10) 已接 |
 | `PathBox.folderMenuRequested(path, x, y)` / `SearchResults.contextRequested` | 面包屑 / 结果右键 | `fileUi.popupPaths([path], x, y)` | 右键菜单 (s13) |
 | `PathBox.filesDropped(path, urls, action)` | 拖放到面包屑 | `FileActions.transfer(…, action === MoveAction)` | 文件操作 (s13) |
 | `PaneRow.actionClicked(id, modifiers)` | 窗格行动作按钮 | paste / newFolder 直达 FileActions, 其余 `fileUi.run(id)`, Shift+删除 = `delete` | 文件操作 (s13) |
@@ -69,7 +69,7 @@ Arke 源码 rev `df73254` (crates/app/src/**, crates/core/src/**, crates/platfor
 | P8 | 拖着文件在面包屑上停留会弹开 (spring) | path_bar.rs:1968 `spring_bar`; spring.rs | 缺 | 已补: `PathBox.qml` Crumb 里拖着文件停 800 ms (drop_policy.rs:244 `SPRING_DELAY`) 打开该层, 其间底部 2px 细条填满 (spring.rs:337 `bar`), 移开即取消; 拖拽没放下就结束时退回原文件夹 (spring.rs:292 `settle`) 不做: QML 的 DropArea 拿不到全局拖拽结束, 需拖放区域 (s13) 的拖拽会话 |
 | P9 | 面包屑之间的 › = 列出左边那一级里的文件夹, 本级加粗, 打开时转成 ⌄ | path_bar.rs:1456-1485, :591-607 `show_folders`, :2099-2133 `chevron` | 缺 | 已补: `PathBox.qml Chevron` + `PathBarModel::listFolders` (后台线程) |
 | P10 | 末尾 › = 当前文件夹的子文件夹 | path_bar.rs:1234-1260 `tail_chevron` | 缺 | 已补 |
-| P11 | 首个 › = 主页、文档、各驱动器 (带可用空间)、打开过的网络共享, 当前所在驱动器加粗 | path_bar.rs:622-705 `show_roots`/`root_items` | 缺 | 已补: `PathBarModel::roots` (文档、`Picker.thisPc` 里的驱动器带 "xx 可用"、`Picker.network`); "主页" 不做: Erabu 没有 Home 页 (s16) |
+| P11 | 首个 › = 主页、文档、各驱动器 (带可用空间)、打开过的网络共享, 当前所在驱动器加粗 | path_bar.rs:622-705 `show_roots`/`root_items` | 缺 | 已补: `PathBarModel::roots` (文档、`Sidebar.thisPc` 里的驱动器带 "xx 可用"、`Sidebar.network` (侧栏 #61 起由 SidebarModel 给出)); "主页" 不做: Erabu 没有 Home 页 (s16) |
 | P12 | › 菜单里隐藏文件夹按列表的隐藏规则 | path_bar.rs:752-756 | 缺 | 已补: `listFolders` 按 `showHidden` |
 | P13 | › 菜单里路径经过的压缩包作为一行文件 | path_bar.rs:244-252 `PopupItem::archive`, :758 | 缺 | 不做: Erabu 压缩包路径由 ArchiveBrowser 管, 属 s15 |
 | P14 | 放不下时中间的层级折叠为 "…", 从中间向两边, 保留根和当前文件夹 | layout.rs:435-477 `collapse_crumbs`; path_bar.rs:1095-1145 `shown_crumbs` | 不一致: 整条横向滚动到末尾 (HX-UI PathBar.qml Flickable) | 已补: `PathInput.cpp collapseCrumbs`, `PathBox.qml rest.fit` |
@@ -149,7 +149,7 @@ Arke 源码 rev `df73254` (crates/app/src/**, crates/core/src/**, crates/platfor
 | T4 | 右键后退/前进 = 历史菜单, 近的在前, 最多 15 个, 选中跳过中间的 | bar_layout.rs:112-121, :131, :144; workspace/nav.rs:342-388; navigation.rs:894-952; explorer.rs:1503 | 缺 | 已补: `Picker::history/goHistory`, `TitleRow.showHistory` |
 | T5 | 刷新 (F5 / Ctrl+R): 重读文件夹, 搜索中重新遍历 | navigation.rs:983-1008; commands.rs:426-431 | 有 (F5, 压缩包内禁用) `qml/Main.qml:155` | 已补: 按钮 + `win.refresh()` |
 | T6 | 编辑布局的笔 (拖动重排按钮、隐藏按钮、Shift+Alt+方向键移动) | bar_layout.rs:26-38, :178-309; toolbar.rs:22-24; layout.rs | 缺 | 不做: 整套可排布局编辑器 (layout/*, workspace/arrange.rs) 不在本区域, 另开 issue |
-| T7 | 侧栏开关按钮 + Ctrl+B "折叠或展开侧边栏" | workspace/rail.rs:660-680; commands.rs:297-301; locales/workspace.yml:2936 | 缺 | 已补: `TitleRow` 按钮 + `Main.qml` Ctrl+B → `win.sidebarShown` |
+| T7 | 侧栏开关按钮 + Ctrl+B "折叠或展开侧边栏" | workspace/rail.rs:660-680; commands.rs:297-301; locales/workspace.yml:2936 | 缺 | 已补: `TitleRow` 按钮 → `Sidebar.railed`, Ctrl+B 在 `SidebarPane` (同一状态, 收成图标列; sidebar.md E6) |
 | T8 | 标题行空白处拖动窗口、双击最大化 | top_bar.rs:549-600 `title_drag` | 有 (HX-UI TitleBar) | 有 |
 | T9 | 窗口按钮 (最小化 / 最大化 / 关闭) 在最右 | top_bar.rs:500-511; view/buttons.rs `caption_group` | 有 (HX-UI AppWindow) | 有 |
 | T10 | 操作进度环在标题行 | top_bar.rs:476-479 `render_op_center` | 不一致: 任务面板在列表右下 `qml/FileUi.qml` | 不做: 属 s13 文件操作 |
@@ -188,7 +188,7 @@ Arke 源码 rev `df73254` (crates/app/src/**, crates/core/src/**, crates/platfor
 | K9 | F5 / Ctrl+R 刷新 | commands.rs:426-431 | 有 (压缩包里禁用) | 已补: 不再禁用 (压缩包里只刷新搜索; 压缩包重读属 s15) |
 | K10 | Ctrl+B 侧栏 | commands.rs:297-301 | 缺 | 已补 |
 | K11 | Ctrl+H 隐藏项目 | commands.rs:438-443 | 有 | 有 |
-| K12 | F6 / Shift+F6 区域循环 (含窗格行) | commands.rs:303-312 | 缺 | 已补: F6 / Shift+F6 列表 → 侧栏 (显示时) → 路径栏 → 窗格行按钮 → 搜索框 → 列表 (sidebar_keys.rs:569 `step_region`, Region::ORDER :1095): 顺序在 `PaneBarState::nextRegion` (C++ 测), `components/toolbar/RegionFocus.qml` 找焦点并交过去, 离开路径栏取消输入; 侧栏里的方向键归侧栏区域 |
+| K12 | F6 / Shift+F6 区域循环 (含窗格行) | commands.rs:303-312 | 缺 | 已补: F6 / Shift+F6 列表 → 侧栏 (显示时) → 路径栏 → 窗格行按钮 → 搜索框 → 列表 (sidebar_keys.rs:569 `step_region`, Region::ORDER :1095): 顺序在 `PaneBarState::nextRegion` (C++ 测), `components/toolbar/RegionFocus.qml` 找焦点并交过去, 离开路径栏取消输入; 侧栏里的方向键归侧栏区域; 进侧栏调 `SidebarPane.focusSidebar()`, 收成图标列时跳过 (sidebar_keys.rs:354; 侧栏 #61, sidebar.md K8) |
 | K13 | 拆分无默认键 | commands.rs:274-276 | 缺 | 有 (不绑键) |
 | K14 | 预览窗格无默认键 (Space 是快速预览) | context_bar.rs:1317-1321 | 不一致: F3 `qml/Main.qml:168` | 不做: F3 是用户已有习惯, 保留, 改为发 `previewToggleRequested` (窗口/预览 PR 决定) |
 
