@@ -122,6 +122,45 @@ const archive::Entry *ArchiveIndex::file(const QString &inner) const
     return it == m_byPath.cend() ? nullptr : &m_entries.at(*it);
 }
 
+ArchiveIndex::Facts ArchiveIndex::facts(const QStringList &inner) const
+{
+    Facts f;
+    const auto add = [&f](const archive::Entry &e) {
+        f.size += std::max<qint64>(0, e.size);
+        f.packed = f.packed < 0 || e.packedSize < 0 ? -1 : f.packed + e.packedSize;
+        f.encrypted |= e.encrypted;
+        if (e.modified.isValid() && (!f.modified.isValid() || e.modified > f.modified))
+            f.modified = e.modified;
+    };
+    for (const QString &p : inner) {
+        const QString top = clean(p);
+        const archive::Entry *e = top.isEmpty() ? nullptr : file(top);
+        if (e && !e->isDir) {
+            add(*e);
+            continue;
+        }
+        if (!e && !top.isEmpty())
+            continue;
+        if (e && e->modified.isValid() && (!f.modified.isValid() || e->modified > f.modified))
+            f.modified = e->modified;
+        QList<QString> stack{top};
+        while (!stack.isEmpty()) {
+            const QString dir = stack.takeLast();
+            for (qsizetype r : m_children.value(dir)) {
+                const archive::Entry &c = m_entries.at(r);
+                if (c.isDir) {
+                    ++f.dirs;
+                    stack.append(c.path);
+                } else {
+                    ++f.files;
+                    add(c);
+                }
+            }
+        }
+    }
+    return f;
+}
+
 QList<int> ArchiveIndex::selection(const QStringList &inner) const
 {
     QList<int> out;

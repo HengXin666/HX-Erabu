@@ -3,8 +3,9 @@
 // for videos and pictures (查找并解压藏着的压缩包: a disguised archive is not an archive MIME type), a MIME
 // package for split volumes shared-mime-info has no glob for, and the icon (48, 128 and 256 px PNG and the SVG). The
 // templates are the files in packaging/; every Exec line is pointed at the binary or AppImage that installs them.
-// Install and uninstall are idempotent, and uninstall leaves a mark so the first-run install does not bring the files
-// back.
+// Install also makes HX-Erabu the default program for those archive types in the user's mimeapps.list
+// (ArchiveDefaults.h), uninstall puts back what was there. Install and uninstall are idempotent, and uninstall
+// leaves a mark so the first-run install does not bring the files back.
 #pragma once
 
 #include <QByteArray>

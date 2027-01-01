@@ -27,6 +27,8 @@ QStringList MenuContext::paths() const
 
 bool MenuContext::allWritable() const
 {
+    if (inArchive)
+        return archiveChangeable;
     return std::all_of(items.begin(), items.end(), [](const MenuItemInfo &i) {
         return QFileInfo(QFileInfo(i.path).absolutePath()).isWritable();
     });
@@ -102,7 +104,10 @@ bool MenuRegistry::applies(const MenuAction &a, const MenuContext &c) const
 {
     if (!(a.targets & quint8(c.target)))
         return false;
-    if (!(a.where & (c.inArchive ? MenuWhere::InArchive : MenuWhere::OnDisk)))
+    const quint8 here = !c.inArchive ? MenuWhere::OnDisk
+                        : c.archiveChangeable ? quint8(MenuWhere::InArchive | MenuWhere::InZip)
+                                              : MenuWhere::InArchive;
+    if (!(a.where & here))
         return false;
     if (!a.mimeTypes.isEmpty()) {
         if (c.items.isEmpty())

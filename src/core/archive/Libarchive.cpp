@@ -4,6 +4,7 @@
 #include "Internal.h"
 
 #include <QDir>
+#include <QHash>
 #include <QFileInfo>
 
 #include <archive.h>
@@ -161,6 +162,21 @@ ListOutcome list(const Detection &d, const QString &password, const QByteArray &
         o.message = r.error();
         return o;
     }
+    // a zip's central directory: the comment, and each entry's packed size and CRC (libarchive gives neither; the
+    // properties' 压缩后大小 and the ratio need it, as they get it from 7zz's "Packed Size")
+    std::optional<ZipDirectory> zipDir;
+    QHash<QByteArray, const ZipEntry *> byName;
+    if (d.format == Format::Zip) {
+        View v(d);
+        if (v.open())
+            zipDir = readZipDirectory(v);
+        if (zipDir)
+            for (const ZipEntry &z : zipDir->entries) {
+                QByteArray name = z.name;
+                name.replace('\\', '/');
+                byName.insert(name, &z);
+            }
+    }
     struct archive_entry *e = nullptr;
     int index = 0;
     int rc;
@@ -170,6 +186,19 @@ ListOutcome list(const Detection &d, const QString &password, const QByteArray &
             return o;
         }
         Entry x = toEntry(e, index++, d);
+        if (!byName.isEmpty()) {
+            const char *mbs = archive_entry_pathname(e);
+            QByteArray name = mbs ? QByteArray(mbs) : x.path.toUtf8();
+            name.replace('\\', '/');
+            auto it = byName.constFind(name);
+            if (it == byName.cend() && x.isDir && !name.endsWith('/'))
+                it = byName.constFind(name + '/');
+            if (it != byName.cend()) {
+                x.packedSize = (*it)->packed;
+                if (x.crc32 == 0)
+                    x.crc32 = (*it)->crc;
+            }
+        }
         if (!onEntry(std::move(x)))
             return o;
         // listing only: no data reads (seekable zip and 7z skip by headers)
@@ -178,12 +207,8 @@ ListOutcome list(const Detection &d, const QString &password, const QByteArray &
         o.status = classify(r.error());
         o.message = r.error();
     }
-    if (d.format == Format::Zip) {
-        View v(d);
-        if (v.open())
-            if (auto dir = readZipDirectory(v))
-                o.comment = decode(dir->comment, guessEncoding({dir->comment}));
-    }
+    if (zipDir)
+        o.comment = decode(zipDir->comment, guessEncoding({zipDir->comment}));
     return o;
 }
 

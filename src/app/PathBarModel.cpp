@@ -278,8 +278,10 @@ void PathBarModel::accept()
     }
     const QString base = here.startsWith(QLatin1Char('/')) ? here : QDir::homePath();
     const QString target = resolveInput(base, expandTyped(typed));
+    // a trailing "/" stays: typed after an archive's name it goes in, whatever opens the file (Arke enter.rs:44
+    // typed_as_folder; Picker::navigateTyped)
     if (!target.isEmpty())
-        emit navigateRequested(target);
+        emit navigateRequested(typed.trimmed().endsWith(QLatin1Char('/')) && target != QLatin1String("/") ? target + u'/' : target);
 }
 
 void PathBarModel::runCommand(const QString &command)

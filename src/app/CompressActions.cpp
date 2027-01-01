@@ -1,5 +1,8 @@
 #include "CompressActions.h"
 
+#include "ArchiveNames.h"
+#include "PeerFolder.h"
+
 #include "FileActions.h"
 
 #include <QDir>
@@ -40,6 +43,22 @@ Compressor::Compressor(FileActions &actions, QObject *parent) : QObject(parent),
     };
     // a real folder only: recent:/// says folderWritable for its items' own folders, but has no place to put an archive
     const auto writable = [](const MenuContext &c) { return c.folderWritable && c.folder.startsWith(QLatin1Char('/')); };
+    // Arke's one compress row (menu/build.rs:934-945): "压缩为“<name>.zip”", named as zipStemForTargets says and made
+    // unique where it lands ("name (2).zip")
+    const auto zipFor = [](const MenuContext &c, const QString &folder) {
+        QList<NamedItem> items;
+        for (const MenuItemInfo &i : c.items)
+            items.append({i.path, i.isDir});
+        const QString zip = QDir(folder).filePath(zipStemForTargets(c.folder, items) + QStringLiteral(".zip"));
+        return QFileInfo(zip).exists() || QFileInfo(zip).isSymLink() ? archive::freeName(zip) : zip; // freeName always numbers
+    };
+    const auto zipInto = [this, zipFor](const MenuContext &c, const QString &folder) {
+        CompressOptions opt;
+        opt.sources = c.paths();
+        opt.format = WriteFormat::Zip;
+        opt.output = zipFor(c, folder);
+        start(std::move(opt));
+    };
     actions.registry().add({
         .id = QStringLiteral("archive.compressZip"),
         .text = tr("压缩为 zip"),
@@ -48,7 +67,19 @@ Compressor::Compressor(FileActions &actions, QObject *parent) : QObject(parent),
         .order = 50,
         .targets = kAnyItem,
         .visible = writable,
-        .run = quick(WriteFormat::Zip),
+        .run = [zipInto](const MenuContext &c, const QString &) { zipInto(c, c.folder); },
+        .label = [zipFor](const MenuContext &c) { return tr("压缩为“%1”").arg(QFileInfo(zipFor(c, c.folder)).fileName()); },
+    });
+    // split view: the zip goes into the other pane's folder (Arke #1501, menu/archive.rs compress_to_peer)
+    actions.registry().add({
+        .id = QStringLiteral("archive.compressToPeer"),
+        .text = tr("压缩到另一个窗格"),
+        .icon = QStringLiteral("columns-2"),
+        .group = MenuGroup::Archive,
+        .order = 53,
+        .targets = kAnyItem,
+        .visible = [](const MenuContext &c) { return c.folder.startsWith(u'/') && !peerFolderOf(c.folder).isEmpty(); },
+        .run = [zipInto](const MenuContext &c, const QString &) { zipInto(c, peerFolderOf(c.folder)); },
     });
     actions.registry().add({
         .id = QStringLiteral("archive.compress7z"),

@@ -801,8 +801,19 @@ Result extractOne(const Detection &d, const ExtractOptions &opt, const ProgressS
         res.message = o.message;
         return res; // staging is removed with everything in it
     }
-    Commit c{dest, opt.conflicts, opt.resolve, &res.written, &res.skippedUnsafe, staging.path() + QStringLiteral("/out"), &paths};
-    c.move(staging.path() + QStringLiteral("/out"), dest, true);
+    // items taken out of a folder of the archive land in the destination by their own names, as a copy does
+    // (Arke remote_shell/archive_ops.rs take_out): the commit starts from that folder in the staging
+    QString from = staging.path() + QStringLiteral("/out");
+    if (const QString prefix = safeRelative(opt.stripPrefix); !prefix.isEmpty() && isRealDir(from + u'/' + prefix)) {
+        from += u'/' + prefix;
+        QHash<QString, QString> below;
+        for (auto it = paths.cbegin(); it != paths.cend(); ++it)
+            if (it.key().startsWith(prefix + u'/'))
+                below.insert(it.key().mid(prefix.size() + 1), it.value());
+        paths = std::move(below);
+    }
+    Commit c{dest, opt.conflicts, opt.resolve, &res.written, &res.skippedUnsafe, from, &paths};
+    c.move(from, dest, true);
     c.pruneLinks();
     if (c.cancelled) {
         res.status = Status::Cancelled;

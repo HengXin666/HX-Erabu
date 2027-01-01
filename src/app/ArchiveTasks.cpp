@@ -24,6 +24,7 @@ struct ArchiveTasks::Task
     QElapsedTimer clock;  // since the task last started running (a pause or a question restarts it)
     qint64 clockBytes = 0; // bytes done when the clock started: the rate counts running time only
     qsizetype selected = 0; // entries picked (0 = the whole archive)
+    quint64 id = 0;         // stays with the task while rows come and go (taskEnded)
 };
 
 namespace {
@@ -78,7 +79,14 @@ QString extractDestination(const QString &archivePath, ExtractTarget target)
 {
     const QFileInfo fi(archivePath);
     const QString dir = fi.absolutePath();
-    return target == ExtractTarget::Here ? dir : QDir(dir).filePath(archiveFolderName(fi.fileName()));
+    if (target == ExtractTarget::Here)
+        return dir;
+    // a new folder: "name (2)" when the name is taken, as Arke's free_folder / unique_name
+    const QString base = archiveFolderName(fi.fileName());
+    QString name = base;
+    for (int n = 2; QFileInfo::exists(QDir(dir).filePath(name)) && n < 100000; ++n)
+        name = QStringLiteral("%1 (%2)").arg(base).arg(n);
+    return QDir(dir).filePath(name);
 }
 
 ArchiveTasks::ArchiveTasks(Factory factory, QObject *parent)
@@ -92,6 +100,11 @@ ArchiveTasks::~ArchiveTasks()
     for (auto &t : m_tasks)
         if (t->job)
             t->job->disconnect(this);
+}
+
+ArchiveTasks *ArchiveTasks::instance()
+{
+    return g_instance;
 }
 
 void ArchiveTasks::setInstance(ArchiveTasks *t)
@@ -151,6 +164,11 @@ QVariant ArchiveTasks::data(const QModelIndex &index, int role) const
     return {};
 }
 
+quint64 ArchiveTasks::idAt(int row) const
+{
+    return row >= 0 && row < int(m_tasks.size()) ? m_tasks.at(size_t(row))->id : 0;
+}
+
 int ArchiveTasks::rowOf(const Task *t) const
 {
     for (size_t i = 0; i < m_tasks.size(); ++i)
@@ -195,6 +213,8 @@ int ArchiveTasks::extract(const ExtractRequest &request)
     task->archive = req.archive;
     task->destination = req.destination;
     task->selected = req.selection.size();
+    static quint64 nextId = 0;
+    task->id = ++nextId;
     task->job = m_factory(req);
     task->detail = tr("准备中…");
     task->clock.start();
@@ -410,19 +430,21 @@ QStringList ArchiveTasks::written(int row) const
     return row >= 0 && row < rowCount() ? m_tasks[row]->result.written : QStringList();
 }
 
-QString ArchiveTasks::describe(const archive::Result &r, const QString &destination)
+QString ArchiveTasks::describe(const archive::Result &r, const QString &destination, int files)
 {
     using S = archive::Status;
     switch (r.status) {
     case S::Ok: {
-        QString d = tr("已解压到 %1").arg(QDir::toNativeSeparators(destination));
+        // Arke operations.yml extract.done / extract.skipped_unsafe, then where it went
+        QString d = tr("已解压 %1 个文件").arg(files);
         if (!r.skippedUnsafe.isEmpty())
-            d += tr(" · 跳过 %1 个越界条目").arg(r.skippedUnsafe.size());
+            d += tr("，跳过 %1 个不安全或不支持的项目").arg(r.skippedUnsafe.size());
+        d += QStringLiteral(" · ") + QDir::toNativeSeparators(destination);
         if (!r.passwordSource.isEmpty() && r.passwordSource != QStringLiteral("用户输入"))
             d += tr(" · 已用记住的密码解锁 (%1)").arg(r.passwordSource);
         return d;
     }
-    case S::Cancelled: return tr("已取消");
+    case S::Cancelled: return tr("已取消解压（已解压 %1 个文件）").arg(files);
     case S::NeedPassword: return tr("没有密码, 未解压");
     case S::WrongPassword: return tr("密码不对");
     case S::MissingVolumes: return r.message.isEmpty() ? tr("缺少分卷") : r.message;
@@ -447,8 +469,10 @@ void ArchiveTasks::onFinished(Task *t, const archive::Result &r)
     }
     t->result = r;
     t->state = r.ok() ? State::Done : r.status == archive::Status::Cancelled ? State::Cancelled : State::Failed;
-    t->detail = describe(r, t->destination);
+    t->detail = describe(r, t->destination, t->progress.doneFiles);
     touch(t);
+    if (wasLive)
+        emit taskEnded(t->id, t->state == State::Done, r.written);
     if (wasLive && running() == 0)
         emit allFinished();
 }

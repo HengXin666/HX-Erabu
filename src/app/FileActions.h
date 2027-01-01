@@ -91,6 +91,20 @@ public:
         m_inArchive = std::move(inArchive);
         m_archiveDir = std::move(isDir);
     }
+    // the operations on items inside an archive (MenuWhere::InZip), set by the archive feature: changing a zip is
+    // not a file job (ArchiveBrowser's zip changes, Arke remote_shell/archive_ops.rs)
+    struct ArchiveEditor
+    {
+        std::function<bool(const QString &folder)> changeable;
+        std::function<void(const QStringList &paths)> remove;
+        std::function<void(const QString &path, const QString &name)> rename;
+        std::function<void(const QString &folder, bool folderNotFile)> create;
+        std::function<void(const QStringList &sources, const QString &folder, bool move)> putIn;
+        std::function<void(const QStringList &paths, const QString &destination, bool move)> takeOut;
+        // files in an archive as copies on the disk, for a program to open (Arke packed.rs:51-87)
+        std::function<void(const QStringList &paths, std::function<void(const QStringList &)> then)> copies;
+    };
+    void setArchiveEditor(ArchiveEditor editor) { m_archiveEdit = std::move(editor); }
     // where the user's commands are kept (default $XDG_CONFIG_HOME/hx-erabu/commands.json)
     void setCommandsFile(const QString &file);
 
@@ -192,6 +206,8 @@ private:
     MenuRegistry m_registry;
     std::function<bool(const QString &)> m_inArchive;
     std::function<bool(const QString &)> m_archiveDir;
+    ArchiveEditor m_archiveEdit;
+    bool inArchive(const QString &item) const; // the item is inside an archive shown as a folder
     MenuContext m_last;
     Launcher m_launch;
     mutable std::unique_ptr<MimeApps> m_apps;

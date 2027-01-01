@@ -80,39 +80,42 @@ void addStandardActions(MenuRegistry &r, const StandardMenuHooks &hooks)
     // clipboard
     add({.id = QString::fromLatin1(action::Cut), .text = tr("剪切"), .icon = QStringLiteral("scissors"),
          .shortcut = QStringLiteral("Ctrl+X"), .group = MenuGroup::Clipboard, .order = 0, .targets = kAnyItem,
-         .enabled = writableItems});
+         .enabled = writableItems, .where = MenuWhere::OnDisk | MenuWhere::InZip});
     add({.id = QString::fromLatin1(action::Copy), .text = tr("复制"), .icon = QStringLiteral("copy"),
-         .shortcut = QStringLiteral("Ctrl+C"), .group = MenuGroup::Clipboard, .order = 1, .targets = kAnyItem});
+         .shortcut = QStringLiteral("Ctrl+C"), .group = MenuGroup::Clipboard, .order = 1, .targets = kAnyItem,
+         .where = MenuWhere::Anywhere}); // out of an archive: taken out where it is pasted
     add({.id = QString::fromLatin1(action::Paste), .text = tr("粘贴"), .icon = QStringLiteral("clipboard"),
          .shortcut = QStringLiteral("Ctrl+V"), .group = MenuGroup::Clipboard, .order = 2, .targets = T(MenuTarget::Empty),
-         .enabled = [](const MenuContext &c) { return c.clipboardHasFiles && c.folderWritable; }});
+         .enabled = [](const MenuContext &c) { return c.clipboardHasFiles && c.folderWritable; }, .where = MenuWhere::OnDisk | MenuWhere::InZip});
     add({.id = QString::fromLatin1(action::PasteInto), .text = tr("粘贴到此文件夹"), .icon = QStringLiteral("clipboard"),
          .group = MenuGroup::Clipboard, .order = 2, .targets = T(MenuTarget::Folder),
-         .enabled = [](const MenuContext &c) { return c.clipboardHasFiles && c.allWritable(); }});
+         .enabled = [](const MenuContext &c) { return c.clipboardHasFiles && c.allWritable(); }, .where = MenuWhere::OnDisk | MenuWhere::InZip});
     add({.id = QString::fromLatin1(action::CopyPath), .text = tr("复制路径"), .icon = QStringLiteral("link"),
          .shortcut = QStringLiteral("Ctrl+Shift+C"), .group = MenuGroup::Clipboard, .order = 3, .targets = kAnyTarget,
-         .visible = [](const MenuContext &c) { return !c.items.isEmpty() || !c.folder.startsWith(QLatin1String("recent:")); }});
+         .visible = [](const MenuContext &c) { return !c.items.isEmpty() || !c.folder.startsWith(QLatin1String("recent:")); },
+         .where = MenuWhere::Anywhere}); // inside an archive too: the path through it
 
     // edit
     add({.id = QString::fromLatin1(action::Rename), .text = tr("重命名"), .icon = QStringLiteral("pencil"),
          .shortcut = QStringLiteral("F2"), .group = MenuGroup::Edit, .order = 0,
-         .targets = T(MenuTarget::File) | T(MenuTarget::Folder), .enabled = writableItems});
+         .targets = T(MenuTarget::File) | T(MenuTarget::Folder), .enabled = writableItems, .where = MenuWhere::OnDisk | MenuWhere::InZip});
     add({.id = QString::fromLatin1(action::RenameMany), .text = tr("批量重命名…"), .icon = QStringLiteral("text-cursor-input"),
          .shortcut = QStringLiteral("F2"), .group = MenuGroup::Edit, .order = 0, .targets = T(MenuTarget::Multi),
          .enabled = writableItems});
     add({.id = QString::fromLatin1(action::Trash), .text = tr("移到回收站"), .icon = QStringLiteral("trash"),
          .shortcut = QStringLiteral("Delete"), .group = MenuGroup::Edit, .order = 1, .targets = kAnyItem,
          .enabled = writableItems});
+    // a zip has no trash: there the key deletes for good, asking first (Arke ops.rs delete_paths)
     add({.id = QString::fromLatin1(action::Delete), .text = tr("永久删除"), .icon = QStringLiteral("circle-x"),
          .shortcut = QStringLiteral("Shift+Delete"), .group = MenuGroup::Edit, .order = 2, .targets = kAnyItem,
-         .danger = true, .enabled = writableItems});
+         .danger = true, .enabled = writableItems, .where = MenuWhere::OnDisk | MenuWhere::InZip});
 
     // create
     {
         MenuAction a{.id = QString::fromLatin1(action::New), .text = tr("新建"), .icon = QStringLiteral("folder-plus"),
                      .group = MenuGroup::Create, .order = 0, .targets = T(MenuTarget::Empty),
                      .visible = [](const MenuContext &c) { return !c.folder.startsWith(QLatin1String("recent:")); },
-                     .enabled = writableFolder};
+                     .enabled = writableFolder, .where = MenuWhere::OnDisk | MenuWhere::InZip};
         a.children = [](const MenuContext &c) {
             QList<MenuEntry> out{child(QStringLiteral("folder"), tr("文件夹…"), QStringLiteral("folder"), QStringLiteral("Ctrl+Shift+N")),
                                  child(QStringLiteral("file"), tr("空白文件…"), QStringLiteral("file-text"))};
@@ -192,7 +195,8 @@ void addStandardActions(MenuRegistry &r, const StandardMenuHooks &hooks)
 
     add({.id = QString::fromLatin1(action::Properties), .text = tr("属性"), .icon = QStringLiteral("info"),
          .shortcut = QStringLiteral("Alt+Enter"), .group = MenuGroup::Properties, .order = 0, .targets = kAnyTarget,
-         .visible = [](const MenuContext &c) { return !c.items.isEmpty() || !c.folder.startsWith(QLatin1String("recent:")); }});
+         .visible = [](const MenuContext &c) { return !c.items.isEmpty() || !c.folder.startsWith(QLatin1String("recent:")); },
+         .where = MenuWhere::Anywhere}); // in an archive: what it says of the items (ArchiveBrowser::properties)
 }
 
 } // namespace erabu

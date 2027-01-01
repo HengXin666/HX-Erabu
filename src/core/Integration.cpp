@@ -1,5 +1,7 @@
 #include "Integration.h"
 
+#include "ArchiveDefaults.h"
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -41,6 +43,20 @@ constexpr Template kTemplates[] = {
 };
 
 constexpr char kDeclined[] = "hx-erabu/integration-declined";
+constexpr char kDesktopId[] = "hx-erabu.desktop";
+
+// the archive types: the MimeType= list of the application entry
+QStringList archiveTypes()
+{
+    // found by its path: the icons come first in kTemplates, so index 0 is not the entry
+    const auto entry = std::find_if(std::begin(kTemplates), std::end(kTemplates), [](const Template &t) {
+        return QByteArray(t.path) == QByteArrayLiteral("applications/hx-erabu.desktop");
+    });
+    if (entry == std::end(kTemplates))
+        return {};
+    QFile f(QString::fromLatin1(entry->resource));
+    return f.open(QIODevice::ReadOnly) ? mimeTypesOf(f.readAll()) : QStringList();
+}
 
 QByteArray readResource(const char *name)
 {
@@ -115,6 +131,17 @@ QStringList install(const QString &dataHome, const QString &exec, QString *error
         QFile::setPermissions(target, perm);
         written.append(target);
     }
+    // the program that opens archives, as Arke makes itself the one that opens folders (folder_handler.rs)
+    const DefaultsPlaces places = DefaultsPlaces::user(dataHome);
+    QString why;
+    const auto changed = registerDefaults(places, QString::fromLatin1(kDesktopId), archiveTypes(), &why);
+    if (!changed) {
+        if (error)
+            *error = QStringLiteral("archive defaults: ") + why;
+        return written;
+    }
+    if (changed->files > 0)
+        written.append(QDir(places.configHome).filePath(QStringLiteral("mimeapps.list")));
     QFile::remove(home.filePath(QString::fromLatin1(kDeclined)));
     return written;
 }
@@ -123,6 +150,14 @@ QStringList uninstall(const QString &dataHome)
 {
     QStringList removed;
     const QDir home(dataHome);
+    // the defaults first: they name the application entry removed below
+    const DefaultsPlaces places = DefaultsPlaces::user(dataHome);
+    QString why;
+    const auto put = unregisterDefaults(places, QString::fromLatin1(kDesktopId), &why);
+    if (!put)
+        qWarning("hx-erabu: archive defaults not put back: %s", qPrintable(why));
+    else if (put->files > 0)
+        removed.append(QDir(places.configHome).filePath(QStringLiteral("mimeapps.list")) + QStringLiteral(" (archive defaults put back)"));
     for (const Template &t : kTemplates) {
         const QString target = home.filePath(QString::fromLatin1(t.path));
         if (QFile::remove(target))
@@ -141,6 +176,8 @@ bool installed(const QString &dataHome)
     // every file: an install from an older version (without the videos / pictures row) is brought up to date on
     // the next start
     const QDir home(dataHome);
+    if (!defaultsRecorded(DefaultsPlaces::user(dataHome)))
+        return false;
     return std::all_of(std::begin(kTemplates), std::end(kTemplates),
                        [&home](const Template &t) { return QFileInfo::exists(home.filePath(QString::fromLatin1(t.path))); });
 }

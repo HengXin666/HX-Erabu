@@ -244,6 +244,8 @@ struct ExtractOptions {
     OpenOptions open;
     QString destination;           // created if missing
     QList<int> selection;          // Entry::index values; empty = everything. A selected dir brings its contents
+    QString stripPrefix;           // a folder of the archive every selected entry is in: what is below it lands
+                                   // in destination without it (taking items out of a folder); empty = full paths
     ConflictPolicy conflicts = ConflictPolicy::KeepBoth;
     ConflictResolver resolve;      // used when conflicts == Ask
     bool recursive = false;        // "一路解到底": extract nested archives in place, then remove them

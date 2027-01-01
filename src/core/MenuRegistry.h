@@ -18,12 +18,14 @@ using MenuTargets = quint8;
 inline constexpr MenuTargets kAnyItem = quint8(MenuTarget::File) | quint8(MenuTarget::Folder) | quint8(MenuTarget::Multi);
 inline constexpr MenuTargets kAnyTarget = kAnyItem | quint8(MenuTarget::Empty);
 
-// where the folder shown lives: on disk, or inside an archive (its items are not files: open, copy, trash and the
-// like do not apply there)
+// where the folder shown lives: on disk, or inside an archive (its items are not files: open with, the terminal and
+// the like do not apply there). InZip: inside an archive that can be changed, where the rows that put in, take away
+// and rename show too (Arke menu/build.rs archive_menu, not_in_fixed_archive)
 namespace MenuWhere {
 inline constexpr quint8 OnDisk = 1;
 inline constexpr quint8 InArchive = 2;
 inline constexpr quint8 Anywhere = OnDisk | InArchive;
+inline constexpr quint8 InZip = 4;
 } // namespace MenuWhere
 
 struct MenuItemInfo
@@ -47,6 +49,7 @@ struct MenuContext
     bool picking = false;        // the window answers another app's file chooser call (no custom commands)
     int rowCount = 0;            // rows shown (select all / invert)
     bool inArchive = false;      // the folder is inside an archive (MenuWhere::InArchive)
+    bool archiveChangeable = false; // ... one that can be changed (MenuWhere::InZip)
 
     // the target for a selection: nothing → Empty, one folder → Folder, one file → File, more → Multi
     static MenuTarget targetFor(const QList<MenuItemInfo> &items);
