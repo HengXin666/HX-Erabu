@@ -63,7 +63,7 @@ struct Table
         }
         initials.fill('\0', kLast - kFirst + 1);
         for (char16_t c = kFirst; c <= kLast; ++c) {
-            const QStringList r = readings(QChar(c));
+            const QStringList r = this->readings(QChar(c));
             if (!r.isEmpty() && !r.first().isEmpty())
                 initials[c - kFirst] = char(r.first().at(0).toUpper().toLatin1());
         }
