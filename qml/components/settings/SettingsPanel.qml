@@ -40,6 +40,11 @@ Rectangle {
             Layout.fillWidth: false
             Layout.preferredWidth: Look.widthForText(240)
             Layout.fillHeight: true
+            // its rows are fixed-height, so its minimum is all of them: without this a window lower than the list of
+            // pages made the whole row that tall, the page's ListView with it, and the page ran off the bottom with
+            // nothing to scroll (#69). It gives way and clips instead; the page beside it scrolls.
+            Layout.minimumHeight: 0
+            clip: true
             Layout.margins: Look.s12
             spacing: Look.s4
             Text {

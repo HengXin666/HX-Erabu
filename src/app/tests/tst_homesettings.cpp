@@ -209,12 +209,13 @@ private slots:
             import HxUi
             import HxErabu
             B.ApplicationWindow {
+                id: win
                 width: 900; height: 520; visible: true
                 property int closes: 0
                 property alias panel: panel
                 Item { id: behind; objectName: "behind"; anchors.fill: parent; focus: true }
                 SettingsPanel { id: panel; objectName: "panel"; anchors.fill: parent; visible: false; page: "Browsing"
-                                onCloseRequested: { parent.closes++; visible = false } }
+                                onCloseRequested: { win.closes++; /* the window: the panel's parent is its content item */ visible = false } }
             }
         )", QUrl(QStringLiteral("file:///tst_settings_page.qml")));
         std::unique_ptr<QObject> root(c.create());
@@ -266,12 +267,18 @@ private slots:
         // the page scrolls under the wheel (a window too low for the page)
         window->setHeight(260);
         QTRY_COMPARE(panel->height(), 260.0);
+        // the page follows the window down: the list of pages beside it must not hold it at its own height (#69)
+        QTRY_VERIFY2(list->height() <= 260.0, qPrintable(QString::number(list->height())));
+        QVERIFY(list->property("contentHeight").toReal() > list->height());
         const qreal before = list->property("contentY").toReal();
         const QPoint mid = list->mapToScene(QPointF(list->width() / 2, list->height() / 2)).toPoint();
         for (int i = 0; i < 4; ++i) {
             QWheelEvent wheel(mid, window->mapToGlobal(mid), QPoint(), QPoint(0, -120), Qt::NoButton, Qt::NoModifier,
                               Qt::NoScrollPhase, false);
             QCoreApplication::sendEvent(window, &wheel);
+            // Flickable drops a wheel turn that comes no later than the one before it (elapsed <= 0), as a real
+            // wheel's never do: space them out like a hand would
+            QTest::qWait(40);
         }
         QTRY_VERIFY(list->property("contentY").toReal() > before);
 
