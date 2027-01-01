@@ -819,7 +819,12 @@ void ArchiveBrowser::changeZip(const QList<zipedit::Change> &changes, const QStr
     if (!active() || changes.isEmpty())
         return;
     if (!changeable()) {
-        emit notice(m_listing ? tr("压缩包还在读取, 稍后再改") : fixedReason());
+        // the file changed behind the pane's back (its length no longer the listed one reads as something in front
+        // of the zip): said as zipedit::change says it (Arke edit.rs), not as a zip that can't be changed
+        const bool changedSince = !m_listing && d->stamp.size >= 0 && !(zipedit::Stamp::of(m_archive) == d->stamp);
+        emit notice(m_listing      ? tr("压缩包还在读取, 稍后再改")
+                    : changedSince ? tr("%1 在打开之后被更改过。请刷新后重试。").arg(archiveName())
+                                   : fixedReason());
         return;
     }
     if (m_changing) {
