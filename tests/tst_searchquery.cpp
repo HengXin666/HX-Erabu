@@ -15,7 +15,7 @@ using namespace erabu;
 namespace {
 
 // 2026-11-08 12:00 UTC+8, a Sunday
-const SearchClock clock{1794110400, 8 * 3600};
+const SearchClock kClock{1794110400, 8 * 3600};
 
 void touch(const QString &path, int bytes = 0)
 {
@@ -33,28 +33,28 @@ class TstSearchQuery : public QObject
 private slots:
     void namesAndTerms()
     {
-        const SearchQuery q = SearchQuery::parse(QStringLiteral("rep  2026"), clock);
+        const SearchQuery q = SearchQuery::parse(QStringLiteral("rep  2026"), kClock);
         QCOMPARE(q.terms(), (QStringList{"rep", "2026"}));
         QVERIFY(q.nameMatches(QStringLiteral("Report-2026.pdf")));
         QVERIFY(!q.nameMatches(QStringLiteral("Report-2025.pdf")));
-        QVERIFY(SearchQuery::parse(QStringLiteral("\"due date\""), clock).nameMatches(QStringLiteral("the due date.txt")));
-        QVERIFY(SearchQuery::parse(QStringLiteral("   "), clock).isEmpty());
+        QVERIFY(SearchQuery::parse(QStringLiteral("\"due date\""), kClock).nameMatches(QStringLiteral("the due date.txt")));
+        QVERIFY(SearchQuery::parse(QStringLiteral("   "), kClock).isEmpty());
         // an unknown key stays part of the name
-        QCOMPARE(SearchQuery::parse(QStringLiteral("foo:bar"), clock).terms(), QStringList{"foo:bar"});
+        QCOMPARE(SearchQuery::parse(QStringLiteral("foo:bar"), kClock).terms(), QStringList{"foo:bar"});
     }
 
     void extensionsAndWildcards()
     {
-        const SearchQuery ext = SearchQuery::parse(QStringLiteral("ext:pdf,.DOCX"), clock);
+        const SearchQuery ext = SearchQuery::parse(QStringLiteral("ext:pdf,.DOCX"), kClock);
         QVERIFY(ext.accepts(QStringLiteral("a.PDF"), false, 1, 0));
         QVERIFY(ext.accepts(QStringLiteral("b.docx"), false, 1, 0));
         QVERIFY(!ext.accepts(QStringLiteral("c.txt"), false, 1, 0));
         QVERIFY(!ext.accepts(QStringLiteral("x.pdf"), true, 0, 0)); // a folder has no extension
-        QVERIFY(SearchQuery::parse(QStringLiteral("*.jpg"), clock).accepts(QStringLiteral("IMG.JPG"), false, 1, 0));
-        const SearchQuery glob = SearchQuery::parse(QStringLiteral("report*"), clock);
+        QVERIFY(SearchQuery::parse(QStringLiteral("*.jpg"), kClock).accepts(QStringLiteral("IMG.JPG"), false, 1, 0));
+        const SearchQuery glob = SearchQuery::parse(QStringLiteral("report*"), kClock);
         QVERIFY(glob.accepts(QStringLiteral("Report 1.txt"), false, 1, 0));
         QVERIFY(!glob.accepts(QStringLiteral("my report"), false, 1, 0));
-        QVERIFY(SearchQuery::parse(QStringLiteral("??.txt"), clock).accepts(QStringLiteral("ab.txt"), false, 1, 0));
+        QVERIFY(SearchQuery::parse(QStringLiteral("??.txt"), kClock).accepts(QStringLiteral("ab.txt"), false, 1, 0));
     }
 
     void sizes()
@@ -64,7 +64,7 @@ private slots:
         QCOMPARE(SearchQuery::parseSize(QStringLiteral("empty")), std::make_pair(quint64(0), quint64(0)));
         QCOMPARE(SearchQuery::parseSize(QStringLiteral("<=1.5kb")), std::make_pair(quint64(0), quint64(1536)));
         QVERIFY(!SearchQuery::parseSize(QStringLiteral("big")));
-        const SearchQuery q = SearchQuery::parse(QStringLiteral("size:>1kb"), clock);
+        const SearchQuery q = SearchQuery::parse(QStringLiteral("size:>1kb"), kClock);
         QVERIFY(q.accepts(QStringLiteral("a"), false, 2000, 0));
         QVERIFY(!q.accepts(QStringLiteral("a"), false, 1000, 0));
         QVERIFY(!q.accepts(QStringLiteral("d"), true, 5000, 0)); // size means files (index_query.rs:306)
@@ -73,38 +73,38 @@ private slots:
     void dates()
     {
         const qint64 day = 86400, offset = 8 * 3600;
-        const qint64 today = (clock.now + offset) / day * day - offset; // local midnight
-        QCOMPARE(SearchQuery::parseDate(QStringLiteral("today"), clock), std::make_pair(today, today + day));
-        QCOMPARE(SearchQuery::parseDate(QStringLiteral("今天"), clock), std::make_pair(today, today + day));
-        QCOMPARE(SearchQuery::parseDate(QStringLiteral("yesterday"), clock), std::make_pair(today - day, today));
+        const qint64 today = (kClock.now + offset) / day * day - offset; // local midnight
+        QCOMPARE(SearchQuery::parseDate(QStringLiteral("today"), kClock), std::make_pair(today, today + day));
+        QCOMPARE(SearchQuery::parseDate(QStringLiteral("今天"), kClock), std::make_pair(today, today + day));
+        QCOMPARE(SearchQuery::parseDate(QStringLiteral("yesterday"), kClock), std::make_pair(today - day, today));
         // weeks start on Monday: 2026-11-08 is a Sunday, its week began on the 2nd
-        QCOMPARE(SearchQuery::parseDate(QStringLiteral("本周"), clock)->first, today - 6 * day);
-        QCOMPARE(SearchQuery::parseDate(QStringLiteral("7d"), clock)->first, clock.now - 7 * day);
-        const auto nov = SearchQuery::parseDate(QStringLiteral("2026-11"), clock);
+        QCOMPARE(SearchQuery::parseDate(QStringLiteral("本周"), kClock)->first, today - 6 * day);
+        QCOMPARE(SearchQuery::parseDate(QStringLiteral("7d"), kClock)->first, kClock.now - 7 * day);
+        const auto nov = SearchQuery::parseDate(QStringLiteral("2026-11"), kClock);
         QVERIFY(nov && nov->first <= today && nov->second > today);
-        QVERIFY(SearchQuery::parseDate(QStringLiteral(">2026-01-01"), clock));
-        QVERIFY(!SearchQuery::parseDate(QStringLiteral("someday"), clock));
-        const SearchQuery q = SearchQuery::parse(QStringLiteral("dm:today"), clock);
-        QVERIFY(q.accepts(QStringLiteral("a"), false, 0, clock.now));
-        QVERIFY(!q.accepts(QStringLiteral("a"), false, 0, clock.now - 2 * day));
+        QVERIFY(SearchQuery::parseDate(QStringLiteral(">2026-01-01"), kClock));
+        QVERIFY(!SearchQuery::parseDate(QStringLiteral("someday"), kClock));
+        const SearchQuery q = SearchQuery::parse(QStringLiteral("dm:today"), kClock);
+        QVERIFY(q.accepts(QStringLiteral("a"), false, 0, kClock.now));
+        QVERIFY(!q.accepts(QStringLiteral("a"), false, 0, kClock.now - 2 * day));
         QVERIFY(!q.accepts(QStringLiteral("a"), false, 0, 0)); // unknown date
     }
 
     void kindsAndTypes()
     {
-        QVERIFY(!SearchQuery::parse(QStringLiteral("folder:"), clock).accepts(QStringLiteral("a.txt"), false, 0, 0));
-        QVERIFY(SearchQuery::parse(QStringLiteral("folder:"), clock).accepts(QStringLiteral("a"), true, 0, 0));
-        QVERIFY(!SearchQuery::parse(QStringLiteral("file:"), clock).accepts(QStringLiteral("a"), true, 0, 0));
-        const SearchQuery img = SearchQuery::parse(QStringLiteral("type:image"), clock);
+        QVERIFY(!SearchQuery::parse(QStringLiteral("folder:"), kClock).accepts(QStringLiteral("a.txt"), false, 0, 0));
+        QVERIFY(SearchQuery::parse(QStringLiteral("folder:"), kClock).accepts(QStringLiteral("a"), true, 0, 0));
+        QVERIFY(!SearchQuery::parse(QStringLiteral("file:"), kClock).accepts(QStringLiteral("a"), true, 0, 0));
+        const SearchQuery img = SearchQuery::parse(QStringLiteral("type:image"), kClock);
         QVERIFY(img.accepts(QStringLiteral("a.png"), false, 1, 0));
         QVERIFY(!img.accepts(QStringLiteral("a.mp3"), false, 1, 0));
         QVERIFY(!img.accepts(QStringLiteral("pics"), true, 0, 0));
-        const SearchQuery two = SearchQuery::parse(QStringLiteral("type:folder,document"), clock);
+        const SearchQuery two = SearchQuery::parse(QStringLiteral("type:folder,document"), kClock);
         QVERIFY(two.accepts(QStringLiteral("pics"), true, 0, 0));
         QVERIFY(two.accepts(QStringLiteral("a.pdf"), false, 1, 0));
         QVERIFY(!two.accepts(QStringLiteral("a.zip"), false, 1, 0));
         // an unknown type is no filter: the term is part of the name
-        QCOMPARE(SearchQuery::parse(QStringLiteral("type:nope"), clock).terms(), QStringList{"type:nope"});
+        QCOMPARE(SearchQuery::parse(QStringLiteral("type:nope"), kClock).terms(), QStringList{"type:nope"});
     }
 
     void walksSubfolders()
