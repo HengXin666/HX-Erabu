@@ -17,6 +17,8 @@ class TabsModel : public QAbstractListModel
     QML_ELEMENT
     QML_UNCREATABLE("PanesController.left / .right")
     Q_PROPERTY(int count READ count NOTIFY countChanged)
+    // the tabs pinned (they lead the strip, each at the pinned width): the strip shares what is left among the others
+    Q_PROPERTY(int pinnedCount READ pinnedCount NOTIFY pinsChanged)
     Q_PROPERTY(int current READ current NOTIFY currentChanged)
     Q_PROPERTY(QString currentFolder READ currentFolder NOTIFY currentFolderChanged)
 
@@ -106,6 +108,7 @@ public:
 
 signals:
     void countChanged();
+    void pinsChanged();
     void currentChanged();
     // what the current tab shows changed: another tab came forward, or the current one went somewhere
     void currentFolderChanged();

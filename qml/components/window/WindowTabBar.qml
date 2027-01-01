@@ -39,13 +39,24 @@ FocusScope {
     signal renameCancelled()
 
     readonly property int count: list.count
-    readonly property bool overflow: list.contentWidth > list.width + 1
-    // the room the tabs have: the strip less its buttons ("+", and the scroll buttons once they don't fit)
-    readonly property real room: Math.max(0, width - 2 * sidePadding - 30 - (overflow ? 3 * 28 : 0) - 4 * Theme.space1)
-    // each unpinned tab's width: the room shared out, between the tab's least and most
+    // what the tabs take at a given unpinned width: the pinned ones at theirs, the others at w, the gaps between
+    readonly property int pinnedTabs: model && model.pinnedCount !== undefined ? Math.min(model.pinnedCount, list.count) : 0
+    function tabsWidth(w) {
+        const n = list.count;
+        return pinnedTabs * probe.pinnedWidth + (n - pinnedTabs) * w + Math.max(0, n - 1) * tabSpacing;
+    }
+    // the room the strip has for tabs with no scroll buttons: the strip less its padding and "+"
+    readonly property real fullRoom: Math.max(0, width - 2 * sidePadding - 30 - 4 * Theme.space1)
+    // the tabs do not fit even at their least width: they scroll. Worked out from the model, not from the list's
+    // contentWidth, so the scroll buttons coming in (less room, narrower tabs) cannot make them fit again and back
+    readonly property bool overflow: tabsWidth(probe.minWidth) > fullRoom + 1
+    // the room the tabs have: less the scroll buttons once they don't fit
+    readonly property real room: Math.max(0, fullRoom - (overflow ? 3 * 28 : 0))
+    // each unpinned tab's width: the room the pinned ones leave, shared out, between the tab's least and most
     readonly property real tabWidth: {
-        const n = Math.max(1, list.count);
-        return Math.max(probe.minWidth, Math.min(probe.maxWidth, (room - (n - 1) * tabSpacing) / n));
+        const n = Math.max(1, list.count - pinnedTabs);
+        const free = room - pinnedTabs * probe.pinnedWidth - Math.max(0, list.count - 1) * tabSpacing;
+        return Math.max(probe.minWidth, Math.min(probe.maxWidth, free / n));
     }
     // the tab under a point of the strip (list coordinates), for a live drag
     function indexAt(x) {
@@ -78,7 +89,7 @@ FocusScope {
             id: list
             Layout.fillHeight: true
             // as wide as its tabs, "+" right after them, up to the room there is; past that it scrolls
-            Layout.preferredWidth: Math.min(bar.room, contentWidth > 0 ? contentWidth : count * (bar.tabWidth + bar.tabSpacing))
+            Layout.preferredWidth: Math.min(bar.room, bar.tabsWidth(bar.tabWidth))
             orientation: ListView.Horizontal
             spacing: bar.tabSpacing
             clip: true

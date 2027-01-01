@@ -18,6 +18,12 @@ QString key(const QString &folder)
 TabsModel::TabsModel(QObject *parent)
     : QAbstractListModel(parent)
 {
+    // any row that changes, comes, goes or moves may change the pins
+    connect(this, &QAbstractItemModel::dataChanged, this, &TabsModel::pinsChanged);
+    connect(this, &QAbstractItemModel::rowsInserted, this, &TabsModel::pinsChanged);
+    connect(this, &QAbstractItemModel::rowsRemoved, this, &TabsModel::pinsChanged);
+    connect(this, &QAbstractItemModel::rowsMoved, this, &TabsModel::pinsChanged);
+    connect(this, &QAbstractItemModel::modelReset, this, &TabsModel::pinsChanged);
 }
 
 int TabsModel::rowCount(const QModelIndex &parent) const
