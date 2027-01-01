@@ -65,7 +65,7 @@ private slots:
             }
         }
         // a legible colour is left as it is
-        QCOMPARE(LookMath::accentFor(QColor(QStringLiteral("#0078d4")), QStringLiteral("light")).first.name(), QStringLiteral("#0078d4"));
+        QCOMPARE(LookMath::accentFor(QColor(QStringLiteral("#5b5fc7")), QStringLiteral("light")).first.name(), QStringLiteral("#5b5fc7"));
     }
 
     // wash_strength: a dark accent washes the selection as visibly as Arke orange
@@ -115,12 +115,13 @@ private slots:
         QVERIFY(f.open(QIODevice::ReadOnly));
         QByteArray src = f.readAll();
         src.replace("pragma Singleton\n", "");
-        src.replace("import HxUi\n", "import HxUi\nimport HxErabu\n");
+        src.replace("import HxUi\n", "import HxUi\nimport LookTest\n");
         LookMath math;
-        qmlRegisterSingletonInstance("HxErabu", 1, 0, "LookMath", &math);
+        // its own module and file name: the engine must not take it for the app module's Look
+        qmlRegisterSingletonInstance("LookTest", 1, 0, "LookMath", &math);
         QQmlEngine engine;
         QQmlComponent c(&engine);
-        c.setData(src, QUrl(QStringLiteral("qrc:/Look.qml")));
+        c.setData(src, QUrl(QStringLiteral("qrc:/LookUnderTest.qml")));
         std::unique_ptr<QObject> look(c.create());
         QVERIFY2(look, qPrintable(c.errorString()));
         look->setProperty("themeMode", QStringLiteral("light"));
