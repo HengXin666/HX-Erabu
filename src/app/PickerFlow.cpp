@@ -170,6 +170,8 @@ void Picker::go(const QString &path, bool record)
     m_view = clean.startsWith(QLatin1String("recent:")) ? FolderView{QStringLiteral("modified"), false, QStringLiteral("list")}
                                                         : m_store.folderView(clean);
     m_files.sortBy(m_view.sort, m_view.ascending);
+    m_files.setGrouped(m_view.grouped);
+    applyColumns();
     if (m_role == Role::Browse && m_archive.handles(clean)) {
         m_archive.show(clean);
     } else {

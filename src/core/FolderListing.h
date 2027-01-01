@@ -15,6 +15,7 @@
 
 #include "FileFilter.h"
 
+#include <QHash>
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -47,11 +48,14 @@ struct Entry
     bool statted = false;      // size and mtime are real
     bool locked = false;       // inside an archive: encrypted, no password known yet
     qint64 packed = -1;        // inside an archive: compressed size, -1 unknown
+    qint64 btime = kUnknownTime; // creation (birth) time, ms since the epoch; kUnknownTime where the file system has none
+    quint32 mode = 0;          // st_mode of what the entry points to (permissions, the Permissions column); 0 unknown
+    bool isLink = false;       // a symlink (d_type or lstat), drawn with a link arrow and typed 文件夹快捷方式 for a folder
 
     bool sameData(const Entry &o) const
     {
         return size == o.size && mtime == o.mtime && isDir == o.isDir && statted == o.statted && locked == o.locked
-               && packed == o.packed;
+               && packed == o.packed && btime == o.btime && mode == o.mode && isLink == o.isLink;
     }
 };
 
@@ -72,9 +76,15 @@ struct ViewParams
     bool showNoise = false;
     bool dirsOnly = false;
     QString text;
-    QString sortKey = QStringLiteral("name"); // name | size | modified | type
+    QString sortKey = QStringLiteral("name"); // name | size | modified | type | created | extension | attributes
     bool ascending = true;
+    // grouped while sorted by name: the letter groups lead, so a Chinese name sits with the Latin names of its pinyin
+    // initial (sort_filter.rs:106-116, #1403)
+    bool nameGroups = false;
     FileFilter type;
+    // sorting by size: the folders' sizes worked out so far, by name (Arke sort.rs:680-705 sorted_with_dir_sizes,
+    // "missing counts as 0"); null when not sorting by size
+    std::shared_ptr<const QHash<QString, qint64>> dirSizes;
 };
 
 // the rows the model shows: indices into an immutable Store, filtered and sorted

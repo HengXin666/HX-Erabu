@@ -44,9 +44,23 @@ Picker::Picker(const QString &viewStoreFile, QObject *parent)
 {
     m_theme = QSharedPointer<const IconTheme>::create(IconTheme::loadInstalled());
     m_files.setIconTheme(m_theme);
+    // tag colors and the Details columns are kept with the window state (ViewStore "ui")
+    m_tagColors.fromJson(m_store.uiObject(QStringLiteral("tags")));
+    m_files.setTagColors(&m_tagColors);
+    connect(&m_tagColors, &TagColors::changed, this, [this] { m_store.setUiObject(QStringLiteral("tags"), m_tagColors.toJson()); });
+    m_columns.fromJson(m_store.uiObject(QStringLiteral("columns")));
+    // folder_view.rs:506-525: a change to the columns in a folder gives the folder columns of its own
+    connect(&m_columns, &ListColumns::edited, this, [this] {
+        if (m_applyingColumns || folder().isEmpty() || folder().startsWith(QLatin1String("recent:")))
+            return;
+        m_view.columns = m_columns.toJson();
+        m_store.setFolderView(folder(), m_view);
+    });
     m_archive.setIconTheme(m_theme);
     m_archive.setOpener([this](const QUrl &url) { return m_open && m_open(url); });
     connect(&m_archive, &ArchiveBrowser::navigateRequested, this, &Picker::navigate);
+    // a zip's own columns after the others (prefs.rs Col::OF_ZIP)
+    connect(&m_archive, &ArchiveBrowser::activeChanged, this, [this] { m_columns.setArchive(m_archive.active()); });
     m_files.setShowHidden(kdeShowHidden());
     connect(&m_files, &FolderModel::folderChanged, this, &Picker::folderChanged);
     connect(&m_files, &FolderModel::showHiddenChanged, this, &Picker::showHiddenChanged);
@@ -385,6 +399,24 @@ void Picker::sortBy(const QString &key, bool ascending)
     m_view.sort = key;
     m_view.ascending = ascending;
     m_store.setFolderView(folder(), m_view);
+}
+
+void Picker::setGrouped(bool on)
+{
+    if (on == m_view.grouped)
+        return;
+    m_view.grouped = on;
+    m_files.setGrouped(on);
+    m_store.setFolderView(folder(), m_view);
+    emit viewChanged();
+}
+
+void Picker::applyColumns()
+{
+    // folder_view.rs: the folder's own columns, else the app-wide ones
+    m_applyingColumns = true;
+    m_columns.fromJson(m_view.columns.isEmpty() ? m_store.uiObject(QStringLiteral("columns")) : m_view.columns);
+    m_applyingColumns = false;
 }
 
 } // namespace erabu

@@ -10,6 +10,10 @@ add_library(erabucore STATIC
     FileFilter.cpp FileFilter.h
     FolderListing.cpp FolderListing.h
     FolderModel.cpp FolderModel.h
+    FolderSizes.cpp FolderSizes.h
+    ListColumns.cpp ListColumns.h
+    ListText.cpp ListText.h
+    TagColors.cpp TagColors.h
     FolderWorker.cpp FolderWorker.h
     HideRules.cpp HideRules.h
     IconTheme.cpp IconTheme.h

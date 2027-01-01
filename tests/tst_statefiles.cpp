@@ -139,6 +139,23 @@ private slots:
         QCOMPARE(read(file), newer);
     }
 
+    // folder_view.rs:322-331: Downloads with nothing remembered opens newest first; a remembered view wins
+    void views_downloadsNewestFirst()
+    {
+        QTemporaryDir d;
+        ViewStore s(d.filePath(QStringLiteral("views.json")));
+        s.setDownloads(QStringLiteral("/home/u/Downloads"));
+        const FolderView dl = s.folderView(QStringLiteral("/home/u/Downloads"));
+        QCOMPARE(dl.sort, QStringLiteral("modified"));
+        QVERIFY(!dl.ascending);
+        QCOMPARE(dl.view, FolderView{}.view);
+        QVERIFY(s.folderView(QStringLiteral("/home/u/Music")) == FolderView{});
+        s.setFolderView(QStringLiteral("/home/u/Downloads"), kGrid);
+        QVERIFY(s.folderView(QStringLiteral("/home/u/Downloads")) == kGrid);
+        s.setDownloads(QString());
+        QVERIFY(s.folderView(QStringLiteral("/home/u/Other")) == FolderView{});
+    }
+
     void views_corruptMovedAside()
     {
         QTemporaryDir d;

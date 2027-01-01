@@ -357,6 +357,8 @@ std::optional<ZipDirectory> readZipDirectory(View &v)
         for (int x = 0; x + 4 <= extra.size();) {
             const quint16 id = le16(extra.constData() + x), len = le16(extra.constData() + x + 2);
             const char *d = extra.constData() + x + 4;
+            if (x + 4 + len > extra.size())
+                break; // a field running past the extra block (cut short by the archive, or a lie): not read
             if (id == 0x0001) { // zip64
                 int k = 0;
                 if (z.size == 0xFFFFFFFF && k + 8 <= len) { z.size = qint64(le64(d + k)); k += 8; }

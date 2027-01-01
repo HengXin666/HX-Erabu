@@ -1,10 +1,15 @@
 #include "FolderModel.h"
 
+#include "FolderSizes.h"
 #include "FolderWorker.h"
+#include "ListText.h"
+#include "TagColors.h"
 #include "IconTheme.h"
 #include "ThumbnailCache.h"
 
+#include <QCoreApplication>
 #include <QDateTime>
+#include <QFile>
 #include <QDir>
 #include <QLocale>
 #include <QMimeDatabase>
@@ -22,9 +27,15 @@ QString themeIconUrl(const QString &name)
     return QStringLiteral("image://erabu-icon/") + name;
 }
 
+// Arke's Size column (crates/core/src/format.rs:41-52 format_size_column, base 1024): "17 KB", "1.8 KB", "0 B"
 QString sizeText(qint64 bytes)
 {
-    return QLocale::system().formattedDataSize(bytes, 1, QLocale::DataSizeTraditionalFormat);
+    return listtext::size(bytes);
+}
+
+QDateTime timeOf(qint64 ms)
+{
+    return ms == kUnknownTime ? QDateTime() : QDateTime::fromMSecsSinceEpoch(ms);
 }
 
 QString mimeIconName(const QString &mime)
@@ -57,6 +68,13 @@ FolderModel::FolderModel(QObject *parent) : QAbstractListModel(parent)
             this, [this, u = std::move(u)]() mutable { applyUpdate(std::move(u)); }, Qt::QueuedConnection);
     });
     m_worker->moveToThread(&m_thread);
+    m_sizes = new FolderSizes(this);
+    connect(m_sizes, &FolderSizes::sized, this, &FolderModel::onSized);
+    connect(m_sizes, &FolderSizes::queued, this, [this] {
+        // rows whose folders wait show "…" or their older size dimmed (cells.rs:823-837 size_text)
+        if (rowCount() > 0)
+            emit dataChanged(index(0), index(rowCount() - 1), {SizeTextRole, SizeSubtleRole, SubtitleRole});
+    });
     connect(&m_thread, &QThread::finished, m_worker, &QObject::deleteLater);
     m_thread.start(QThread::LowPriority);
 }
@@ -87,10 +105,10 @@ QString FolderModel::pathOf(int row) const
     return entry(row) ? m_view->store->path(m_view->rows[size_t(row)]) : QString();
 }
 
-const FolderModel::Lazy &FolderModel::lazy(int row) const
+FolderModel::Lazy &FolderModel::lazy(int row) const
 {
     const QString path = pathOf(row);
-    if (auto it = m_lazy.constFind(path); it != m_lazy.cend())
+    if (auto it = m_lazy.find(path); it != m_lazy.end())
         return *it;
     if (m_lazy.size() >= kLazyCap)
         m_lazy.clear();
@@ -125,12 +143,46 @@ QVariant FolderModel::data(const QModelIndex &index, int role) const
     case IsDirRole: return e->isDir;
     case SizeRole: return e->size;
     case SizeTextRole:
-    case SubtitleRole: return e->isDir || !e->statted ? QString() : sizeText(e->size);
-    case ModifiedRole: return e->mtime == kUnknownTime ? QDateTime() : QDateTime::fromMSecsSinceEpoch(e->mtime);
-    case ModifiedTextRole:
-        return e->mtime == kUnknownTime
-                   ? QString()
-                   : QLocale::system().toString(QDateTime::fromMSecsSinceEpoch(e->mtime), QStringLiteral("yyyy-MM-dd HH:mm"));
+    case SubtitleRole: return sizeCell(row, false);
+    case SizeSubtleRole: return sizeCell(row, true);
+    case ModifiedRole: return timeOf(e->mtime);
+    // Arke's date cells (details.rs:537-546, 867-917 DateTexts): the short form ("昨天 17:40") unless full dates are on
+    case ModifiedTextRole: return listtext::shortTime(timeOf(e->mtime), QDateTime::currentDateTime());
+    case ModifiedFullTextRole: return listtext::fullTime(timeOf(e->mtime));
+    case CreatedRole: return timeOf(e->btime);
+    case CreatedTextRole: return listtext::shortTime(timeOf(e->btime), QDateTime::currentDateTime());
+    case CreatedFullTextRole: return listtext::fullTime(timeOf(e->btime));
+    case TypeTextRole: return listtext::typeLabel(e->name, e->isDir, e->isLink);
+    case ExtensionTextRole: return listtext::extension(e->name, e->isDir);
+    case PermissionsTextRole: return m_external ? QString() : listtext::permissions(e->mode);
+    case IsLinkRole: return e->isLink;
+    case LinkTargetRole: {
+        // the Link target column (details.rs:712-804); Arke reads it in the background, here on first show
+        if (!e->isLink || m_external)
+            return QString();
+        Lazy &l = lazy(row);
+        if (!l.linkRead) {
+            l.linkRead = true;
+            l.linkTarget = QFile::symLinkTarget(pathOf(row));
+        }
+        return l.linkTarget;
+    }
+    case TagsRole: {
+        // the tags' bookmarks after the name (view/tag_marks.rs), read from user.xdg.tags when the row first shows
+        if (m_external)
+            return QVariantList();
+        Lazy &l = lazy(row);
+        if (!l.tagsRead) {
+            l.tagsRead = true;
+            l.tags = TagColors::readNames(pathOf(row));
+        }
+        QVariantList out;
+        for (const QString &t : std::as_const(l.tags))
+            out << QVariantMap{{QStringLiteral("name"), t},
+                               {QStringLiteral("color"), m_tagColors ? m_tagColors->colorOf(t) : TagColors::set().first()}};
+        return out;
+    }
+    case GroupRole: return m_grouped ? groupOf(*e) : QString();
     case MimeRole: return lazy(row).mime;
     case IconRole: return e->locked ? themeIconUrl(QStringLiteral("object-locked")) : lazy(row).icon;
     case ThumbRole:
@@ -160,7 +212,11 @@ QHash<int, QByteArray> FolderModel::roleNames() const
             {IconRole, "icon"},         {ThumbRole, "thumb"},     {DimRole, "dim"},
             {SourceRole, "source"},     {TitleRole, "title"},     {SubtitleRole, "subtitle"},
             {CompactRole, "compact"},   {PackedTextRole, "packedText"}, {RatioTextRole, "ratioText"},
-            {LockedRole, "locked"}};
+            {LockedRole, "locked"},     {CreatedRole, "created"}, {CreatedTextRole, "createdText"},
+            {TypeTextRole, "typeText"}, {ExtensionTextRole, "extensionText"}, {PermissionsTextRole, "permissionsText"},
+            {IsLinkRole, "isLink"},     {LinkTargetRole, "linkTarget"}, {TagsRole, "tags"},
+            {SizeSubtleRole, "sizeSubtle"}, {GroupRole, "group"}, {ModifiedFullTextRole, "modifiedFullText"},
+            {CreatedFullTextRole, "createdFullText"}};
 }
 
 QList<Entry> FolderModel::list(const QString &folder, const IconTheme *, const HideRules &rules, QString *error)
@@ -183,7 +239,12 @@ void FolderModel::setFolder(const QString &folder)
         return;
     m_external = false;
     m_folder = clean;
+    m_sizes->cancel();
+    if (m_total)
+        m_total->cancel();
+    m_walkable = -1;
     m_params.text.clear();
+    m_params.dirSizes.reset();
     ++m_session;
     ++m_paramsSeq;
     emit filterTextChanged();
@@ -229,6 +290,8 @@ void FolderModel::reload()
 {
     if (m_folder.isEmpty())
         return;
+    // F5 works every folder size out again (sizes.rs: "F5 recomputes everything")
+    FolderSizes::refresh();
     m_settled = false;
     QMetaObject::invokeMethod(m_worker, &FolderWorker::reload, Qt::QueuedConnection);
 }
@@ -297,7 +360,9 @@ void FolderModel::applyUpdate(Update u)
             if (s.last >= s.first) {
                 // a listing's sizes and dates come in after its names: a grid of thumbnails shows neither, so it
                 // rebinds nothing (an empty role list rebinds every role of every visible delegate)
-                static const QList<int> statRoles{SizeRole, SizeTextRole, SubtitleRole, ModifiedRole, ModifiedTextRole};
+                static const QList<int> statRoles{SizeRole, SizeTextRole, SubtitleRole, ModifiedRole, ModifiedTextRole,
+                                                  CreatedRole, CreatedTextRole, PermissionsTextRole, GroupRole,
+                                                  ModifiedFullTextRole, CreatedFullTextRole, TypeTextRole, IsLinkRole};
                 emit dataChanged(index(s.first), index(s.last), s.statOnly ? statRoles : QList<int>{});
             }
             break;
@@ -313,8 +378,10 @@ void FolderModel::applyUpdate(Update u)
         m_error = u.error;
         emit loadingChanged();
     }
-    if (u.listed)
+    if (u.listed) {
         emit listed();
+        resortLater(); // a listing carries no folder sizes (sort_filter.rs:160-162)
+    }
     const bool nowSettled = u.idle && u.paramsSeq == m_paramsSeq;
     if (nowSettled && !m_settled) {
         m_settled = true;
@@ -372,8 +439,13 @@ void FolderModel::sortBy(const QString &key, bool ascending)
         return;
     m_params.sortKey = key;
     m_params.ascending = ascending;
+    if (key != QLatin1String("size"))
+        m_params.dirSizes.reset();
     emit sortChanged();
     pushParams();
+    resortLater();
+    if (m_grouped && rowCount() > 0)
+        emit dataChanged(index(0), index(rowCount() - 1), {GroupRole});
 }
 
 QVariantMap FolderModel::get(int row) const
@@ -417,6 +489,217 @@ QVariantList FolderModel::rowsOfNames(const QStringList &names) const
     for (int i = 0; i < rowCount() && !want.isEmpty(); ++i) {
         if (want.remove(m_view->at(i).name))
             out << i;
+    }
+    return out;
+}
+
+QVariant FolderModel::sizeCell(int row, bool subtle) const
+{
+    const Entry *e = entry(row);
+    if (!e->isDir)
+        return subtle ? QVariant(false) : QVariant(e->statted ? sizeText(e->size) : QString());
+    // cells.rs:823-837 size_text: a folder's size once known (dimmed while worked out again), "…" while computing
+    const FolderSizes::Size s = m_folderSizes && !m_external ? m_sizes->size(pathOf(row)) : FolderSizes::Size{};
+    switch (s.state) {
+    case FolderSizes::Size::Known: return subtle ? QVariant(!s.fresh) : QVariant(sizeText(s.bytes));
+    case FolderSizes::Size::Computing: return subtle ? QVariant(true) : QVariant(QStringLiteral("…"));
+    case FolderSizes::Size::Unknown: break;
+    }
+    return subtle ? QVariant(false) : QVariant(QString());
+}
+
+QString FolderModel::groupOf(const Entry &e) const
+{
+    // groups.rs:440-466 group_of: folders make a group of their own (Arke's "Folders as their own group"; Erabu's
+    // folders always lead as a block, so they cannot join the groups of their letters or dates)
+    if (e.isDir)
+        return listtext::typeLabel(e.name, true, e.isLink);
+    const QString &k = m_params.sortKey;
+    if (k == QLatin1String("name"))
+        return listtext::nameGroup(e.name).label;
+    if (k == QLatin1String("modified"))
+        return listtext::dateGroup(timeOf(e.mtime), QDateTime::currentDateTime()).label;
+    if (k == QLatin1String("created"))
+        return listtext::dateGroup(timeOf(e.btime), QDateTime::currentDateTime()).label;
+    if (k == QLatin1String("size"))
+        return listtext::sizeGroup(e.size).label;
+    if (k == QLatin1String("extension")) {
+        const QString ext = listtext::extensionKey(e.name, false);
+        return ext.isEmpty() ? QCoreApplication::translate("ListText", "无扩展名") : ext.toUpper();
+    }
+    if (k == QLatin1String("attributes")) {
+        const QString p = listtext::permissions(e.mode);
+        return p.isEmpty() ? QCoreApplication::translate("ListText", "无属性") : p;
+    }
+    return listtext::typeLabel(e.name, false, e.isLink);
+}
+
+void FolderModel::setFolderSizes(bool on)
+{
+    if (on == m_folderSizes)
+        return;
+    m_folderSizes = on;
+    if (!on)
+        m_sizes->cancel();
+    emit folderSizesChanged();
+    resortLater();
+    if (rowCount() > 0)
+        emit dataChanged(index(0), index(rowCount() - 1), {SizeTextRole, SizeSubtleRole, SubtitleRole});
+    emit totalsChanged();
+}
+
+void FolderModel::setGrouped(bool on)
+{
+    if (on == m_grouped)
+        return;
+    m_grouped = on;
+    emit groupedChanged();
+    m_params.nameGroups = on;
+    if (m_params.sortKey == QLatin1String("name"))
+        pushParams();
+    if (rowCount() > 0)
+        emit dataChanged(index(0), index(rowCount() - 1), {GroupRole});
+}
+
+void FolderModel::wantSizes(const QVariantList &rows)
+{
+    if (!m_folderSizes || m_external || m_folder.isEmpty() || m_folder == QLatin1String(kRecentFolder))
+        return;
+    if (m_walkable < 0)
+        m_walkable = FolderSizes::walkable(m_folder) ? 1 : 0;
+    if (!m_walkable)
+        return;
+    QList<QPair<QString, qint64>> folders;
+    const auto add = [&](int r) {
+        if (const Entry *e = entry(r); e && e->isDir)
+            folders.append({pathOf(r), e->mtime == kUnknownTime ? 0 : e->mtime});
+    };
+    // sizes.rs: all of them when sorting by size, else the ones asked for
+    if (m_params.sortKey == QLatin1String("size")) {
+        for (int r = 0; r < rowCount(); ++r)
+            add(r);
+    } else {
+        for (const QVariant &r : rows)
+            add(r.toInt());
+    }
+    m_sizes->want(folders);
+}
+
+void FolderModel::onSized(const QString &path)
+{
+    const QString name = path.mid(path.lastIndexOf(u'/') + 1);
+    const int r = indexOfName(name);
+    if (r >= 0 && pathOf(r) == path)
+        emit dataChanged(index(r), index(r), {SizeTextRole, SizeSubtleRole, SubtitleRole});
+    emit totalsChanged();
+    // sizes.rs:1366-1368: "Re-sort when sorting by size"
+    resortLater();
+}
+
+void FolderModel::resortLater()
+{
+    if (m_resortQueued || m_params.sortKey != QLatin1String("size"))
+        return;
+    m_resortQueued = true;
+    QMetaObject::invokeMethod(this, [this] {
+        m_resortQueued = false;
+        resortBySize();
+    }, Qt::QueuedConnection);
+}
+
+void FolderModel::resortBySize()
+{
+    // sort_filter.rs:157-215 ensure_sorted: by size, folders sort by the sizes known; any new size sorts again, the
+    // same sizes leave the order as it is (sizes.rs:1343-1346)
+    if (m_params.sortKey != QLatin1String("size") || !m_view || m_external || m_folder == QLatin1String(kRecentFolder))
+        return;
+    QHash<QString, qint64> known;
+    if (m_folderSizes) {
+        const Store &store = *m_view->store;
+        for (quint32 i = 0; i < store.items.size(); ++i) {
+            const Entry &e = store.items[i];
+            if (!e.isDir)
+                continue;
+            const FolderSizes::Size s = m_sizes->size(store.path(i));
+            if (s.state == FolderSizes::Size::Known)
+                known.insert(e.name, s.bytes);
+        }
+    }
+    const bool had = m_params.dirSizes && !m_params.dirSizes->isEmpty();
+    if (known.isEmpty() ? !had : (had && known == *m_params.dirSizes))
+        return;
+    m_params.dirSizes = known.isEmpty() ? nullptr : std::make_shared<const QHash<QString, qint64>>(std::move(known));
+    pushParams();
+}
+
+void FolderModel::stopTotal()
+{
+    if (m_total)
+        m_total->cancel();
+}
+
+QVariantMap FolderModel::totals(const QVariantList &rows) const
+{
+    // selection_totals.rs: one pass over the selection; folders add their size once it is known
+    qint64 bytes = 0, files = 0, dirs = 0, unsized = 0, computing = 0;
+    qint64 modified = 0, created = 0;
+    for (const QVariant &v : rows) {
+        const int r = v.toInt();
+        const Entry *e = entry(r);
+        if (!e)
+            continue;
+        if (e->isDir) {
+            ++dirs;
+            const FolderSizes::Size s = m_folderSizes && !m_external ? m_sizes->size(pathOf(r)) : FolderSizes::Size{};
+            if (s.state == FolderSizes::Size::Known)
+                bytes += s.bytes;
+            else if (s.state == FolderSizes::Size::Computing)
+                ++computing;
+            else
+                ++unsized;
+        } else {
+            ++files;
+            bytes += e->size;
+        }
+        if (rows.size() == 1) {
+            modified = e->mtime == kUnknownTime ? 0 : e->mtime;
+            created = e->btime == kUnknownTime ? 0 : e->btime;
+        }
+    }
+    return {{QStringLiteral("count"), qint64(rows.size())}, {QStringLiteral("files"), files},
+            {QStringLiteral("folders"), dirs},           {QStringLiteral("bytes"), bytes},
+            {QStringLiteral("unsized"), unsized},        {QStringLiteral("computing"), computing},
+            {QStringLiteral("modified"), modified},      {QStringLiteral("created"), created}};
+}
+
+QVariantMap FolderModel::folderTotal(bool walk)
+{
+    // status_total.rs: the files directly in the folder from its listing, then everything below once walked
+    qint64 files = 0;
+    bool hasFolders = false;
+    for (int r = 0; r < rowCount(); ++r) {
+        const Entry *e = entry(r);
+        if (e->isDir)
+            hasFolders = true;
+        else
+            files += e->size;
+    }
+    QVariantMap out{{QStringLiteral("files"), files}, {QStringLiteral("hasFolders"), hasFolders}};
+    if (hasFolders && !m_external && !m_folder.isEmpty() && m_folder != QLatin1String(kRecentFolder)) {
+        // its own walk (sizes.rs TotalWalk), beside the rows' queue
+        if (!m_total) {
+            m_total = new FolderSizes(this);
+            connect(m_total, &FolderSizes::sized, this, &FolderModel::totalsChanged);
+        }
+        FolderSizes::Size s = m_total->size(m_folder);
+        if (walk && s.state == FolderSizes::Size::Unknown) {
+            m_total->want({{m_folder, 0}});
+            s = m_total->size(m_folder);
+        }
+        out.insert(QStringLiteral("state"), s.state == FolderSizes::Size::Known ? QStringLiteral("known")
+                                            : s.state == FolderSizes::Size::Computing ? QStringLiteral("computing")
+                                                                                      : QStringLiteral("unknown"));
+        out.insert(QStringLiteral("total"), s.bytes);
     }
     return out;
 }
