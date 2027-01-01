@@ -82,7 +82,7 @@ Picker::Picker(const QString &viewStoreFile, QObject *parent)
         if (!m_layout.split())
             return {};
         for (int s = 0; s < 2; ++s) {
-            const Pane *p = m_panes[s];
+            Pane *p = m_panes[s];
             if (p->folder() == folder || (p->archive()->active() && p->archive()->contains(folder)))
                 return m_panes[1 - s]->folder();
         }
