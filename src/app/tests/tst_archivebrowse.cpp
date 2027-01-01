@@ -17,6 +17,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <algorithm>
 #include <type_traits>
 
 using namespace erabu;
@@ -288,7 +289,12 @@ private slots:
                                  QStringLiteral("archive.extractTo")};
         QCOMPARE(ids(context({m_zip}, m_dir.path())), onDisk);
         QCOMPARE(menu.build(context({m_zip}, m_dir.path())).at(0).text, QStringLiteral("作为文件夹打开"));
-        QCOMPARE(menu.build(context({m_zip}, m_dir.path())).at(2).text, QStringLiteral("解压到“game/”"));
+        // the extract rows in a group of their own, after a line
+        const QList<MenuEntry> built = menu.build(context({m_zip}, m_dir.path()));
+        const auto row = std::find_if(built.cbegin(), built.cend(), [](const MenuEntry &e) { return e.id == QLatin1String("archive.extractSubdir"); });
+        QVERIFY(row != built.cend());
+        QCOMPARE(row->text, QStringLiteral("解压到“game/”"));
+        QVERIFY(built.at(1).separator); // between 作为文件夹打开 and the extract rows
         QVERIFY(ids(context({m_dir.filePath(QStringLiteral("views.json"))}, m_dir.path())).isEmpty());
         QVERIFY(ids(context({}, m_dir.path())).isEmpty());
 
@@ -296,7 +302,10 @@ private slots:
         const QString clip = m_dir.filePath(QStringLiteral("clip.mp4"));
         QVERIFY(QFile::copy(m_zip, clip));
         QCOMPARE(ids(context({clip}, m_dir.path())), onDisk);
-        QCOMPARE(menu.build(context({clip}, m_dir.path())).at(2).text, QStringLiteral("解压到“clip/”"));
+        const QList<MenuEntry> builtClip = menu.build(context({clip}, m_dir.path()));
+        const auto clipRow = std::find_if(builtClip.cbegin(), builtClip.cend(), [](const MenuEntry &e) { return e.id == QLatin1String("archive.extractSubdir"); });
+        QVERIFY(clipRow != builtClip.cend());
+        QCOMPARE(clipRow->text, QStringLiteral("解压到“clip/”"));
         const int reads = detect.reads();
         ids(context({clip}, m_dir.path())); // remembered: no second read
         QCOMPARE(detect.reads(), reads);

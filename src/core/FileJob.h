@@ -4,7 +4,10 @@
 // steps that undo it. Overwritten targets go to the trash first, so undo can bring them back
 #pragma once
 
+#include "Conflicts.h"
 #include "Trash.h"
+
+#include <QHash>
 
 #include <QList>
 #include <QMetaType>
@@ -43,10 +46,18 @@ struct UndoOp
 struct JobSpec
 {
     JobKind kind = JobKind::Copy;
-    QStringList sources;   // Copy, Move, Trash, Delete; Rename: the one item
+    QStringList sources;   // Copy, Move, Trash, Delete; Rename: the one item; Touch: a template to fill it from
     QString target;        // Copy, Move: the folder; Rename: the new path; Mkdir, Touch: the wanted path
     QList<UndoOp> undo;    // Undo: the steps
     QStringList targets;   // RenameMany: the new path of each source (swaps and shifts within the batch allowed)
+    // Move: target is a new folder to make first (a free name: "新建文件夹 (2)"), one undo with the move (移到新文件夹)
+    bool makeTarget = false;
+    // Copy, Move: settle every name conflict before anything runs (Arke conflicts.rs settle_with_user): the job scans
+    // its destination, asks once with the whole list (FileJob::conflictsFound) and runs with the answers
+    bool settleFirst = false;
+    // the answers, by target: what a conflict meets that isn't here is kept as both (conflicts.rs:145-156)
+    QHash<QString, ConflictChoice> decided;
+    bool decidedAll = false;
 };
 
 struct JobProgress
@@ -114,10 +125,15 @@ public:
     bool paused() const { return m_pause; }
     // the reply to conflictAsked
     void answer(const ConflictAnswer &a);
+    // the reply to conflictsFound: ok false cancels the job before it does anything
+    void settle(bool ok, const QHash<QString, ConflictChoice> &decided);
 
 signals:
     void progressed(const erabu::JobProgress &progress);
     void conflictAsked(const QString &source, const QString &target);
+    // settleFirst: the names taken in the destination, before anything runs (folders merged, at any depth)
+    void conflictsFound(const QList<erabu::Conflict> &conflicts);
+    void checking(); // settleFirst: it reads the destination
     void finished(const erabu::JobResult &result);
 
 private:
@@ -130,6 +146,9 @@ private:
     std::condition_variable m_cv;
     bool m_answered = false;
     ConflictAnswer m_answer;
+    bool m_settled = false;
+    bool m_settleOk = false;
+    QHash<QString, ConflictChoice> m_decided;
 };
 
 } // namespace erabu

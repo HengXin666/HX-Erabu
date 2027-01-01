@@ -1,7 +1,10 @@
 #include "FileActions.h"
 
 #include "DesktopFiles.h"
+#include "DropPolicy.h"
 #include "FileClipboard.h"
+#include "MenuAccess.h"
+#include "MenuLayout.h"
 #include "StandardMenu.h"
 
 #include <QClipboard>
@@ -9,13 +12,18 @@
 #include <QDBusMessage>
 #include <QDBusUnixFileDescriptor>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QLocale>
 #include <QMimeDatabase>
 #include <QProcess>
+#include <QStandardPaths>
 #include <QThreadPool>
 #include <QTimer>
+#include <QUrl>
+
+#include <utility>
 
 #include <fcntl.h>
 #include <unistd.h>
@@ -48,6 +56,17 @@ QString timeText(const QDateTime &t)
     return t.isValid() ? QLocale().toString(t, QStringLiteral("yyyy-MM-dd HH:mm:ss")) : QString();
 }
 
+// ops.seconds / ops.minutes_seconds / ops.hours_minutes
+QString durationText(qint64 ms)
+{
+    const qint64 s = std::max<qint64>(1, (ms + 500) / 1000);
+    if (s < 60)
+        return QCoreApplication::translate("FileActions", "%1 秒").arg(s);
+    if (s < 3600)
+        return QCoreApplication::translate("FileActions", "%1 分 %2 秒").arg(s / 60).arg(s % 60);
+    return QCoreApplication::translate("FileActions", "%1 小时 %2 分").arg(s / 3600).arg((s % 3600) / 60);
+}
+
 QString parentOf(const QString &p)
 {
     return QFileInfo(p).absolutePath();
@@ -67,6 +86,10 @@ QVariant JobsModel::data(const QModelIndex &index, int role) const
     case StateRole: return r.state;
     case CanUndoRole: return r.canUndo;
     case IconNameRole: return r.iconName;
+    case CanRedoRole: return r.canRedo;
+    case CanRetryRole: return r.canRetry;
+    case FailuresRole: return r.failures;
+    case RunningRole: return r.state != QLatin1String("done") && r.state != QLatin1String("failed") && r.state != QLatin1String("cancelled");
     default: return {};
     }
 }
@@ -74,14 +97,48 @@ QVariant JobsModel::data(const QModelIndex &index, int role) const
 QHash<int, QByteArray> JobsModel::roleNames() const
 {
     return {{TitleRole, "title"}, {ProgressRole, "progress"}, {DetailRole, "detail"},
-            {StateRole, "state"}, {CanUndoRole, "canUndo"}, {IconNameRole, "iconName"}};
+            {StateRole, "state"}, {CanUndoRole, "canUndo"}, {IconNameRole, "iconName"}, {CanRedoRole, "canRedo"},
+            {CanRetryRole, "canRetry"}, {FailuresRole, "failures"}, {RunningRole, "running"}};
 }
 
+// newest first, as the operation center lists them (op_view.rs panel)
 void JobsModel::add(const Row &row)
 {
-    beginInsertRows({}, int(m_rows.size()), int(m_rows.size()));
-    m_rows.append(row);
+    beginInsertRows({}, 0, 0);
+    m_rows.prepend(row);
     endInsertRows();
+}
+
+namespace {
+bool finishedState(const QString &s)
+{
+    return s == QLatin1String("done") || s == QLatin1String("failed") || s == QLatin1String("cancelled");
+}
+} // namespace
+
+void JobsModel::clearFinished()
+{
+    for (int i = int(m_rows.size()) - 1; i >= 0; --i) {
+        if (finishedState(m_rows.at(i).state)) {
+            beginRemoveRows({}, i, i);
+            m_rows.removeAt(i);
+            endRemoveRows();
+        }
+    }
+}
+
+void JobsModel::trimFinished(int keep)
+{
+    int seen = 0;
+    for (int i = 0; i < m_rows.size();) {
+        if (finishedState(m_rows.at(i).state) && ++seen > keep) {
+            beginRemoveRows({}, i, i);
+            m_rows.removeAt(i);
+            endRemoveRows();
+            continue;
+        }
+        ++i;
+    }
 }
 
 void JobsModel::update(const Row &row)
@@ -117,10 +174,14 @@ struct FileActions::Running
     FileJob *job = nullptr;
     Origin origin = Origin::Do;
     QString baseText;     // Undo / Redo: the title of the job they undo or redo
+    QString verb;         // what the job does, in Arke's words (撤销“移动”)
     JobsModel::Row row;
     QElapsedTimer clock;
     bool shown = false;   // in the panel (jobs that end quickly only toast)
     QStringList folders;  // to reload afterwards
+    quint64 ticket = 0;   // its place in the queue (FileOpsQueue)
+    bool started = false; // past the queue
+    JobSpec spec;
 };
 
 FileActions::FileActions(QObject *parent) : QObject(parent)
@@ -129,7 +190,56 @@ FileActions::FileActions(QObject *parent) : QObject(parent)
     hooks.run = [this](const QString &id, const MenuContext &c, const QString &child) { act(id, c, child); };
     hooks.openWith = [this](const MenuContext &c) { return openWithEntries(c); };
     hooks.commands = [this](const MenuContext &c) { return commandEntries(c); };
+    hooks.moreOptions = [this](const MenuContext &c) { return moreEntries(c); };
     addStandardActions(m_registry, hooks);
+    // undoing a restore from the trash: the items go back to it, or Ctrl+Z says it can't (restore_undo.rs record)
+    connect(&m_trashBin, &TrashBin::restored, this, [this](const QStringList &places, bool undoable) {
+        if (undoable) {
+            QList<UndoOp> ops;
+            for (const QString &place : places)
+                ops.append({UndoOp::TrashAgain, place, {}, {}});
+            m_history.push(tr("还原"), ops, true, tr("还原"));
+        } else {
+            m_history.pushBlocked(tr("还原"));
+        }
+        emit undoChanged();
+        QStringList folders;
+        for (const QString &place : places) {
+            const QString folder = QFileInfo(place).absolutePath();
+            if (!folders.contains(folder))
+                folders.append(folder);
+        }
+        emit changed(folders, {}, false);
+    });
+    // queued: enter() can start a ticket at once, before start() knows its job
+    connect(&m_queue, &FileOpsQueue::started, this, [this](quint64 ticket) {
+        if (const quint64 id = m_tickets.value(ticket))
+            run(id);
+    }, Qt::QueuedConnection);
+    connect(&m_queue, &FileOpsQueue::changed, this, [this] {
+        // 排队中（第 n / m）
+        for (Running *r : std::as_const(m_running)) {
+            if (r->started)
+                continue;
+            const int place = m_queue.place(r->ticket);
+            QString text = place > 0 ? tr("排队中（第 %1 / %2）").arg(place).arg(m_queue.waitingCount()) : tr("排队中");
+            if (m_queue.paused())
+                text += tr("，队列已暂停");
+            r->row.detail = text;
+            if (r->shown)
+                m_jobs.update(r->row);
+        }
+        emit jobsChanged();
+    });
+    connect(&m_conflicts, &ConflictResolver::answered, this, [this](quint64 id, bool ok, const QHash<QString, ConflictChoice> &d) {
+        if (Running *r = m_running.value(id)) {
+            r->row.state = QStringLiteral("running");
+            r->row.detail.clear();
+            if (r->shown)
+                m_jobs.update(r->row);
+            r->job->settle(ok, d);
+        }
+    });
     m_launch = [](const QStringList &argv, const QString &wd) {
         return !argv.isEmpty() && QProcess::startDetached(argv.constFirst(), argv.mid(1), wd);
     };
@@ -171,15 +281,23 @@ MimeApps &FileActions::apps() const
     return *m_apps;
 }
 
-QString FileActions::undoText() const
+// Arke's verbs (locales/operations.yml op.*), as 撤销“%{op}” names them (menus.yml menu.undo_op)
+QString FileActions::verbFor(JobKind kind)
 {
-    return m_undo.isEmpty() ? QString() : tr("撤销%1").arg(m_undo.constLast().text);
+    switch (kind) {
+    case JobKind::Copy: return tr("复制");
+    case JobKind::Move: return tr("移动");
+    case JobKind::Trash: return tr("移到回收站");
+    case JobKind::Delete: return tr("永久删除");
+    case JobKind::Rename:
+    case JobKind::RenameMany: return tr("重命名");
+    case JobKind::Mkdir: return tr("新建文件夹");
+    case JobKind::Touch: return tr("新建文件");
+    case JobKind::Undo: return tr("撤销");
+    }
+    return {};
 }
 
-QString FileActions::redoText() const
-{
-    return m_redo.isEmpty() ? QString() : tr("重做%1").arg(m_redo.constLast().text);
-}
 
 bool FileActions::clipboardHasFiles() const
 {
@@ -193,24 +311,6 @@ QString FileActions::jobsSummary() const
     for (int i = 0; i < m_jobs.rowCount(); ++i)
         running += m_jobs.at(i).state == QLatin1String("running");
     return running ? tr("%1 个任务进行中").arg(running) : tr("任务已完成");
-}
-
-QVariantMap FileActions::conflict() const
-{
-    if (m_questions.isEmpty())
-        return {};
-    const Question &q = m_questions.constFirst();
-    const QFileInfo s(q.source), t(q.target);
-    return {{QStringLiteral("source"), q.source},
-            {QStringLiteral("target"), q.target},
-            {QStringLiteral("name"), t.fileName()},
-            {QStringLiteral("folder"), t.absolutePath()},
-            {QStringLiteral("sourceSize"), s.isDir() ? QString() : sizeText(s.size())},
-            {QStringLiteral("targetSize"), t.isDir() ? QString() : sizeText(t.size())},
-            {QStringLiteral("sourceTime"), timeText(s.lastModified())},
-            {QStringLiteral("targetTime"), timeText(t.lastModified())},
-            {QStringLiteral("newer"), s.lastModified() > t.lastModified()},
-            {QStringLiteral("pending"), int(m_questions.size())}};
 }
 
 MenuContext FileActions::contextFor(const QVariantMap &view) const
@@ -232,12 +332,43 @@ MenuContext FileActions::contextFor(const QVariantMap &view) const
     c.folderWritable = c.inArchive ? c.archiveChangeable
                                    : !c.folder.startsWith(QLatin1String("recent:")) && QFileInfo(c.folder).isWritable();
     c.clipboardHasFiles = clipboardHasFiles();
+    if (!c.clipboardHasFiles) {
+        auto *app = qobject_cast<QGuiApplication *>(QCoreApplication::instance());
+        const QMimeData *data = app ? app->clipboard()->mimeData() : nullptr;
+        c.clipboardHasData = data && offersPasteData(data->formats());
+    }
     c.showHidden = view.value(QStringLiteral("showHidden")).toBool();
     c.sortKey = view.value(QStringLiteral("sortKey")).toString();
     c.ascending = view.value(QStringLiteral("ascending"), true).toBool();
     c.rowCount = view.value(QStringLiteral("rowCount")).toInt();
     c.hasTabs = view.value(QStringLiteral("hasTabs")).toBool();
     c.picking = view.value(QStringLiteral("picking")).toBool();
+    c.viewMode = view.value(QStringLiteral("viewMode")).toString();
+    c.undoVerb = m_history.last() ? m_history.last()->verb : QString();
+    c.redoVerb = m_history.lastRedo() ? m_history.lastRedo()->verb : QString();
+    // the window's parts (split, tabs, favorites, search), the view says what it has
+    c.peerFolder = view.value(QStringLiteral("peerFolder")).toString();
+    c.peerOnDisk = !c.peerFolder.isEmpty() && !(m_inArchive && m_inArchive(c.peerFolder)) && c.peerFolder.startsWith(QLatin1Char('/'));
+    if (!c.peerOnDisk)
+        c.peerFolder.clear();
+    c.pinned = view.value(QStringLiteral("pinned")).toBool();
+    c.canPin = view.value(QStringLiteral("canPin")).toBool();
+    c.canSearch = view.value(QStringLiteral("canSearch")).toBool();
+    c.canSplit = view.value(QStringLiteral("canSplit")).toBool();
+    c.canNewWindow = view.value(QStringLiteral("canNewWindow")).toBool();
+    c.searchMode = view.value(QStringLiteral("searchMode")).toBool();
+    c.viewModes = view.value(QStringLiteral("viewModes")).toStringList();
+    c.sortKeys = view.value(QStringLiteral("sortKeys")).toStringList();
+    if (c.viewMode == QLatin1String("list"))
+        c.viewMode = QStringLiteral("details"); // HX-Erabu's list is Arke's Details
+    else if (c.viewMode == QLatin1String("grid"))
+        c.viewMode = QStringLiteral("icons");
+    if (c.items.isEmpty() && c.folderWritable && c.folder.startsWith(QLatin1Char('/'))) {
+        // links can be made to paths on the clipboard, in a folder on disk (commands.rs can_paste_shortcut)
+        c.canPasteShortcut = c.clipboardHasFiles;
+    }
+    if (c.items.isEmpty() && c.folderWritable)
+        c.templates = templateFiles(QDir::homePath(), QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation));
     // in recent:/// the items live in many folders: the writes check each item's own folder
     if (c.folder.startsWith(QLatin1String("recent:")) && !c.items.isEmpty())
         c.folderWritable = true;
@@ -247,12 +378,59 @@ MenuContext FileActions::contextFor(const QVariantMap &view) const
 QVariantList FileActions::menu(const QVariantMap &view)
 {
     m_last = contextFor(view);
-    return toVariantList(m_registry.build(m_last));
+    // as Settings › Context menu sets it; Shift held asks for the whole menu (build.rs as_set `extended`)
+    m_lastMenu = menulayout::asSet(m_registry.build(m_last), m_menuLayout, m_menuHidden, view.value(QStringLiteral("extended")).toBool());
+    return toVariantList(m_lastMenu);
 }
 
-bool FileActions::trigger(const QString &id)
+bool FileActions::trigger(const QString &id, bool shift)
 {
-    return m_registry.trigger(id, m_last);
+    return m_registry.trigger(clickCommand(id, shift), m_last);
+}
+
+QVariantMap FileActions::accessHit(const QString &path, const QString &letter, int highlighted, bool shift) const
+{
+    const QList<MenuEntry> *level = &m_lastMenu;
+    if (!path.isEmpty()) {
+        level = nullptr;
+        for (const MenuEntry &e : m_lastMenu) {
+            if (e.id == path && !e.children.isEmpty())
+                level = &e.children;
+        }
+    }
+    QVariantMap out{{QStringLiteral("kind"), QStringLiteral("nothing")}, {QStringLiteral("row"), -1}};
+    if (!level || letter.isEmpty())
+        return out;
+    const AccessHit hit = erabu::accessHit(*level, highlighted, letter.at(0), shift);
+    static const char *kinds[] = {"nothing", "run", "open", "move"};
+    out.insert(QStringLiteral("kind"), QString::fromLatin1(kinds[hit.kind]));
+    out.insert(QStringLiteral("row"), hit.row);
+    out.insert(QStringLiteral("id"), hit.id);
+    return out;
+}
+
+void FileActions::setMenuLayout(const QStringList &layout)
+{
+    if (m_menuLayout == layout)
+        return;
+    m_menuLayout = layout;
+    emit menuSettingsChanged();
+}
+
+void FileActions::setMenuHidden(const QStringList &hidden)
+{
+    if (m_menuHidden == hidden)
+        return;
+    m_menuHidden = hidden;
+    emit menuSettingsChanged();
+}
+
+void FileActions::setConfirmRecycle(bool on)
+{
+    if (m_confirmRecycle == on)
+        return;
+    m_confirmRecycle = on;
+    emit menuSettingsChanged();
 }
 
 bool FileActions::run(const QString &id, const QVariantMap &view)
@@ -299,43 +477,245 @@ void FileActions::act(const QString &id, const MenuContext &c, const QString &ch
 {
     const QStringList paths = c.paths();
     const QString here = c.items.isEmpty() ? c.folder : QString();
-    if (id == QLatin1String(action::Cut) || id == QLatin1String(action::Copy)) {
-        copy(paths, id == QLatin1String(action::Cut));
-    } else if (id == QLatin1String(action::Paste)) {
+    const auto is = [&id](const char *a) { return id == QLatin1String(a); };
+    if (is(action::Cut) || is(action::Copy)) {
+        copy(paths, is(action::Cut));
+    } else if (is(action::Paste)) {
         paste(c.folder);
-    } else if (id == QLatin1String(action::PasteInto)) {
+    } else if (is(action::PasteInto)) {
         paste(paths.value(0));
-    } else if (id == QLatin1String(action::CopyPath)) {
+    } else if (is(action::PasteShortcut)) {
+        pasteShortcut(c.folder);
+    } else if (is(action::NewFolderIn) || is(action::NewIn)) {
+        // into the folder right-clicked: go there, then make it and rename it in place (Arke ops/create.rs:98-143)
+        const QString dir = paths.value(0);
+        emit viewRequested(QStringLiteral("navigate"), {dir}, {});
+        create(dir, is(action::NewFolderIn) || child == QLatin1String("folder"));
+    } else if (is(action::MoveToNewFolder)) {
+        moveToNewFolder(paths, c.folder);
+    } else if (is(action::CopyToPeer) || is(action::MoveToPeer)) {
+        toPeer(paths, c.peerFolder, c.folder, is(action::MoveToPeer));
+    } else if (is(action::GoToLinkTarget)) {
+        goToLinkTarget(paths.value(0));
+    } else if (is(action::Undo)) {
+        undo();
+    } else if (is(action::Redo)) {
+        redo();
+    } else if (is(action::CopyPath)) {
+        // one path per line (commands.rs copy_paths; Linux writes them plain)
         if (auto *app = qobject_cast<QGuiApplication *>(QCoreApplication::instance()))
             app->clipboard()->setText(paths.isEmpty() ? c.folder : paths.join(QLatin1Char('\n')));
         emit message(tr("已复制路径"), QStringLiteral("success"), false);
-    } else if (id == QLatin1String(action::Trash)) {
-        trash(paths);
-    } else if (id == QLatin1String(action::Delete)) {
+    } else if (is(action::Reveal)) {
+        reveal(paths.isEmpty() ? QStringList{c.folder} : paths, paths.isEmpty());
+    } else if (is(action::Trash)) {
+        if (m_confirmRecycle)
+            emit viewRequested(QStringLiteral("confirmRecycle"), paths, {});
+        else
+            trash(paths);
+    } else if (is(action::Delete)) {
+        // a permanent delete always asks (confirm.rs ask_delete_permanently)
         emit viewRequested(QStringLiteral("confirmDelete"), paths, {});
-    } else if (id == QLatin1String(action::New)) {
-        create(c.folder, child == QLatin1String("folder"));
-    } else if (id == QLatin1String(action::Terminal)) {
+    } else if (is(action::New)) {
+        if (child.startsWith(QLatin1String("template:")))
+            createFromTemplate(c.folder, c.templates.value(child.mid(9).toInt()));
+        else
+            create(c.folder, child == QLatin1String("folder"));
+    } else if (is(action::Terminal)) {
         openTerminal(paths.isEmpty() ? c.folder : paths.constFirst());
-    } else if (id == QLatin1String(action::OpenWith)) {
+    } else if (is(action::OpenWith)) {
         if (child == QLatin1String(action::OpenWithOther))
             openWithOther(paths);
         else
             openWith(child, paths);
-    } else if (id == QLatin1String(action::Commands)) {
+    } else if (is(action::Commands)) {
         bool ok = false;
         const int index = child.toInt(&ok);
         if (ok)
             runCommand(index, c);
-        else
-            emit viewRequested(QStringLiteral("editCommands"), paths, {});
-    } else if (id == QLatin1String(action::Properties)) {
+    } else if (is(action::MoreOptions)) {
+        runMoreOption(child, c);
+    } else if (is(action::Properties)) {
         emit viewRequested(id, paths.isEmpty() ? QStringList{here} : paths, {});
+    } else if (is(action::TogglePin) || is(action::TogglePinFile)) {
+        emit viewRequested(QStringLiteral("togglePin"), paths.isEmpty() ? QStringList{c.folder} : paths,
+                           c.pinned ? QStringLiteral("remove") : QStringLiteral("add"));
+    } else if (is(action::Rename) && paths.size() > 1) {
+        // several: the first is renamed in place and its name goes to all of them (batch_names.rs)
+        beginRename(paths);
+        emit viewRequested(QStringLiteral("rename"), paths, {});
+    } else if (is(action::View)) {
+        // Arke's view names to the view's own: 详细信息 is its list, 图标 its grid
+        emit viewRequested(id, paths, child == QLatin1String("details") ? QStringLiteral("list")
+                                      : child == QLatin1String("icons") ? QStringLiteral("grid") : child);
     } else {
-        // open, openNewTab, rename, selectAll, invertSelection, sortBy, showHidden, and extension actions the
-        // view knows; extension actions with their own run never reach here
+        // open, openNewTab, rename, renameMany, selectAll, invertSelection, sortBy, refresh, showHidden,
+        // searchInFolder, openNewWindow, openInSplit, openFileLocation(NewTab), and extension actions the view knows;
+        // extension actions with their own run never reach here
         emit viewRequested(id, paths, child);
     }
+}
+
+void FileActions::toPeer(const QStringList &paths, const QString &peer, const QString &here, bool move)
+{
+    if (paths.isEmpty() || peer.isEmpty())
+        return;
+    // both panes on one folder: nothing to copy or move there (ops.same_folder)
+    if (QDir::cleanPath(peer) == QDir::cleanPath(here)) {
+        emit message(tr("两个窗格是同一个文件夹"), QStringLiteral("info"), false);
+        return;
+    }
+    transfer(paths, peer, move);
+}
+
+void FileActions::pasteShortcut(const QString &folder)
+{
+    auto *app = qobject_cast<QGuiApplication *>(QCoreApplication::instance());
+    if (!app || folder.isEmpty())
+        return;
+    makeLinks(decodeClipboardFiles(app->clipboard()->mimeData()).paths, folder, tr("粘贴快捷方式"));
+}
+
+void FileActions::makeLinks(const QStringList &paths, const QString &folder, const QString &title)
+{
+    if (paths.isEmpty())
+        return;
+    QStringList made;
+    QList<UndoOp> undo;
+    for (const QString &src : paths) {
+        const QString target = QFileInfo(src).absoluteFilePath();
+        // dnd.link_name "%{name} 的链接", "(2)" after it when taken (links.rs link_path); a "/" would make a folder
+        const QString name = QFileInfo(src).fileName().isEmpty() ? QStringLiteral("root") : QFileInfo(src).fileName();
+        const QString base = tr("%1 的链接").arg(name).replace(QLatin1Char('/'), QLatin1Char('-'));
+        QString path = folder + QLatin1Char('/') + base;
+        for (int n = 2; QFileInfo(path).exists() || QFileInfo(path).isSymLink(); ++n)
+            path = folder + QLatin1Char('/') + QStringLiteral("%1 (%2)").arg(base).arg(n);
+        if (!QFile::link(target, path)) {
+            emit message(tr("无法创建快捷方式：%1").arg(path), QStringLiteral("error"), false);
+            break;
+        }
+        made.append(QFileInfo(path).fileName());
+        undo.append({UndoOp::Remove, path, {}, {}});
+    }
+    if (!made.isEmpty()) {
+        m_history.push(tr("新建文件"), undo, true, title);
+        emit undoChanged();
+        emit changed({folder}, made, false);
+    }
+}
+
+QVariantMap FileActions::dropDecision(const QStringList &paths, const QString &target, const QVariantMap &drag) const
+{
+    using namespace drop;
+    Input in;
+    const QString kind = drag.value(QStringLiteral("target"), QStringLiteral("folder")).toString();
+    in.target = kind == QLatin1String("trash") ? Target::Trash : kind == QLatin1String("program") ? Target::Program
+              : kind == QLatin1String("folder") ? Target::Folder : Target::Nothing;
+    const int mods = drag.value(QStringLiteral("modifiers")).toInt();
+    in.keys = {bool(mods & Qt::ControlModifier), bool(mods & Qt::ShiftModifier), bool(mods & Qt::AltModifier)};
+    in.button = drag.value(QStringLiteral("right")).toBool() ? Button::Right : Button::Left;
+    in.dragDefault = drag.value(QStringLiteral("dragDefault")).toString() == QLatin1String("copy") ? DragDefault::Copy : DragDefault::Explorer;
+    if (drag.value(QStringLiteral("onlyCopy")).toBool())
+        in.allowed = {true, false, false};
+    const QString dest = QFileInfo(target).absoluteFilePath();
+    in.here = !paths.isEmpty() && std::all_of(paths.cbegin(), paths.cend(), [&](const QString &p) { return parentOf(p) == dest; });
+    in.useful = std::none_of(paths.cbegin(), paths.cend(), [&](const QString &p) {
+        return dest == p || dest.startsWith(p + QLatin1Char('/'));
+    });
+    in.sameVolume = in.target != Target::Folder || paths.isEmpty()
+                 || std::all_of(paths.cbegin(), paths.cend(), [&](const QString &p) { return FileOpsQueue::driveOf(p) == FileOpsQueue::driveOf(dest); });
+    const Decision d = decide(in);
+    static const char *ops[] = {"nothing", "transfer", "ask", "recycle", "delete", "openWith"};
+    static const char *transfers[] = {"move", "copy", "link"};
+    QString text;
+    const QString name = QFileInfo(dest).fileName().isEmpty() ? dest : QFileInfo(dest).fileName();
+    if (d.label == QLatin1String("menu_move")) text = tr("移动到“%1”").arg(name);
+    else if (d.label == QLatin1String("menu_copy")) text = tr("复制到“%1”").arg(name);
+    else if (d.label == QLatin1String("menu_shortcut")) text = tr("在当前位置创建快捷方式");
+    else if (d.label == QLatin1String("will_ask")) text = tr("松开后选择要执行的操作");
+    else if (d.label == QLatin1String("recycle")) text = tr("移到回收站");
+    else if (d.label == QLatin1String("purge")) text = tr("永久删除");
+    else if (d.label == QLatin1String("open_with")) text = tr("用“%1”打开").arg(name);
+    else if (d.label == QLatin1String("no_target")) text = tr("拖到文件夹上");
+    QVariantList offers;
+    for (const QString &o : d.offers) {
+        QString t = o == QLatin1String("move") ? tr("移动到“%1”").arg(name) : o == QLatin1String("copy") ? tr("复制到“%1”").arg(name)
+                  : o == QLatin1String("link") ? tr("在当前位置创建快捷方式") : o == QLatin1String("recycle") ? tr("移到回收站") : tr("永久删除");
+        offers.append(QVariantMap{{QStringLiteral("id"), o}, {QStringLiteral("text"), t}});
+    }
+    return {{QStringLiteral("op"), QString::fromLatin1(ops[int(d.op)])},
+            {QStringLiteral("transfer"), QString::fromLatin1(transfers[int(d.transfer)])},
+            {QStringLiteral("offers"), offers},
+            {QStringLiteral("accepts"), d.accepts},
+            {QStringLiteral("keysHint"), d.keysMatter ? keysHint(in.target) : QString()},
+            {QStringLiteral("text"), text}};
+}
+
+int FileActions::keyboardModifiers() const
+{
+    return int(QGuiApplication::queryKeyboardModifiers());
+}
+
+void FileActions::drop(const QStringList &paths, const QString &target, const QString &how)
+{
+    if (paths.isEmpty() || target.isEmpty())
+        return;
+    if (how == QLatin1String("move") || how == QLatin1String("copy")) {
+        // the folder the items are in: a copy beside them, as the Ctrl drag there (Ctrl drag "a (2).txt")
+        transfer(paths, target, how == QLatin1String("move"));
+    } else if (how == QLatin1String("link")) {
+        makeLinks(paths, target, tr("在当前位置创建快捷方式"));
+    } else if (how == QLatin1String("recycle")) {
+        trash(paths);
+    } else if (how == QLatin1String("delete")) {
+        emit viewRequested(QStringLiteral("confirmDelete"), paths, {});
+    }
+}
+
+void FileActions::reveal(const QStringList &paths, bool folders)
+{
+    if (paths.isEmpty())
+        return;
+    if (m_reveal) {
+        m_reveal(paths, folders);
+        return;
+    }
+    // the desktop's file manager (org.freedesktop.FileManager1: ShowItems selects them in their folder, ShowFolders
+    // opens them), as Arke's Linux file_manager.rs does
+    QStringList uris;
+    for (const QString &p : paths)
+        uris.append(QUrl::fromLocalFile(p).toString());
+    QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.FileManager1"), QStringLiteral("/org/freedesktop/FileManager1"),
+                                                    QStringLiteral("org.freedesktop.FileManager1"),
+                                                    folders ? QStringLiteral("ShowFolders") : QStringLiteral("ShowItems"));
+    m << uris << QString();
+    if (!QDBusConnection::sessionBus().send(m))
+        emit message(tr("无法打开文件管理器"), QStringLiteral("error"), false);
+}
+
+void FileActions::beginRename(const QStringList &paths)
+{
+    m_renameBatch = paths;
+}
+
+QStringList FileActions::batchNames(const QStringList &paths, const QString &typed) const
+{
+    if (paths.isEmpty())
+        return {};
+    const QString folder = parentOf(paths.constFirst());
+    QList<QPair<QString, bool>> items;
+    for (const QString &p : paths) {
+        const QFileInfo fi(p);
+        items.append({fi.fileName(), fi.isDir() && !fi.isSymLink()});
+    }
+    // the typed name without the extension the first item keeps (the box selects the stem)
+    QString stem = typed.trimmed();
+    const QString first = items.constFirst().first;
+    const qsizetype dot = first.lastIndexOf(QLatin1Char('.'));
+    if (!items.constFirst().second && dot > 0 && stem.endsWith(first.mid(dot), Qt::CaseInsensitive) && stem.size() > first.size() - dot)
+        stem.chop(first.size() - dot);
+    QStringList others = QDir(folder).entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
+    return arkeBatchNames(stem, items, others);
 }
 
 void FileActions::copy(const QStringList &paths, bool cut)
@@ -354,11 +734,45 @@ void FileActions::paste(const QString &folder)
     if (!app || folder.isEmpty())
         return;
     const ClipboardFiles files = decodeClipboardFiles(app->clipboard()->mimeData());
-    if (files.paths.isEmpty())
+    if (files.paths.isEmpty()) {
+        pasteData(folder, app->clipboard()->mimeData());
         return;
+    }
     transfer(files.paths, folder, files.cut);
     if (files.cut)
         app->clipboard()->clear(); // a cut is pasted once, as in Dolphin
+}
+
+// no files, but a picture or text: a new .png or UTF-8 .txt here named after the date and time, selected, and made
+// like a new file so Ctrl+Z removes it (Arke ops/clipboard.rs:236-243, 365-440 paste_data_as_file; paste_data.rs)
+bool FileActions::pasteData(const QString &folder, const QMimeData *data)
+{
+    if (!data || folder.isEmpty() || !offersPasteData(data->formats()))
+        return false;
+    const auto pasted = readPasteData(data->formats(), [data](const QString &f) { return data->data(f); });
+    if (!pasted)
+        return false;
+    QSet<QString> existing;
+    const QStringList names = QDir(folder).entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
+    for (const QString &n : names)
+        existing.insert(n.toLower());
+    // ops.pasted_name (locales/operations.yml:2641)
+    const QString name = pastedFileName(tr("粘贴"), QDateTime::currentDateTime(), pasted->ext, existing);
+    const QString path = folder + QLatin1Char('/') + name;
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+        emit message(tr("新建文件 失败: %1 (%2)").arg(name, f.errorString()), QStringLiteral("error"), false);
+        return false;
+    }
+    const bool written = f.write(pasted->bytes) == pasted->bytes.size();
+    f.close();
+    // the empty file stays when its bytes can't be written, and Ctrl+Z still removes it
+    m_history.push(tr("新建文件"), {{UndoOp::Remove, path, {}, {}}}, true, tr("新建文件"));
+    emit undoChanged();
+    emit changed({folder}, {name}, false);
+    if (!written)
+        emit message(tr("新建文件 失败: %1 (%2)").arg(name, f.errorString()), QStringLiteral("error"), false);
+    return written;
 }
 
 void FileActions::transfer(const QStringList &paths, const QString &folder, bool move)
@@ -376,11 +790,30 @@ void FileActions::transfer(const QStringList &paths, const QString &folder, bool
     }
     const QString title = move ? tr("移动 %n 项到 %1", nullptr, int(paths.size())).arg(QFileInfo(folder).fileName())
                                : tr("复制 %n 项到 %1", nullptr, int(paths.size())).arg(QFileInfo(folder).fileName());
-    start({move ? JobKind::Move : JobKind::Copy, paths, folder, {}}, title, move ? QStringLiteral("arrow-right") : QStringLiteral("copy"));
+    JobSpec spec{move ? JobKind::Move : JobKind::Copy, paths, folder, {}};
+    spec.settleFirst = true; // every name taken there in one question, before anything runs (conflicts.rs)
+    start(spec, title, move ? QStringLiteral("arrow-right") : QStringLiteral("copy"));
 }
 
 void FileActions::rename(const QString &path, const QString &newName)
 {
+    const QStringList batch = std::exchange(m_renameBatch, {});
+    if (batch.size() > 1 && batch.contains(path) && !newName.trimmed().isEmpty() && !newName.contains(QLatin1Char('/'))) {
+        const QStringList names = batchNames(batch, newName);
+        QStringList sources, targets;
+        for (qsizetype i = 0; i < batch.size() && i < names.size(); ++i) {
+            if (QFileInfo(batch.at(i)).fileName() == names.at(i))
+                continue;
+            sources.append(batch.at(i));
+            targets.append(parentOf(batch.at(i)) + QLatin1Char('/') + names.at(i));
+        }
+        if (!sources.isEmpty()) {
+            JobSpec spec{JobKind::RenameMany, sources, {}, {}};
+            spec.targets = targets;
+            start(spec, tr("重命名 %n 项", nullptr, int(sources.size())), QStringLiteral("pencil"));
+        }
+        return;
+    }
     const QString name = newName.trimmed();
     if (path.isEmpty() || name.isEmpty() || name == QFileInfo(path).fileName())
         return;
@@ -390,10 +823,85 @@ void FileActions::rename(const QString &path, const QString &newName)
     }
     if (name.contains(QLatin1Char('/')) || name == QLatin1String(".") || name == QLatin1String("..")) {
         emit message(tr("名称里不能有 “/”"), QStringLiteral("error"), false);
+        emit viewRequested(QStringLiteral("renameAgain"), {path}, name); // rename.rs RenameAgain: the text stays
         return;
     }
-    start({JobKind::Rename, {path}, parentOf(path) + QLatin1Char('/') + name, {}},
-          tr("重命名为 %1").arg(name), QStringLiteral("pencil"));
+    // ops/rename.rs commit_rename_inner: a file's extension changed asks first (settings warn_extension_change)
+    if (m_warnExt && !QFileInfo(path).isDir() && extensionChanged(QFileInfo(path).fileName(), name)) {
+        emit viewRequested(QStringLiteral("confirmRenameExt"), {path}, name);
+        return;
+    }
+    renameChecked(path, name);
+}
+
+void FileActions::renameAgreed(const QString &path, const QString &newName)
+{
+    const QString name = newName.trimmed();
+    if (path.isEmpty() || name.isEmpty() || name.contains(QLatin1Char('/')))
+        return;
+    renameChecked(path, name);
+}
+
+void FileActions::renameChecked(const QString &path, const QString &name)
+{
+    const QString target = parentOf(path) + QLatin1Char('/') + name;
+    const QFileInfo item(path), existing(target);
+    // ops/taken_name.rs instead(): another item has the name (not the item itself spelled otherwise)
+    if (existing.exists() && existing.canonicalFilePath() != item.canonicalFilePath()) {
+        if (item.isDir() && !item.isSymLink()) {
+            if (existing.isDir() && !existing.isSymLink()) {
+                emit viewRequested(QStringLiteral("confirmRenameMerge"), {path, name}, existing.fileName());
+            } else {
+                emit message(tr("无法重命名: 已有 “%1”").arg(name), QStringLiteral("error"), false);
+                emit viewRequested(QStringLiteral("renameAgain"), {path}, name);
+            }
+            return;
+        }
+        if (existing.isDir()) {
+            emit message(tr("无法重命名: 已有 “%1”").arg(name), QStringLiteral("error"), false);
+            emit viewRequested(QStringLiteral("renameAgain"), {path}, name);
+            return;
+        }
+        emit viewRequested(QStringLiteral("confirmRenameTaken"), {path, name}, QFileInfo(freeName(target)).fileName());
+        return;
+    }
+    start({JobKind::Rename, {path}, target, {}}, tr("重命名为 %1").arg(name), QStringLiteral("pencil"));
+}
+
+void FileActions::mergeInto(const QString &path, const QString &name)
+{
+    const QString into = parentOf(path) + QLatin1Char('/') + name;
+    if (!QFileInfo(path).isDir() || !QFileInfo(into).isDir() || name.contains(QLatin1Char('/')))
+        return;
+    QStringList inside;
+    for (const QFileInfo &fi : QDir(path).entryInfoList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot))
+        inside.append(fi.absoluteFilePath());
+    if (inside.isEmpty()) {
+        QDir().rmdir(path);
+        emit changed({parentOf(path)}, {name}, false);
+        return;
+    }
+    const quint64 id = start({JobKind::Move, inside, into, {}}, tr("合并到 %1").arg(name), QStringLiteral("folder-input"));
+    if (id)
+        m_removeWhenEmpty.insert(id, path);
+}
+
+bool FileActions::extensionChanged(const QString &oldName, const QString &newName)
+{
+    const auto ext = [](const QString &n) {
+        const qsizetype dot = n.lastIndexOf(QLatin1Char('.'));
+        return dot > 0 ? n.mid(dot + 1).toLower() : QString();
+    };
+    const auto has = [](const QString &n) { return n.lastIndexOf(QLatin1Char('.')) > 0; };
+    return has(oldName) != has(newName) || ext(oldName) != ext(newName);
+}
+
+void FileActions::setWarnExtensionChange(bool on)
+{
+    if (m_warnExt == on)
+        return;
+    m_warnExt = on;
+    emit menuSettingsChanged();
 }
 
 void FileActions::trash(const QStringList &paths)
@@ -418,9 +926,41 @@ void FileActions::create(const QString &folder, bool folderNotFile)
         m_archiveEdit.create(folder, folderNotFile);
         return;
     }
-    const QString name = folderNotFile ? tr("新建文件夹") : tr("新建文本文件.txt");
+    // Arke's names: ops.new_folder_name, ops.new_text_file_name (locales/operations.yml:2605, 2623)
+    const QString name = folderNotFile ? tr("新建文件夹") : tr("新建文本文档") + QStringLiteral(".txt");
     start({folderNotFile ? JobKind::Mkdir : JobKind::Touch, {}, folder + QLatin1Char('/') + name, {}},
           folderNotFile ? tr("新建文件夹") : tr("新建文件"), QStringLiteral("folder-plus"));
+}
+
+void FileActions::createFromTemplate(const QString &folder, const QString &templ)
+{
+    if (templ.isEmpty())
+        return;
+    // a template's new file is named as the template (Arke platform linux/templates.rs: item_name = its stem)
+    start({JobKind::Touch, {templ}, folder + QLatin1Char('/') + QFileInfo(templ).fileName(), {}}, tr("新建文件"),
+          QStringLiteral("folder-plus"));
+}
+
+void FileActions::moveToNewFolder(const QStringList &paths, const QString &folder)
+{
+    if (paths.isEmpty() || folder.isEmpty())
+        return;
+    // Arke ops/create.rs:199-275: a free "新建文件夹" beside the items, the items moved in, the folder selected and renamed
+    JobSpec spec{JobKind::Move, paths, folder + QLatin1Char('/') + tr("新建文件夹"), {}};
+    spec.makeTarget = true;
+    start(spec, tr("移到新文件夹"), QStringLiteral("folder"));
+}
+
+void FileActions::goToLinkTarget(const QString &link)
+{
+    const QFileInfo fi(link);
+    const QString target = fi.symLinkTarget();
+    if (target.isEmpty()) {
+        emit message(tr("无法读取此链接指向的位置：%1").arg(link), QStringLiteral("error"), false);
+        return;
+    }
+    // Arke opens the folder that holds the target and selects it (AppEvent::RevealPath)
+    emit viewRequested(QStringLiteral("reveal"), {target}, {});
 }
 
 bool FileActions::launch(const QStringList &argv, const QString &wd)
@@ -492,18 +1032,23 @@ void FileActions::openTerminal(const QString &folder)
 }
 
 quint64 FileActions::start(const JobSpec &spec, const QString &title, const QString &icon, Origin origin,
-                           const QString &baseText)
+                           const QString &baseText, const QString &baseVerb)
 {
     m_lastSpec = spec;
     const quint64 id = m_nextId++;
     auto *r = new Running;
-    r->job = new FileJob(spec, this);
+    r->spec = spec;
+    // an undo or redo puts items back where the user had them: nothing is asked, what is in the way is kept beside
+    if (origin != Origin::Do)
+        r->spec.decidedAll = true;
+    r->job = new FileJob(r->spec, this);
     r->origin = origin;
     r->baseText = baseText;
+    r->verb = baseVerb.isEmpty() ? verbFor(spec.kind) : baseVerb;
     r->row.id = id;
     r->row.title = title;
     r->row.iconName = icon;
-    r->clock.start();
+    r->row.state = QStringLiteral("queued");
     switch (spec.kind) {
     case JobKind::Copy:
     case JobKind::Move:
@@ -541,24 +1086,60 @@ quint64 FileActions::start(const JobSpec &spec, const QString &title, const QStr
     m_running.insert(id, r);
     connect(r->job, &FileJob::progressed, this, [this, id](const JobProgress &p) { progressed(id, p); });
     connect(r->job, &FileJob::finished, this, [this, id](const JobResult &res) { finished(id, res); });
-    connect(r->job, &FileJob::conflictAsked, this, [this, id](const QString &s, const QString &t) {
-        m_questions.append({id, s, t});
-        if (m_questions.size() == 1)
-            emit conflictChanged();
+    connect(r->job, &FileJob::checking, this, [this, id] {
+        if (Running *r = m_running.value(id)) {
+            r->row.state = QStringLiteral("checking");
+            r->row.detail = tr("正在检查名称…");
+            if (r->shown)
+                m_jobs.update(r->row);
+        }
+    });
+    connect(r->job, &FileJob::conflictsFound, this, [this, id](const QList<Conflict> &found) {
+        Running *r = m_running.value(id);
+        if (!r)
+            return;
+        r->row.state = QStringLiteral("asking");
+        r->row.detail = tr("等待你的选择");
+        showRow(id);
+        m_conflicts.ask(id, r->spec.target, found);
     });
     // a job that takes longer than a moment shows in the panel
-    QTimer::singleShot(400, this, [this, id] {
-        Running *r = m_running.value(id);
-        if (!r || r->shown)
-            return;
-        r->shown = true;
-        m_jobs.add(r->row);
-        emit jobsChanged();
-    });
-    r->job->start();
+    QTimer::singleShot(400, this, [this, id] { showRow(id); });
+    // its turn in the queue (op_queue.rs): at once unless a job in its way runs
+    r->ticket = m_queue.enter(r->spec);
+    m_tickets.insert(r->ticket, id);
+    if (!r->started && m_running.contains(id)) {
+        const int place = m_queue.place(r->ticket);
+        r->row.detail = place > 0 ? tr("排队中（第 %1 / %2）").arg(place).arg(m_queue.waitingCount()) : tr("排队中");
+    }
     return id;
 }
 
+void FileActions::run(quint64 id)
+{
+    Running *r = m_running.value(id);
+    if (!r || r->started)
+        return;
+    r->started = true;
+    r->row.state = QStringLiteral("running");
+    r->row.detail.clear();
+    if (r->shown)
+        m_jobs.update(r->row);
+    r->job->start();
+}
+
+void FileActions::showRow(quint64 id)
+{
+    Running *r = m_running.value(id);
+    if (!r || r->shown)
+        return;
+    r->shown = true;
+    m_jobs.add(r->row);
+    emit jobsChanged();
+}
+
+// a running row's line, in the operation center's words (op_center.rs, operations.yml ops.state_*): 已完成 N% or
+// 已处理 N 项, then the speed (每秒 12 MB or 每秒 N 项) and, past the first moments, 剩余约 …
 void FileActions::progressed(quint64 id, const JobProgress &p)
 {
     Running *r = m_running.value(id);
@@ -566,22 +1147,26 @@ void FileActions::progressed(quint64 id, const JobProgress &p)
         return;
     r->row.progress = p.bytesTotal > 0 ? double(p.bytesDone) / double(p.bytesTotal)
                     : p.itemsTotal > 0 ? double(p.itemsDone) / double(p.itemsTotal) : -1;
-    QString detail;
-    if (p.bytesTotal > 0) {
-        detail = sizeText(p.bytesDone) + QStringLiteral(" / ") + sizeText(p.bytesTotal);
-        const qint64 ms = r->clock.elapsed();
-        if (ms > 500 && p.bytesDone > 0) {
-            const double perSec = double(p.bytesDone) * 1000.0 / double(ms);
-            detail += QStringLiteral(" · ") + sizeText(qint64(perSec)) + QStringLiteral("/s");
-            if (perSec > 0 && p.bytesDone < p.bytesTotal)
-                detail += tr(" · 剩余 %1 秒").arg(qint64(double(p.bytesTotal - p.bytesDone) / perSec) + 1);
+    if (r->row.state == QLatin1String("paused"))
+        return;
+    QStringList parts;
+    if (r->row.progress >= 0)
+        parts.append(tr("已完成 %1%").arg(std::min(99, int(r->row.progress * 100))));
+    else
+        parts.append(tr("已处理 %1 项").arg(p.itemsDone));
+    const qint64 ms = r->clock.elapsed();
+    if (ms > 500) {
+        const double perSec = p.bytesTotal > 0 ? double(p.bytesDone) * 1000.0 / double(ms) : double(p.itemsDone) * 1000.0 / double(ms);
+        if (perSec > 0) {
+            parts.append(p.bytesTotal > 0 ? tr("每秒 %1").arg(sizeText(qint64(perSec))) : tr("每秒 %1 项").arg(qint64(perSec)));
+            // estimated only past 3 % and 3 s (op_center.rs ETA_MIN_FRACTION, ETA_MIN_ELAPSED)
+            if (r->row.progress >= 0.03 && ms >= 3000 && r->row.progress < 1) {
+                const qint64 left = qint64(double(ms) * (1.0 - r->row.progress) / r->row.progress);
+                parts.append(tr("剩余约 %1").arg(durationText(left)));
+            }
         }
-    } else if (p.itemsTotal > 0) {
-        detail = QStringLiteral("%1 / %2").arg(p.itemsDone).arg(p.itemsTotal);
     }
-    if (!p.current.isEmpty())
-        detail += QStringLiteral(" · ") + QFileInfo(p.current).fileName();
-    r->row.detail = detail;
+    r->row.detail = parts.join(QStringLiteral(" · "));
     if (r->shown)
         m_jobs.update(r->row);
 }
@@ -591,26 +1176,24 @@ void FileActions::finished(quint64 id, const JobResult &res)
     Running *r = m_running.take(id);
     if (!r)
         return;
-    const JobSpec spec = r->job->spec();
+    const JobSpec spec = r->spec;
     r->job->deleteLater();
-    const bool hadQuestion = !m_questions.isEmpty() && m_questions.constFirst().job == id;
-    m_questions.removeIf([id](const Question &q) { return q.job == id; });
-    if (hadQuestion)
-        emit conflictChanged();
+    m_tickets.remove(r->ticket);
+    m_queue.leave(r->ticket);
+    m_conflicts.drop(id);
+    if (const QString merged = m_removeWhenEmpty.take(id); !merged.isEmpty())
+        QDir().rmdir(merged); // ops/taken_name.rs: the folder goes once nothing is left in it
 
     // a job (or a redo) goes on the undo stack, an undo on the redo stack; a new job ends what could be redone
+    // (undo.rs push: `fresh` is anything but a redo)
     const bool undoable = !res.undo.isEmpty() && r->origin != Origin::Undo;
+    bool redoable = false;
     if (undoable) {
-        m_undo.append({r->origin == Origin::Redo ? r->baseText : r->row.title, res.undo, id});
-        while (m_undo.size() > 50)
-            m_undo.removeFirst();
-        if (r->origin == Origin::Do)
-            m_redo.clear();
+        m_history.push(r->verb, res.undo, r->origin == Origin::Do, r->origin == Origin::Redo ? r->baseText : r->row.title, id);
         emit undoChanged();
     } else if (r->origin == Origin::Undo && !res.undo.isEmpty()) {
-        m_redo.append({r->baseText, res.undo, id});
-        while (m_redo.size() > 50)
-            m_redo.removeFirst();
+        m_history.pushRedo(r->verb, res.undo, r->baseText, id);
+        redoable = true;
         emit undoChanged();
     }
 
@@ -618,7 +1201,10 @@ void FileActions::finished(quint64 id, const JobResult &res)
     QStringList select;
     for (const QString &p : res.created)
         select.append(QFileInfo(p).fileName());
-    const bool renameFirst = (spec.kind == JobKind::Mkdir || spec.kind == JobKind::Touch) && !res.created.isEmpty();
+    // a new folder or file, and the folder items were moved into, are renamed in place
+    const bool renameFirst = (spec.kind == JobKind::Mkdir || spec.kind == JobKind::Touch || spec.makeTarget) && !res.created.isEmpty();
+    if (spec.makeTarget && !res.created.isEmpty())
+        select = {QFileInfo(res.created.constFirst()).fileName()};
     emit changed(r->folders, select, renameFirst);
 
     QString text;
@@ -641,22 +1227,43 @@ void FileActions::finished(quint64 id, const JobResult &res)
     }
     if (!res.noTrash.isEmpty())
         emit viewRequested(QStringLiteral("confirmDeleteNoTrash"), res.noTrash, {});
+    // the system refused a name typed in the box: the box comes back with it (ops/rename.rs:36-57 RenameAgain, #2150)
+    if (spec.kind == JobKind::Rename && r->origin == Origin::Do && !res.errors.isEmpty() && !spec.sources.isEmpty())
+        emit viewRequested(QStringLiteral("renameAgain"), {spec.sources.constFirst()}, QFileInfo(spec.target).fileName());
 
     if (r->shown) {
-        r->row.state = res.errors.isEmpty() ? QStringLiteral("done") : QStringLiteral("failed");
+        // the finished row stays in the list (op_center.rs: its result kept for later) until 清除已完成
+        r->row.state = !res.errors.isEmpty() ? QStringLiteral("failed") : res.cancelled ? QStringLiteral("cancelled") : QStringLiteral("done");
         r->row.progress = 1;
         r->row.canUndo = undoable;
-        if (res.cancelled)
-            r->row.detail = tr("已取消");
-        else if (!res.errors.isEmpty())
-            r->row.detail = res.errors.constFirst().message;
-        m_jobs.update(r->row);
-        if (res.errors.isEmpty()) {
-            QTimer::singleShot(6000, this, [this, id] {
-                m_jobs.remove(id);
-                emit jobsChanged();
-            });
+        r->row.canRedo = redoable;
+        const int items = spec.kind == JobKind::Undo ? int(spec.undo.size()) : std::max<int>(1, int(spec.sources.size()));
+        const QString took = durationText(r->clock.elapsed());
+        if (res.cancelled) {
+            r->row.detail = tr("已取消 · 已完成 %1 项").arg(std::max(0, items - int(res.errors.size())));
+        } else if (!res.errors.isEmpty()) {
+            r->row.detail = tr("失败：%1").arg(res.errors.constFirst().message);
+            r->row.canRetry = spec.kind == JobKind::Copy || spec.kind == JobKind::Move || spec.kind == JobKind::Trash
+                              || spec.kind == JobKind::Delete;
+            QVariantList failures;
+            QStringList failed;
+            for (const JobError &e : res.errors) {
+                failures.append(QVariantMap{{QStringLiteral("name"), QFileInfo(e.path).fileName()}, {QStringLiteral("reason"), e.message}});
+                if (spec.sources.contains(e.path))
+                    failed.append(e.path);
+            }
+            r->row.failures = failures;
+            if (r->row.canRetry) {
+                JobSpec again = spec;
+                if (!failed.isEmpty())
+                    again.sources = failed;
+                m_failedSpecs.insert(id, again);
+            }
+        } else {
+            r->row.detail = tr("已完成 · %1 项 · %2").arg(items).arg(took);
         }
+        m_jobs.update(r->row);
+        m_jobs.trimFinished(20);
         emit jobsChanged();
     } else if (!text.isEmpty()) {
         emit message(text, kind, undoable);
@@ -664,29 +1271,40 @@ void FileActions::finished(quint64 id, const JobResult &res)
     delete r;
 }
 
-void FileActions::replay(const Undo &u, Origin origin)
+void FileActions::replay(const UndoStack::Entry &e, Origin origin)
 {
     const bool redo = origin == Origin::Redo;
-    start({JobKind::Undo, {}, {}, u.ops}, (redo ? tr("重做%1") : tr("撤销%1")).arg(u.text),
-          redo ? QStringLiteral("redo-2") : QStringLiteral("undo-2"), origin, u.text);
+    start({JobKind::Undo, {}, {}, e.ops}, (redo ? tr("重做“%1”") : tr("撤销“%1”")).arg(e.verb),
+          redo ? QStringLiteral("redo-2") : QStringLiteral("undo-2"), origin, e.title, e.verb);
 }
 
+// Ctrl+Z: the last operation, from any pane (undo.rs undo_file_op): a blocked one says so and undoes nothing older
 void FileActions::undo()
 {
-    if (m_undo.isEmpty())
+    UndoStack::Entry e;
+    switch (m_history.takeLast(&e)) {
+    case UndoStack::Outcome::Nothing:
+        emit message(UndoStack::nothingToUndo(), QStringLiteral("info"), false);
         return;
-    const Undo u = m_undo.takeLast();
+    case UndoStack::Outcome::Blocked:
+        emit message(UndoStack::blockedText(), QStringLiteral("info"), false);
+        return;
+    case UndoStack::Outcome::Done:
+        break;
+    }
     emit undoChanged();
-    replay(u, Origin::Undo);
+    replay(e, Origin::Undo);
 }
 
 void FileActions::redo()
 {
-    if (m_redo.isEmpty())
+    UndoStack::Entry e;
+    if (!m_history.takeLastRedo(&e)) {
+        emit message(UndoStack::nothingToRedo(), QStringLiteral("info"), false);
         return;
-    const Undo u = m_redo.takeLast();
+    }
     emit undoChanged();
-    replay(u, Origin::Redo);
+    replay(e, Origin::Redo);
 }
 
 namespace {
@@ -875,23 +1493,111 @@ void FileActions::runCommand(int index, const MenuContext &c)
         emit message(tr("无法启动 “%1”: %2").arg(cmd.name, argv.constFirst()), QStringLiteral("error"), false);
 }
 
-void FileActions::answerConflict(const QString &choice, bool all)
+void FileActions::setServiceMenus(ServiceMenus menus, ServiceMenus::Probes probes)
 {
-    if (m_questions.isEmpty())
-        return;
-    const Question q = m_questions.takeFirst();
-    ConflictAnswer a;
-    a.applyToAll = all;
-    a.choice = choice == QLatin1String("keepBoth") ? ConflictChoice::KeepBoth
-             : choice == QLatin1String("overwrite") ? ConflictChoice::Overwrite
-             : choice == QLatin1String("skip") ? ConflictChoice::Skip : ConflictChoice::Cancel;
-    if (Running *r = m_running.value(q.job)) {
-        if (a.choice == ConflictChoice::Cancel)
-            r->job->cancel();
-        else
-            r->job->answer(a);
+    m_services = std::make_unique<ServiceMenus>(std::move(menus));
+    m_serviceProbes = std::move(probes);
+    m_serviceProbesSet = true;
+}
+
+namespace {
+
+// file_actions.rs bus::has_owner / call_says_yes, with the 500 ms Arke allows a menu
+bool busHasOwner(const QString &name)
+{
+    QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.DBus"), QStringLiteral("/org/freedesktop/DBus"),
+                                                    QStringLiteral("org.freedesktop.DBus"), QStringLiteral("NameHasOwner"));
+    m << name;
+    const QDBusMessage r = QDBusConnection::sessionBus().call(m, QDBus::Block, 500);
+    return r.type() == QDBusMessage::ReplyMessage && r.arguments().value(0).toBool();
+}
+
+bool busCallSaysYes(const QString &spec, const QStringList &uris)
+{
+    const QStringList w = spec.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    QString service, path, interface, method;
+    if (w.size() == 4) {
+        service = w[0], path = w[1], interface = w[2], method = w[3];
+    } else if (w.size() == 3 && w[2].contains(QLatin1Char('.'))) {
+        service = w[0], path = w[1];
+        interface = w[2].section(QLatin1Char('.'), 0, -2);
+        method = w[2].section(QLatin1Char('.'), -1);
+    } else {
+        return false;
     }
-    emit conflictChanged();
+    QDBusMessage m = QDBusMessage::createMethodCall(service, path, interface, method);
+    m << uris;
+    const QDBusMessage r = QDBusConnection::sessionBus().call(m, QDBus::Block, 500);
+    return r.type() == QDBusMessage::ReplyMessage && r.arguments().value(0).toBool();
+}
+
+} // namespace
+
+QList<MenuEntry> FileActions::moreEntries(const MenuContext &c) const
+{
+    m_moreLaunches.clear();
+    if (c.picking || c.inArchive || c.folder.startsWith(QLatin1String("recent:")))
+        return {};
+    if (!m_services)
+        m_services = std::make_unique<ServiceMenus>(ServiceMenus::fromEnvironment());
+    if (m_services->isEmpty())
+        return {};
+    QList<ServiceMenus::Item> items;
+    for (const MenuItemInfo &i : c.items)
+        items.append({i.path, i.isDir});
+    static const QMimeDatabase db;
+    const auto types = [](const ServiceMenus::Item &item) {
+        const QMimeType t = item.isDir ? db.mimeTypeForName(QStringLiteral("inode/directory")) : db.mimeTypeForFile(item.path);
+        QStringList lineage{t.name()};
+        lineage += t.allAncestors();
+        return lineage;
+    };
+    ServiceMenus::Probes probes = m_serviceProbes;
+    if (!m_serviceProbesSet)
+        probes = {busHasOwner, busCallSaysYes};
+    const QList<ServiceMenus::Row> rows = m_services->rows(items, c.folder, types, probes);
+    std::function<QList<MenuEntry>(const QList<ServiceMenus::Row> &, const QString &)> convert =
+        [&](const QList<ServiceMenus::Row> &list, const QString &prefix) {
+            QList<MenuEntry> out;
+            int sub = 0;
+            for (const ServiceMenus::Row &r : list) {
+                MenuEntry e;
+                if (r.kind == ServiceMenus::Row::Separator) {
+                    e.separator = true;
+                } else if (r.kind == ServiceMenus::Row::Submenu) {
+                    e.id = prefix + QStringLiteral("s") + QString::number(sub++);
+                    e.text = r.label;
+                    e.children = convert(r.children, e.id + QLatin1Char('/'));
+                } else {
+                    e.id = prefix + QString::number(m_moreLaunches.size());
+                    m_moreLaunches.append(r.launches);
+                    e.text = r.label;
+                    e.icon = QStringLiteral("ellipsis");
+                    e.themeIcon = r.icon;
+                }
+                out.append(e);
+            }
+            return out;
+        };
+    return convert(rows, {});
+}
+
+void FileActions::runMoreOption(const QString &child, const MenuContext &c)
+{
+    bool ok = false;
+    const int index = child.section(QLatin1Char('/'), -1).toInt(&ok);
+    if (c.picking || !ok || index < 0 || index >= m_moreLaunches.size())
+        return;
+    for (const ServiceMenus::Launch &l : m_moreLaunches.at(index)) {
+        QStringList argv = l.argv;
+        if (l.terminal) {
+            const QStringList term = terminalCommand(kdeglobalsFile());
+            if (!term.isEmpty())
+                argv = term + QStringList{QStringLiteral("-e")} + argv;
+        }
+        if (argv.isEmpty() || !launch(argv, l.dir.isEmpty() ? QDir::homePath() : l.dir))
+            emit message(tr("无法启动 %1").arg(argv.value(0)), QStringLiteral("error"), false);
+    }
 }
 
 void FileActions::cancelJob(int row)
@@ -900,6 +1606,17 @@ void FileActions::cancelJob(int row)
         return;
     const quint64 id = m_jobs.at(row).id;
     if (Running *r = m_running.value(id)) {
+        if (!r->started) {
+            // still in the line: it goes without doing anything (op_queue.rs enter, Cancel)
+            JobResult res;
+            res.cancelled = true;
+            finished(id, res);
+            return;
+        }
+        r->row.detail = tr("正在停止…");
+        m_jobs.update(r->row);
+        m_conflicts.drop(id);
+        r->job->settle(false, {});
         r->job->cancel();
         return;
     }
@@ -916,8 +1633,14 @@ void FileActions::pauseJob(int row, bool paused)
     if (row < 0 || row >= m_jobs.rowCount())
         return;
     if (Running *r = m_running.value(m_jobs.at(row).id)) {
+        if (!r->started)
+            return; // Pause is for a job past the queue (op_center.rs can_pause)
         r->job->setPaused(paused);
+        // paused, it holds its items but not its drives: the large transfer behind it may start (op_queue.rs:498-517)
+        m_queue.setJobPaused(r->ticket, paused);
         r->row.state = paused ? QStringLiteral("paused") : QStringLiteral("running");
+        if (paused)
+            r->row.detail = tr("已暂停");
         m_jobs.update(r->row);
     } else if (const auto t = m_tasks.constFind(m_jobs.at(row).id); t != m_tasks.cend()) {
         t->pause(paused);
@@ -961,32 +1684,95 @@ void FileActions::finishTask(quint64 id, bool ok, const QString &detail, const Q
         r.progress = 1;
         r.detail = detail;
         m_jobs.update(r);
-        if (ok)
-            QTimer::singleShot(6000, this, [this, id] {
-                m_jobs.remove(id);
-                emit jobsChanged();
-            });
+        m_jobs.trimFinished(20);
     }
     emit jobsChanged();
     if (!folders.isEmpty())
         emit changed(folders, select, false);
 }
 
+// 撤销 on a finished row: that operation, even when newer ones were done since (undo.rs undo_op)
 void FileActions::undoJob(int row)
 {
     if (row < 0 || row >= m_jobs.rowCount())
         return;
-    const JobsModel::Row j = m_jobs.at(row);
-    m_jobs.remove(j.id);
-    emit jobsChanged();
-    for (qsizetype i = m_undo.size() - 1; i >= 0; --i) {
-        if (m_undo.at(i).job == j.id) {
-            const Undo u = m_undo.takeAt(i);
-            emit undoChanged();
-            replay(u, Origin::Undo);
-            return;
-        }
+    JobsModel::Row j = m_jobs.at(row);
+    const UndoStack::Entry *found = m_history.byJob(j.id);
+    UndoStack::Entry e;
+    if (!found || m_history.take(found->id, &e) != UndoStack::Outcome::Done) {
+        emit message(UndoStack::nothingToUndo(), QStringLiteral("info"), false);
+        return;
     }
+    j.canUndo = false;
+    m_jobs.update(j);
+    emit undoChanged();
+    replay(e, Origin::Undo);
+}
+
+// 重做 on a finished undo (undo.rs redo_op)
+void FileActions::redoJob(int row)
+{
+    if (row < 0 || row >= m_jobs.rowCount())
+        return;
+    JobsModel::Row j = m_jobs.at(row);
+    const UndoStack::Entry *found = m_history.redoByJob(j.id);
+    UndoStack::Entry e;
+    if (!found || !m_history.takeRedo(found->id, &e)) {
+        emit message(UndoStack::nothingToRedo(), QStringLiteral("info"), false);
+        return;
+    }
+    j.canRedo = false;
+    m_jobs.update(j);
+    emit undoChanged();
+    replay(e, Origin::Redo);
+}
+
+void FileActions::retryJob(int row)
+{
+    if (row < 0 || row >= m_jobs.rowCount())
+        return;
+    JobsModel::Row j = m_jobs.at(row);
+    if (!m_failedSpecs.contains(j.id))
+        return;
+    const JobSpec again = m_failedSpecs.take(j.id);
+    j.canRetry = false;
+    m_jobs.update(j);
+    start(again, j.title, j.iconName);
+}
+
+void FileActions::clearFinished()
+{
+    m_jobs.clearFinished();
+    for (auto it = m_failedSpecs.begin(); it != m_failedSpecs.end();) {
+        if (m_jobs.indexOf(it.key()) < 0)
+            it = m_failedSpecs.erase(it);
+        else
+            ++it;
+    }
+    emit jobsChanged();
+}
+
+void FileActions::setQueuePaused(bool paused)
+{
+    if (m_queue.paused() == paused)
+        return;
+    m_queue.setPaused(paused);
+    emit jobsChanged();
+}
+
+bool FileActions::hasFinished() const
+{
+    for (int i = 0; i < m_jobs.rowCount(); ++i) {
+        const QString st = m_jobs.at(i).state;
+        if (st == QLatin1String("done") || st == QLatin1String("failed") || st == QLatin1String("cancelled"))
+            return true;
+    }
+    return false;
+}
+
+int FileActions::runningJobs() const
+{
+    return int(m_running.size() + m_tasks.size());
 }
 
 QVariantMap FileActions::properties(const QStringList &paths)

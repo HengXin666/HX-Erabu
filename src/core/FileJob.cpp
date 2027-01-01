@@ -132,6 +132,9 @@ private:
     // Skip / KeepBoth / Overwrite for target; Cancel stops the job
     ConflictChoice resolve(const QString &source, const QString &target)
     {
+        // settled before the job ran: the answer given, else 保留两者 (conflicts.rs:145-156)
+        if (m_spec.decidedAll)
+            return m_spec.decided.value(target, ConflictChoice::KeepBoth);
         if (m_all)
             return *m_all;
         if (!m_hooks.ask)
@@ -388,8 +391,20 @@ private:
 
     void transfer(bool move)
     {
-        if (!isRealDir(m_spec.target)) {
-            fail(m_spec.target, QStringLiteral("not a folder"));
+        QString target = m_spec.target;
+        if (m_spec.makeTarget) {
+            const QString dir = exists(m_spec.target) ? freeName(m_spec.target) : m_spec.target;
+            if (::mkdir(enc(dir).constData(), 0777) != 0) {
+                fail(dir, errnoText(errno));
+                return;
+            }
+            // undone last: the moves come back first, then the folder (empty by then) goes
+            m_r.undo.append({UndoOp::Remove, dir, {}, {}});
+            m_r.created.append(dir);
+            target = dir;
+        }
+        if (!isRealDir(target)) {
+            fail(target, QStringLiteral("not a folder"));
             return;
         }
         for (const QString &s : m_spec.sources)
@@ -402,7 +417,7 @@ private:
                 fail(s, QStringLiteral("not found"));
                 continue;
             }
-            place(s, m_spec.target, move, true);
+            place(s, target, move, true);
         }
     }
 
@@ -588,7 +603,26 @@ private:
             rc = ::mkdir(enc(path).constData(), 0777);
         } else {
             const int fd = ::open(enc(path).constData(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
-            rc = fd < 0 ? -1 : ::close(fd);
+            rc = fd < 0 ? -1 : 0;
+            // from a template: its bytes (templates are small documents)
+            if (fd >= 0 && !m_spec.sources.isEmpty()) {
+                QFile in(m_spec.sources.constFirst());
+                const QByteArray bytes = in.open(QIODevice::ReadOnly) ? in.readAll() : QByteArray();
+                for (qsizetype done = 0; rc == 0 && done < bytes.size();) {
+                    const ssize_t n = ::write(fd, bytes.constData() + done, size_t(bytes.size() - done));
+                    if (n < 0 && errno != EINTR)
+                        rc = -1;
+                    else if (n > 0)
+                        done += n;
+                }
+            }
+            const int err = errno;
+            if (fd >= 0 && ::close(fd) != 0 && rc == 0)
+                rc = -1;
+            if (rc != 0 && fd >= 0) {
+                ::unlink(enc(path).constData());
+                errno = err;
+            }
         }
         if (rc != 0) {
             fail(path, errnoText(errno));
@@ -793,6 +827,7 @@ FileJob::FileJob(JobSpec spec, QObject *parent) : QObject(parent), m_spec(std::m
 {
     qRegisterMetaType<erabu::JobProgress>();
     qRegisterMetaType<erabu::JobResult>();
+    qRegisterMetaType<QList<erabu::Conflict>>();
 }
 
 FileJob::~FileJob()
@@ -824,7 +859,34 @@ void FileJob::start()
             m_cv.wait(lock, [this] { return m_answered || m_cancel.load(); });
             return m_answered ? m_answer : ConflictAnswer{ConflictChoice::Cancel, false};
         };
-        const JobResult r = runJob(m_spec, hooks);
+        JobSpec spec = m_spec;
+        if (spec.settleFirst && (spec.kind == JobKind::Copy || spec.kind == JobKind::Move) && !spec.makeTarget) {
+            emit checking();
+            const QList<Conflict> found = scanConflicts(spec.sources, spec.target, spec.kind == JobKind::Move, &m_cancel);
+            if (!found.isEmpty() && !m_cancel) {
+                {
+                    std::lock_guard lock(m_mutex);
+                    m_settled = false;
+                }
+                emit conflictsFound(found);
+                std::unique_lock lock(m_mutex);
+                m_cv.wait(lock, [this] { return m_settled || m_cancel.load(); });
+                if (!m_settled || !m_settleOk)
+                    m_cancel = true;
+                spec.decided = m_decided;
+            }
+            spec.decidedAll = true;
+        }
+        if (m_cancel) {
+            JobResult r;
+            r.cancelled = true;
+            QMetaObject::invokeMethod(this, [this, r] {
+                m_running = false;
+                emit finished(r);
+            }, Qt::QueuedConnection);
+            return;
+        }
+        const JobResult r = runJob(spec, hooks);
         QMetaObject::invokeMethod(this, [this, r] {
             m_running = false;
             emit finished(r);
@@ -838,6 +900,15 @@ void FileJob::cancel()
 {
     m_cancel = true;
     std::lock_guard lock(m_mutex);
+    m_cv.notify_all();
+}
+
+void FileJob::settle(bool ok, const QHash<QString, ConflictChoice> &decided)
+{
+    std::lock_guard lock(m_mutex);
+    m_settleOk = ok;
+    m_decided = decided;
+    m_settled = true;
     m_cv.notify_all();
 }
 

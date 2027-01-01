@@ -49,4 +49,62 @@ ClipboardFiles decodeClipboardFiles(const QMimeData *data)
     return out;
 }
 
+namespace {
+// platform linux/clipboard.rs PNG and TEXT_TYPES, in the order read_data tries them
+const QString kPng = QStringLiteral("image/png");
+const QStringList &textTypes()
+{
+    static const QStringList t{QStringLiteral("text/plain;charset=utf-8"), QStringLiteral("UTF8_STRING"), QStringLiteral("text/plain")};
+    return t;
+}
+} // namespace
+
+bool offersPasteData(const QStringList &formats)
+{
+    for (const QString &f : formats) {
+        if (f == kPng || textTypes().contains(f))
+            return true;
+    }
+    return false;
+}
+
+std::optional<PastedData> readPasteData(const QStringList &formats, const std::function<QByteArray(const QString &)> &read)
+{
+    if (formats.contains(kPng)) {
+        const QByteArray png = read(kPng);
+        if (!png.isEmpty())
+            return PastedData{QStringLiteral("png"), trimPng(png)};
+    }
+    for (const QString &t : textTypes()) {
+        if (!formats.contains(t))
+            continue;
+        const QByteArray text = read(t);
+        // find_map: the first type that reads at all, even empty; empty text pastes nothing
+        return text.isEmpty() ? std::nullopt : std::optional<PastedData>(PastedData{QStringLiteral("txt"), QString::fromUtf8(text).toUtf8()});
+    }
+    return std::nullopt;
+}
+
+QByteArray trimPng(QByteArray png)
+{
+    const qsizetype at = png.lastIndexOf("IEND");
+    if (at >= 0)
+        png.truncate(qMin(at + 8, png.size())); // the chunk's name, then its 4-byte checksum
+    return png;
+}
+
+QString pastedFileName(const QString &word, const QDateTime &when, const QString &ext, const QSet<QString> &existingLower)
+{
+    const QString stem = word + QLatin1Char(' ') + when.toString(QStringLiteral("yyyy-MM-dd HHmmss"));
+    const QString first = stem + QLatin1Char('.') + ext;
+    if (!existingLower.contains(first.toLower()))
+        return first;
+    for (int n = 2; n < 100000; ++n) {
+        const QString c = QStringLiteral("%1 (%2).%3").arg(stem).arg(n).arg(ext);
+        if (!existingLower.contains(c.toLower()))
+            return c;
+    }
+    return first;
+}
+
 } // namespace erabu

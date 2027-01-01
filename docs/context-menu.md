@@ -8,7 +8,7 @@ file operations behind it.
 | Layer | Files | What it does |
 |---|---|---|
 | Table | `src/core/MenuRegistry.*` | `MenuAction` rows (id, text, icon (Lucide name, or `themeIcon` / an image path, see below), shortcut, group, order, targets, MIME types, `visible` / `enabled` / `checked` / `children` predicates, `run`). `build(context)` gives the entry tree; `trigger(id, context)` runs one. Qt Core only, tested in `tests/tst_menu.cpp`. |
-| Built-in actions | `src/core/StandardMenu.*` | The file manager's own rows (open, open with, cut / copy / paste, copy path, rename, batch rename, trash, delete, new, terminal, the user's commands, select all / invert, sort, hidden files, properties). Each calls `StandardMenuHooks::run`. |
+| Built-in actions | `src/core/StandardMenu.*` | The file manager's own rows, in the rows, order, groups and words of Arke's menus (Arke `crates/app/src/explorer/menu/build.rs:718-1088`, zh-CN of `crates/app/locales/menus.yml`; the row-by-row table is `arke-parity/files.md` B1 / B2). Each calls `StandardMenuHooks::run`. |
 | Actions | `src/app/FileActions.*` | QML singleton `FileActions`: builds the context of a click, runs the actions, the clipboard, file jobs, conflicts, undo and redo, batch rename, the user's commands, open with, terminal, properties. View-only actions come back as `viewRequested(id, paths, arg)`. |
 | View | `qml/FileUi.qml` | HX-UI-Qt 0.19 `Menu { model }`, the conflict / delete / properties dialogs, `BatchRenameDialog.qml`, `CommandsDialog.qml`, `TaskPanel`, toasts with 撤销, file keys. |
 
@@ -19,8 +19,18 @@ menu component replaces `qml/FileUi.qml`'s `Menu` and nothing else.
 
 `MenuTarget`: `Empty` (empty space; the folder shown is the subject), `File`, `Folder` (one item), `Multi`
 (several). A right click on an unselected row selects it first (DetailList / ThumbnailGrid do this). Groups, in
-order, with a separator between groups that have entries: `Open, OpenWith, Extension, Archive, Clipboard, Edit,
-Create, Tools, Select, View, Properties`.
+order, with a separator between groups that have entries: `Open, Create, View, Tools, Archive, Compress, Go,
+Properties, Extension, Edit`. As in Arke:
+
+- an item: 打开 · 作为文件夹打开 · 在新标签页中打开 | 新建文件夹 · 新建 ▸ (one folder) | 在终端中打开 (one folder) |
+  解压… | 压缩… · 移到新文件夹 | 粘贴 (one folder, something to paste) · 转到链接目标 · 打开方式 ▸ (one file) · 复制路径
+  · 属性 · the user's commands | 剪切 · 复制 · 重命名 · 删除 (Arke's icon row; 删除 trashes, 永久删除 is Shift+Delete only)
+- the empty space: 新建 ▸ (文件夹 | 新建文本文档 and the Templates folder's files) · 粘贴 · 撤销“…” · 重做“…” | 查看 ▸ ·
+  排序方式 ▸ · 刷新 | 复制路径 · 在终端中打开 | 属性
+
+`onEmpty` gives a row another group and order on empty space (复制路径, 在终端中打开, 属性 sit elsewhere there);
+`inMenu = false` keeps an action for keys only (全选, 反选, 显示隐藏文件, 永久删除); `inlineChildren` makes the
+children rows of the menu itself (the user's commands).
 
 ## Icons
 
@@ -87,7 +97,7 @@ void addArchiveActions(erabu::FileActions &actions, ArchiveService &archives)
 
 ## Compressing (`src/app/CompressActions.*`, `qml/CompressDialog.qml`, `src/core/archive/ArchiveWriter.*`)
 
-- Rows in `MenuGroup::Archive` for any selection in a writable folder: 压缩为 zip, 压缩为 7z (only when 7zz is
+- Rows in `MenuGroup::Compress` (after the extract rows, before 移到新文件夹) for any selection in a writable folder: 压缩为 zip, 压缩为 7z (only when 7zz is
   there), 压缩到… (the dialog: name, format, password, 加密文件名 for 7z, 记入密码本, keep both / overwrite when the
   name is taken). The quick rows name the archive after the selection (one item: its name without extension;
   several: the folder) and keep both when that name is taken (`name (2).zip`).
@@ -140,8 +150,8 @@ void addArchiveActions(erabu::FileActions &actions, ArchiveService &archives)
 
 ## The user's commands (`src/core/CustomCommands.*`, `qml/CommandsDialog.qml`)
 
-- 自定义命令 submenu (group Tools): the commands that apply to the click, then 添加命令… / 编辑命令…; the toolbar's
-  settings button opens the same editor. Hidden, and never run, while the window answers another app's file
+- The commands that apply to the click are rows of the menu right after 属性 (`commands/<n>`), as Arke puts custom
+  commands; the toolbar's settings button opens the editor. Hidden, and never run, while the window answers another app's file
   chooser call (`MenuContext::picking`).
 - Kept in `$XDG_CONFIG_HOME/hx-erabu/commands.json`, written atomically:
   `{"commands": [{"name": "大小", "command": "kitty --hold du -sh {files}", "targets": ["file", "multi"],

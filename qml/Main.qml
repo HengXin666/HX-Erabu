@@ -38,13 +38,13 @@ AppWindow {
         if (r === "navigated" && view.item)
             view.item.forceActiveFocus();
     }
-    // files let go on the view: into the folder row under them (i >= 0) or this folder; Shift moves
+    // files let go on the view: into the folder row under them (i >= 0) or this folder
     function dropFiles(i, urls, action) {
         const paths = urls.map(u => decodeURIComponent(u.toString().replace(/^file:\/\//, ""))).filter(p => p.startsWith("/"));
         if (i < 0 && view.item && view.item.draggingOut)
             return; // our own files let go beside themselves
         const target = i >= 0 ? Picker.files.get(i).path : Picker.folder;
-        FileActions.transfer(paths, target, action === Qt.MoveAction);
+        fileUi.dropInto(paths, target); // Arke's drop policy (FileUi.qml)
     }
     function selectForShot(i) { if (view.item) view.item.select(i, 0); }
     // Space: Quick Look on the cursor's item (components/preview/QuickLookWindow.qml); inside an archive the file is
@@ -324,6 +324,7 @@ AppWindow {
             PlacesPane {
                 id: places
                 visible: win.sidebarShown
+                onTrashRequested: fileUi.openTrash()
                 Layout.preferredWidth: 240
                 Layout.fillHeight: true
             }

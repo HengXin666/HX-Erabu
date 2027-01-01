@@ -24,7 +24,7 @@ struct Shot
     bool directory;
     bool preview;
     bool browse = false; // the standalone window (Picker::browse) instead of a portal request
-    const char *ui = nullptr; // FileUi.shot(ui) before the grab: "menu", "rename" or "commands"
+    const char *ui = nullptr; // FileUi.shot(ui) before the grab: "menu", "menuEmpty", "rename" or "commands"
     // a view key pressed before the grab (Ctrl+Shift+<digit>, as Arke binds the views) and the icon size it must give
     int viewKey = 0;
     int expectIcon = 0;
@@ -38,6 +38,7 @@ const Shot kShots[] = {
     {"folder", PickMode::Open, "list", true, false},
     {"browse", PickMode::Open, "list", false, false, true},
     {"browse-menu", PickMode::Open, "list", false, false, true, "menu"},
+    {"browse-menu-empty", PickMode::Open, "list", false, false, true, "menuEmpty"},
     {"browse-rename", PickMode::Open, "list", false, false, true, "rename"},
     {"browse-commands", PickMode::Open, "list", false, false, true, "commands"},
     {"browse-icons-xl", PickMode::Open, "list", false, false, true, nullptr, Qt::Key_1, 192},

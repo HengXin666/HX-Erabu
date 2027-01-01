@@ -3,10 +3,13 @@ add_library(erabucore STATIC
     ArchiveCache.cpp ArchiveCache.h
     ArchiveIndex.cpp ArchiveIndex.h
     BatchRename.cpp BatchRename.h
+    ConflictResolver.cpp ConflictResolver.h Conflicts.h
     CustomCommands.cpp CustomCommands.h
     DesktopFiles.cpp DesktopFiles.h
+    DropPolicy.cpp DropPolicy.h
     FileClipboard.cpp FileClipboard.h
     FileJob.cpp FileJob.h
+    FileOpsQueue.cpp FileOpsQueue.h
     FileFilter.cpp FileFilter.h
     FolderListing.cpp FolderListing.h
     FolderModel.cpp FolderModel.h
@@ -18,6 +21,9 @@ add_library(erabucore STATIC
     HideRules.cpp HideRules.h
     IconTheme.cpp IconTheme.h
     Integration.cpp Integration.h integration.qrc ArchiveDefaults.cpp ArchiveDefaults.h
+    MenuAccess.cpp MenuAccess.h
+    MenuEntries.cpp MenuEntries.h
+    MenuLayout.cpp MenuLayout.h
     MenuRegistry.cpp MenuRegistry.h
     MimeApps.cpp MimeApps.h
     Mounts.cpp Mounts.h
@@ -29,10 +35,13 @@ add_library(erabucore STATIC
     PickRequest.cpp PickRequest.h
     PreviewData.cpp PreviewData.h
     SearchQuery.cpp SearchQuery.h
+    ServiceMenus.cpp ServiceMenus.h
     StandardMenu.cpp StandardMenu.h
     SubfolderSearch.cpp SubfolderSearch.h
     ThumbnailCache.cpp ThumbnailCache.h
     Trash.cpp Trash.h
+    TrashBin.cpp TrashBin.h
+    UndoStack.cpp UndoStack.h
     ViewStore.cpp ViewStore.h
     ZipEdit.cpp ZipEdit.h
     ArchiveNames.cpp ArchiveNames.h
