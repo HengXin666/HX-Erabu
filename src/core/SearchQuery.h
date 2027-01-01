@@ -39,7 +39,7 @@ public:
     bool isEmpty() const { return m_terms.isEmpty() && !hasFilters(); }
     // the filters alone (index_query.rs:348 `accepts`); `modified` Unix seconds, 0 unknown
     bool accepts(const QString &name, bool isDir, qint64 size, qint64 modified) const;
-    // every name term is in the name (case-insensitive)
+    // every name term is in the name (case-insensitive), or in one pinyin spelling of a Chinese name (Pinyin.h)
     bool nameMatches(const QString &name) const;
     bool matches(const QString &name, bool isDir, qint64 size, qint64 modified) const
     {

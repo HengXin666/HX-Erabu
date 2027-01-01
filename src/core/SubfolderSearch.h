@@ -41,6 +41,11 @@ public:
     bool running() const { return m_running; }
     quint64 generation() const { return m_gen; }
 
+    // walker threads still running, of every SubfolderSearch (a stopped walk counts until its thread sees `cancel`)
+    static int liveWalks();
+    // tests: every entry read takes this long, as on a slow mount
+    static void setEntryDelayForTests(int microseconds);
+
 signals:
     void found(quint64 generation, const QList<erabu::SearchHit> &hits);
     // the walk is over: `full` when it reached maxHits, `failed` when the root could not be read

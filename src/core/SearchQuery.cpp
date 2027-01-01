@@ -1,9 +1,12 @@
 #include "SearchQuery.h"
 
+#include "Pinyin.h"
+
 #include <QDate>
 #include <QDateTime>
 #include <QTimeZone>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -373,10 +376,20 @@ bool SearchQuery::hasFilters() const
 
 bool SearchQuery::nameMatches(const QString &name) const
 {
-    for (const QString &t : m_terms)
-        if (!name.contains(t, Qt::CaseInsensitive))
-            return false;
-    return true;
+    auto all = [this](const QString &text) {
+        for (const QString &t : m_terms)
+            if (!text.contains(t, Qt::CaseInsensitive))
+                return false;
+        return true;
+    };
+    if (all(name))
+        return true;
+    // a Chinese name also matches when one of its pinyin spellings has every term (Arke core/src/pinyin.rs:284
+    // `name_score`, search.rs:615); other names are spelled no further
+    if (m_terms.isEmpty() || !pinyin::hasHan(name))
+        return false;
+    const QStringList spelled = pinyin::spellings(name);
+    return std::any_of(spelled.cbegin(), spelled.cend(), all);
 }
 
 bool SearchQuery::accepts(const QString &name, bool isDir, qint64 size, qint64 modified) const

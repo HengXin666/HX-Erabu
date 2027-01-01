@@ -170,6 +170,57 @@ private slots:
         QVERIFY(done.wait(5000));
         QCOMPARE(done.constLast().at(2).toBool(), true);
     }
+
+    void stopEndsAWalkOnASlowMount()
+    {
+        // 2000 entries at 5 ms each (a slow network mount) would walk for 10 s: stopping (the search closed) or the
+        // owner going away (the window closed) ends the walker at its next entry, well before that
+        QTemporaryDir dir;
+        for (int i = 0; i < 40; ++i)
+            for (int j = 0; j < 50; ++j)
+                touch(dir.filePath(QStringLiteral("d%1/f%2.txt").arg(i).arg(j)));
+        SubfolderSearch::setEntryDelayForTests(5000);
+        QTRY_COMPARE_WITH_TIMEOUT(SubfolderSearch::liveWalks(), 0, 5000);
+        {
+            SubfolderSearch s;
+            QSignalSpy done(&s, &SubfolderSearch::done);
+            s.start(dir.path(), false, QStringLiteral("zzz"));
+            QTest::qWait(60);
+            QCOMPARE(SubfolderSearch::liveWalks(), 1);
+            s.stop();
+            QTRY_COMPARE_WITH_TIMEOUT(SubfolderSearch::liveWalks(), 0, 1000);
+            QVERIFY(done.isEmpty()); // a stopped walk reports nothing
+        }
+        {
+            auto *s = new SubfolderSearch;
+            s->start(dir.path(), false, QStringLiteral("zzz"));
+            QTest::qWait(60);
+            delete s; // waits a moment for the walker, which sees `cancel` at its next entry
+            QTRY_COMPARE_WITH_TIMEOUT(SubfolderSearch::liveWalks(), 0, 1000);
+        }
+        SubfolderSearch::setEntryDelayForTests(0);
+    }
+
+    void chineseNamesMatchByPinyin()
+    {
+        // Arke core/src/pinyin.rs (#217), filter.rs:506-520: full pinyin and initials, Simplified and Traditional,
+        // a character read more than one way, the name as typed still first
+        auto m = [](const char *q, const char *name) {
+            return SearchQuery::parse(QString::fromUtf8(q), kClock).nameMatches(QString::fromUtf8(name));
+        };
+        QVERIFY(m("baogao", "报告.docx"));
+        QVERIFY(m("bg", "报告.docx"));
+        QVERIFY(m("BG", "報告.docx"));
+        QVERIFY(m("baogao docx", "年度报告.docx"));
+        QVERIFY(m("yinhang", "银行流水.pdf"));
+        QVERIFY(m("yinxing", "银行流水.pdf"));
+        QVERIFY(m("报告", "报告.docx"));
+        QVERIFY(!m("baogao", "報表.docx"));
+        QVERIFY(!m("bg", "notes.txt"));
+        // every term in the same spelling (pinyin.rs:284 `name_score` tries the pattern per spelling)
+        QVERIFY(!m("baogao ndb", "年度报告.docx"));
+        QVERIFY(m("nd bg", "年度报告.docx"));
+    }
 };
 
 QTEST_GUILESS_MAIN(TstSearchQuery)

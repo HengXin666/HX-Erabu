@@ -24,6 +24,7 @@ add_library(erabucore STATIC
     NaturalSort.cpp NaturalSort.h
     PathInput.cpp PathInput.h
     PathText.cpp PathText.h
+    Pinyin.cpp Pinyin.h pinyin.qrc
     PickRequest.cpp PickRequest.h
     SearchQuery.cpp SearchQuery.h
     StandardMenu.cpp StandardMenu.h
