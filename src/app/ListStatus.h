@@ -58,6 +58,7 @@ private:
     QPointer<FolderModel> m_model;
     QVariantList m_rows;
     QString m_hiddenKey = QStringLiteral("Ctrl+H");
+    void hideTotal();
     bool m_totalShown = false;
     QString m_info;
     QString m_selection;
