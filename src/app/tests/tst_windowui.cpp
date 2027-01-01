@@ -50,11 +50,13 @@ private slots:
         // the module: the file list's components and the window's (WindowFrame needs the app's singletons: not here)
         QVERIFY(QDir().mkpath(m_mods.filePath(QStringLiteral("HxErabu"))));
         QByteArray qmldir = "module HxErabu\n";
-        for (const char *area : {"list", "window"}) {
+        // of the archive's, only the card a side shows over an archive that can't be changed (SideView)
+        for (const char *area : {"list", "window", "archive"}) {
             QDirIterator it(QStringLiteral(ERABU_QML_DIR "/components/") + QLatin1String(area), {QStringLiteral("*.qml")});
             while (it.hasNext()) {
                 const QFileInfo f(it.next());
-                if (f.completeBaseName() == QLatin1String("WindowFrame"))
+                if (f.completeBaseName() == QLatin1String("WindowFrame")
+                    || (qstrcmp(area, "archive") == 0 && f.completeBaseName() != QLatin1String("FixedArchiveDrop")))
                     continue;
                 QVERIFY(QFile::copy(f.filePath(), m_mods.filePath(QStringLiteral("HxErabu/") + f.fileName())));
                 const QByteArray type = f.completeBaseName().toUtf8();
