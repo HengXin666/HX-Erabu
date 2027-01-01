@@ -129,8 +129,8 @@ private slots:
         QCOMPARE(look->property("hRow").toInt(), 32);
         QCOMPARE(look->property("s8").toInt(), 8);
         QCOMPARE(look->property("fs14").toInt(), 14);
-        look->setProperty("accent", QStringLiteral("#0078d4"));
-        QCOMPARE(look->property("signal").value<QColor>().name(), QStringLiteral("#0078d4"));
+        look->setProperty("accent", QStringLiteral("#5b5fc7"));
+        QCOMPARE(look->property("signal").value<QColor>().name(), QStringLiteral("#5b5fc7"));
         look->setProperty("density", QStringLiteral("compact"));
         QCOMPARE(look->property("hRow").toInt(), 21); // h_row_compact
         QCOMPARE(look->property("rPaper").toInt(), 6);
