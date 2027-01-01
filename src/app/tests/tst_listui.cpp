@@ -131,6 +131,28 @@ private slots:
         m_columns.fromJson({});
     }
 
+    void iconAndFlowViews()
+    {
+        auto win = make(R"(
+            Row { anchors.fill: parent
+                IconView { objectName: "icons"; width: 380; height: parent.height; model: files; titleRole: "name"; sourceRole: "noIcon"; cellSize: 96 }
+                FlowView { objectName: "flow"; width: 380; height: parent.height; model: files; iconRole: "noIcon" }
+            })");
+        QVERIFY(win);
+        QVERIFY(QTest::qWaitForWindowExposed(qobject_cast<QQuickWindow *>(win.get())));
+        for (const char *name : {"icons", "flow"}) {
+            auto *view = win->findChild<QQuickItem *>(QLatin1String(name));
+            QVERIFY(view);
+            QTRY_COMPARE(view->property("count").toInt(), 3);
+            QVariant hits;
+            QVERIFY(QMetaObject::invokeMethod(view, "hitsIn", Q_RETURN_ARG(QVariant, hits), Q_ARG(QVariant, 0.0), Q_ARG(QVariant, 0.0),
+                                              Q_ARG(QVariant, 1000.0), Q_ARG(QVariant, 1000.0)));
+            QCOMPARE(hits.toList().size(), 3);
+            QVERIFY(QMetaObject::invokeMethod(view, "selectAll"));
+            QCOMPARE(view->property("selectionCount").toInt(), 3);
+        }
+    }
+
     void statusBarAndEmpty()
     {
         auto win = make(R"(
