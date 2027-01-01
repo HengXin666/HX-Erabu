@@ -171,18 +171,18 @@ void FolderSizes::want(const QList<QPair<QString, qint64>> &folders)
 {
     // what is queued and not started yet gives way to this ask (sizes.rs: the ones on screen, the selected ones)
     QStringList queue;
-    QSet<QString> queued;
+    QSet<QString> seen;
     queue.reserve(folders.size());
-    queued.reserve(folders.size());
+    seen.reserve(folders.size());
     for (const auto &[p, mtime] : folders) {
-        if (p == m_running || queued.contains(p) || recent(p, mtime))
+        if (p == m_running || seen.contains(p) || recent(p, mtime))
             continue;
         queue.append(p);
-        queued.insert(p);
+        seen.insert(p);
     }
-    const bool changed = queued != m_queued;
+    const bool changed = seen != m_queued;
     m_queue = std::move(queue);
-    m_queued = std::move(queued);
+    m_queued = std::move(seen);
     if (changed)
         emit queued();
     if (!m_queue.isEmpty())
