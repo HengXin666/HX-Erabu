@@ -11,6 +11,15 @@
 #include <cstdint>
 #include <cstdlib>
 
+// libarchive allocates what a header declares; libFuzzer reports any single malloc over -malloc_limit_mb (= rss limit)
+// as out-of-memory before the library can fail cleanly. ASan returns null for an allocation above this cap instead
+// (allocator_may_return_null=1 in scripts/fuzz.sh), the way a real allocator would, so libarchive's ENOMEM path runs.
+// Options from ASAN_OPTIONS are applied on top.
+extern "C" __attribute__((used)) const char *__asan_default_options()
+{
+    return "allocator_may_return_null=1:max_allocation_size_mb=1536";
+}
+
 namespace fuzz {
 
 inline QString scratch()
