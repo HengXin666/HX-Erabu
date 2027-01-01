@@ -35,6 +35,26 @@ void write(const QString &path, const QByteArray &data)
     f.write(data);
 }
 
+// an item by objectName: findChild, then the visual tree (Repeater delegates have no QObject parent)
+QQuickItem *itemNamed(QObject *root, const QString &name)
+{
+    if (auto *hit = root->findChild<QQuickItem *>(name))
+        return hit;
+    QQuickItem *top = qobject_cast<QQuickItem *>(root);
+    if (auto *w = qobject_cast<QQuickWindow *>(root))
+        top = w->contentItem();
+    if (!top)
+        return nullptr;
+    QList<QQuickItem *> todo{top};
+    while (!todo.isEmpty()) {
+        QQuickItem *i = todo.takeFirst();
+        if (i->objectName() == name)
+            return i;
+        todo += i->childItems();
+    }
+    return nullptr;
+}
+
 QByteArray utf16(const QString &s, bool le)
 {
     QByteArray out;
@@ -664,10 +684,10 @@ private slots:
         pane->setProperty("path", pic);
         QTRY_COMPARE(ctl->kind(), QStringLiteral("image"));
         QCOMPARE(ctl->pixelSize(), QSize(320, 200));
-        auto *name = win->findChild<QQuickItem *>(QStringLiteral("pane-name"));
+        auto *name = itemNamed(win.get(), QStringLiteral("pane-name"));
         QVERIFY(name);
         QCOMPARE(name->property("text").toString(), QStringLiteral("photo.png"));
-        QTRY_VERIFY(win->findChild<QQuickItem *>(QStringLiteral("pane-info-value-2")));
+        QTRY_VERIFY(itemNamed(win.get(), QStringLiteral("pane-info-value-2")));
 
         // Quick Look: Space opens (the host calls open), arrows ask for the next item, Esc closes
         auto *lookCtl = look->property("controller").value<PreviewController *>();
@@ -675,8 +695,8 @@ private slots:
         look->setProperty("path", txt);
         QMetaObject::invokeMethod(look, "open");
         QTRY_COMPARE(lookCtl->kind(), QStringLiteral("text"));
-        QCOMPARE(win->findChild<QQuickItem *>(QStringLiteral("ql-name"))->property("text").toString(), QStringLiteral("notes.txt"));
-        QCOMPARE(win->findChild<QQuickItem *>(QStringLiteral("ql-position"))->property("text").toString(), QStringLiteral("1 / 2"));
+        QCOMPARE(itemNamed(win.get(), QStringLiteral("ql-name"))->property("text").toString(), QStringLiteral("notes.txt"));
+        QCOMPARE(itemNamed(win.get(), QStringLiteral("ql-position"))->property("text").toString(), QStringLiteral("1 / 2"));
         QTest::keyClick(window, Qt::Key_Down);
         QCOMPARE(win->property("stepped").toInt(), 1);
         QTest::keyClick(window, Qt::Key_Left);
@@ -712,7 +732,7 @@ private slots:
             if (!dir.isEmpty())
                 QVERIFY(window->grabWindow().save(dir + QStringLiteral("/preview-pane-%1.png").arg(kind)));
         }
-        QVERIFY(win->findChild<QQuickItem *>(QStringLiteral("office-slides"))->isVisible());
+        QVERIFY(itemNamed(win.get(), QStringLiteral("office-slides"))->isVisible());
         look->setProperty("path", pptx);
         QMetaObject::invokeMethod(look, "open");
         QTRY_COMPARE(lookCtl->kind(), QStringLiteral("slides"));
@@ -745,9 +765,9 @@ private slots:
         pw->setProperty("paths", QStringList{pic});
         auto *pwin = qobject_cast<QQuickWindow *>(pw.get());
         QVERIFY(QTest::qWaitForWindowExposed(pwin));
-        QTRY_VERIFY(pw->findChild<QQuickItem *>(QStringLiteral("props-size")));
-        QVERIFY(pw->findChild<QQuickItem *>(QStringLiteral("props-size"))->property("text").toString().contains(QStringLiteral("字节")));
-        QVERIFY(pw->findChild<QQuickItem *>(QStringLiteral("props-dimensions")));
+        QTRY_VERIFY(itemNamed(pw.get(), QStringLiteral("props-size")));
+        QVERIFY(itemNamed(pw.get(), QStringLiteral("props-size"))->property("text").toString().contains(QStringLiteral("字节")));
+        QVERIFY(itemNamed(pw.get(), QStringLiteral("props-dimensions")));
         if (!dir.isEmpty())
             for (const char *mode : {"light", "dark"}) {
                 QMetaObject::invokeMethod(win.get(), "setMode", Q_ARG(QVariant, QString::fromLatin1(mode)));

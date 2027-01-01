@@ -24,11 +24,11 @@ Item {
 
     implicitHeight: col.implicitHeight
 
-    TextMetrics { id: m; font.pixelSize: table.textSize }
+    FontMetrics { id: m; font.pixelSize: table.textSize }
     // detail_label_w: the widest label, with its icon
     readonly property real labelWidth: {
         let w = 0;
-        for (const r of rows) { m.text = r.label; w = Math.max(w, m.advanceWidth); }
+        for (const r of rows) w = Math.max(w, m.advanceWidth(String(r.label)));
         return Math.ceil(w) + iconSize + 6 + 2;
     }
     // detail_columns: stacked when the widest unbreakable piece of a value does not fit beside the labels
@@ -37,7 +37,7 @@ Item {
         for (const r of rows) {
             if (r.calculate) continue;
             const parts = r.key === "col.location" ? String(r.value).split("/") : String(r.value).split(/[\s\u2e80-\uffff]/);
-            for (const p of parts) { m.text = p; widest = Math.max(widest, m.advanceWidth); }
+            for (const p of parts) widest = Math.max(widest, m.advanceWidth(p));
         }
         return labelWidth + gap + widest > width;
     }
