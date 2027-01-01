@@ -33,6 +33,8 @@ const QList<ListColumns::Def> &ListColumns::defs()
         {"link_target", "链接目标", 240, false, "", "linkTarget", true, false},
         {"packed", "压缩后大小", 112, true, "", "packedText", false, false},
         {"ratio", "比率", 64, true, "", "ratioText", false, false},
+        // while the two sides' folders are compared (explorer/compare.rs): each row's mark, after the others
+        {"mark", "比较", 72, false, "", "markText", false, false},
     };
     return all;
 }
@@ -67,6 +69,14 @@ ListColumns::ListColumns(QObject *parent) : QObject(parent)
     fromJson({});
 }
 
+void ListColumns::setComparing(bool on)
+{
+    if (on == m_comparing)
+        return;
+    m_comparing = on;
+    emit changed();
+}
+
 void ListColumns::setArchive(bool on)
 {
     if (on == m_archive)
@@ -81,7 +91,7 @@ bool ListColumns::isShown(const QString &key) const
     if (!d)
         return false;
     if (!d->switchable)
-        return key == QLatin1String("name") || m_archive;
+        return key == QLatin1String("name") || (key == QLatin1String("mark") ? m_comparing : m_archive);
     return m_shown.contains(key);
 }
 
@@ -105,6 +115,8 @@ QVariantList ListColumns::columns() const
             keys << k;
     if (m_archive)
         keys << QStringLiteral("packed") << QStringLiteral("ratio");
+    if (m_comparing)
+        keys << QStringLiteral("mark");
     for (const QString &k : std::as_const(keys)) {
         const Def *d = def(k);
         out << QVariantMap{{QStringLiteral("key"), k},

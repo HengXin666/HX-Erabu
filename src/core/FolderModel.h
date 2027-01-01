@@ -50,7 +50,8 @@ public:
                 PackedTextRole, RatioTextRole, LockedRole,
                 // the file list's columns and marks (Arke crates/app/src/prefs.rs COLUMNS, explorer/details.rs cells)
                 CreatedRole, CreatedTextRole, TypeTextRole, ExtensionTextRole, PermissionsTextRole, IsLinkRole,
-                LinkTargetRole, TagsRole, SizeSubtleRole, GroupRole, ModifiedFullTextRole, CreatedFullTextRole };
+                LinkTargetRole, TagsRole, SizeSubtleRole, GroupRole, ModifiedFullTextRole, CreatedFullTextRole,
+                MarkRole, MarkTextRole };
     Q_ENUM(Role)
 
     explicit FolderModel(QObject *parent = nullptr);
@@ -112,6 +113,12 @@ public:
     Q_INVOKABLE QStringList namesOf(const QVariantList &rows) const;
     Q_INVOKABLE QVariantList rowsOfNames(const QStringList &names) const;
     Q_INVOKABLE void reload();
+    // a folder comparison's marks by name (unique / newer / older / differs; Arke explorer/compare.rs set_compare):
+    // the "mark" and "markText" roles; a new folder drops them
+    void setMarks(const QHash<QString, QString> &marks);
+    bool hasMarks() const { return !m_marks.isEmpty(); }
+    int markCount() const { return int(m_marks.size()); }
+    Q_INVOKABLE QVariantList markedRows() const;
     const Entry *entry(int row) const;
     QString pathOf(int row) const;
 
@@ -139,6 +146,7 @@ signals:
     void totalsChanged(); // a folder size came in: selection totals and status texts read again
 
 private:
+    QHash<QString, QString> m_marks;
     // what a visible row needs and a sort does not: worked out on first use, kept per path
     struct Lazy
     {

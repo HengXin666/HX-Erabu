@@ -154,9 +154,16 @@ Item {
         picker.browse(m_file);
         QCOMPARE(picker.folder(), m_dir.path());
         picker.reject();
+        // opened without a folder: the tabs of last time come back (session.rs), so the folder closed above
         picker.browse(QString());
-        QCOMPARE(picker.folder(), QDir::homePath());
+        QCOMPARE(picker.folder(), m_dir.path());
         picker.reject();
+        // no session yet: home
+        QTemporaryDir fresh;
+        Picker first(fresh.filePath(QStringLiteral("views.json")));
+        first.browse(QString());
+        QCOMPARE(first.folder(), QDir::homePath());
+        first.reject();
     }
 
     void pickAcceptsInsteadOfOpening()

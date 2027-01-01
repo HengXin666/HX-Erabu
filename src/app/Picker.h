@@ -8,6 +8,8 @@
 #include "ArchiveBrowser.h"
 #include "FolderModel.h"
 #include "ListColumns.h"
+#include "Pane.h"
+#include "PanesController.h"
 #include "TagColors.h"
 #include "Session.h"
 #include "MimeApps.h"
@@ -52,12 +54,16 @@ class Picker : public PickerHost
     Q_PROPERTY(bool canForward READ canForward NOTIFY folderChanged)
     Q_PROPERTY(QString view READ view WRITE setView NOTIFY viewChanged)
     Q_PROPERTY(int iconSize READ iconSize NOTIFY viewChanged)
-    Q_PROPERTY(erabu::FolderModel *files READ files CONSTANT)
-    // the Details view's columns of the folder shown (ListColumns: the folder's own once changed there)
-    Q_PROPERTY(erabu::ListColumns *columns READ columns CONSTANT)
-    // grouped by the sort column, remembered per folder (Arke explorer/groups.rs, folder_views.rs #478)
+    // the side in use's listing (the window's tabs and two sides: PanesController, Pane); QML that works on "the folder"
+    // keeps using these, a view drawn for one side binds to paneAt(side) instead
+    Q_PROPERTY(erabu::FolderModel *files READ files NOTIFY paneChanged)
+    Q_PROPERTY(erabu::ArchiveBrowser *archive READ archive NOTIFY paneChanged)
+    Q_PROPERTY(erabu::Pane *pane READ pane NOTIFY paneChanged)
+    Q_PROPERTY(erabu::PanesController *panes READ panes CONSTANT)
+    // the side in use's Details columns (each side has its own ListColumns: Pane.columns; the folder's own once changed there)
+    Q_PROPERTY(erabu::ListColumns *columns READ columns NOTIFY paneChanged)
+    // the side in use grouped by the sort column, remembered per folder (Arke explorer/groups.rs, folder_views.rs #478)
     Q_PROPERTY(bool grouped READ grouped WRITE setGrouped NOTIFY viewChanged)
-    Q_PROPERTY(erabu::ArchiveBrowser *archive READ archive CONSTANT)
     Q_PROPERTY(QAbstractItemModel *tree READ tree NOTIFY treeChanged)
     // the path bar's recent locations: every folder landed on, newest first, each once (Arke workspace/events.rs:126,
     // session_state.rs:191); the path bar shows the first 20 (path_bar.rs:138)
@@ -69,6 +75,13 @@ class Picker : public PickerHost
     Q_PROPERTY(bool systemDark READ systemDark CONSTANT)
     Q_PROPERTY(QString homePath READ homePath CONSTANT)
     Q_PROPERTY(double lastOpenMs READ lastOpenMs NOTIFY shown)
+    // comparing the two sides' folders (Arke compare_folders, Ctrl+Shift+D; saved.rs toggle_compare / refresh_compare):
+    // the marks are on each side's files ("mark" / "markText"), compareCounts = [left, right] items marked
+    // the browse window's size, place and maximized state when it closed (Arke window_place.rs, settings::WindowPlace:
+    // a later window opens at the remembered size, on the screen there is), kept with the session
+    Q_PROPERTY(QVariantMap windowPlace READ windowPlace WRITE setWindowPlace NOTIFY windowPlaceChanged)
+    Q_PROPERTY(bool comparing READ comparing NOTIFY compareChanged)
+    Q_PROPERTY(QVariantList compareCounts READ compareCounts NOTIFY compareChanged)
 
 public:
     enum class Role { Pick, Browse };
@@ -112,22 +125,25 @@ public:
     QVariantList choices() const;
     QString currentName() const { return m_name; }
     void setCurrentName(const QString &n);
-    QString folder() const { return m_files.folder(); }
-    bool canBack() const { return m_pos > 0; }
-    bool canForward() const { return m_pos + 1 < m_history.size(); }
-    QString view() const { return m_view.view; }
+    QString folder() const { return pane()->folder(); }
+    bool canBack() const { return m_layout.canBack(); }
+    bool canForward() const { return m_layout.canForward(); }
+    QString view() const { return pane()->view(); }
     void setView(const QString &v);
-    int iconSize() const { return m_view.icon; }
+    int iconSize() const { return pane()->iconSize(); }
     // Icons at this size (Ctrl+Shift+1-4, Ctrl+wheel), remembered for the folder with its view
     Q_INVOKABLE void showIcons(int size);
-    FolderModel *files() { return &m_files; }
-    ListColumns *columns() { return &m_columns; }
-    bool grouped() const { return m_view.grouped; }
+    FolderModel *files() { return pane()->files(); }
+    ArchiveBrowser *archive() { return pane()->archive(); }
+    Pane *pane() const { return m_panes[m_layout.activeSide()]; }
+    Q_INVOKABLE erabu::Pane *paneAt(int side) const { return m_panes[qBound(0, side, 1)]; }
+    PanesController *panes() { return &m_layout; }
+    ListColumns *columns() { return pane()->columns(); }
+    bool grouped() const { return pane()->grouped(); }
     void setGrouped(bool on);
-    ArchiveBrowser *archive() { return &m_archive; }
     QAbstractItemModel *tree() const;
     QStringList recentLocations() const { return m_store.recentLocations(); }
-    bool showHidden() const { return m_files.showHidden(); }
+    bool showHidden() const { return m_panes[0]->files()->showHidden(); }
     void setShowHidden(bool on);
     bool archivesAsFolders() const { return m_store.pref(QStringLiteral("archivesAsFolders")); }
     void setArchivesAsFolders(bool on);
@@ -162,6 +178,21 @@ public:
     // browsing: a folder navigates, files open with their default app ("opened")
     Q_INVOKABLE QString accept(const QStringList &selected);
     Q_INVOKABLE void reject();
+    // Ctrl+N (Arke tabs.rs new_window): another window on this folder; none on an archive's inside or Recent
+    // `at`: that folder instead of the one shown (the sidebar's 在新窗口中打开, Arke instance::open_new_window(Some(path)))
+    Q_INVOKABLE void newWindow(const QString &at = QString());
+    // folders let go on the split button (context_bar.rs Item::Split): the folders among `paths` open beside (at most
+    // two, PanesController::openBeside); false when none of them is a folder
+    Q_INVOKABLE bool openBeside(const QStringList &paths);
+    // a path handed over by a later `hx-erabu PATH` (BrowseService): its folder in a tab (the file selected), the
+    // window to the front; an empty path opens a tab on the folder in use
+    void openInTab(const QString &path);
+    // on with two sides, off again; another folder on either side, or one side, ends it
+    Q_INVOKABLE void toggleCompare();
+    bool comparing() const { return m_comparing; }
+    QVariantMap windowPlace() const;
+    void setWindowPlace(const QVariantMap &place);
+    QVariantList compareCounts() const;
 
 protected:
     // the window's mouse back / forward buttons and Browser Back / Forward keys, ahead of its items
@@ -175,6 +206,9 @@ signals:
     void currentNameChanged();
     void folderChanged();
     void viewChanged();
+    void paneChanged(); // the other side came in use
+    void compareChanged();
+    void windowPlaceChanged();
     void treeChanged();
     void showHiddenChanged();
     void recentLocationsChanged();
@@ -188,29 +222,36 @@ private:
     QString openFiles(const QStringList &selected);
     void end(Response response, const PickResult &result);
     void go(const QString &path, bool record);
+    // side `side` lists `folder` (its tab's folder; empty: nothing), with that folder's view settings
+    void show(int side, const QString &folder);
+    void setupPane(Pane *p);
+    // the window's tabs and sides as the session keeps them (Browse only)
+    void saveSession();
+    static QString clean(const QString &path);
     void release();
 
     QPointer<QQuickWindow> m_window;
     Qt::MouseButtons m_navPressed; // side buttons pressed in the window and not yet released
     bool m_uiOk = false;
     quint64 m_id = 0;
+    bool m_restoreSession = false; // browsing opened without a folder: the tabs of last time come back
     Role m_role = Role::Pick;
     Opener m_open;
     DefaultApp m_defaultApp;
     PickRequest m_req;
     int m_filter = -1;
+    bool m_comparing = false;
+    QVariantMap m_place;
+    QString m_compareFolders[2];
+    void refreshCompare();
+    void endCompare();
     QString m_name;
     QList<Choice> m_choices;
-    FolderModel m_files;
-    ListColumns m_columns;
-    TagColors m_tagColors;
-    void applyColumns();
-    bool m_applyingColumns = false;
-    ArchiveBrowser m_archive{&m_files}; // browsing only: folders inside archives
+    Pane *m_panes[2];
+    PanesController m_layout;
+    TagColors m_tagColors; // one set for both sides
+    void applyColumns(Pane *p);
     QFileSystemModel *m_tree = nullptr;
-    QStringList m_history;
-    qsizetype m_pos = -1;
-    FolderView m_view;
     ViewStore m_store;
     QSharedPointer<const IconTheme> m_theme;
     QFileSystemWatcher m_configWatch;

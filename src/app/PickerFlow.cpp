@@ -7,7 +7,10 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QFileSystemModel>
+#include <QCoreApplication>
 #include <QGuiApplication>
+#include <QJsonObject>
+#include <QProcess>
 #include <QQuickWindow>
 #include <QUrl>
 
@@ -63,14 +66,15 @@ void Picker::browse(const QString &path)
     } else {
         r.currentFolder = QDir::homePath();
     }
+    m_restoreSession = path.isEmpty();
     start(Role::Browse, r);
     // an archive given to the window (Dolphin's double click once HX-Erabu is the default for archives, 用 HX-Erabu
     // 打开为文件夹) opens as a folder, a disguised one too; so does a path through one
     if (fi.isFile() && archive::detect(fi.absoluteFilePath()).isArchive()) {
-        m_archive.force(fi.absoluteFilePath());
+        archive()->force(fi.absoluteFilePath());
         navigate(fi.absoluteFilePath());
     } else if (!through.isEmpty() && archive::detect(through).isArchive()) {
-        m_archive.force(through);
+        archive()->force(through);
         navigate(QDir::cleanPath(fi.absoluteFilePath()));
     }
 }
@@ -84,13 +88,15 @@ void Picker::start(Role role, const PickRequest &request)
     m_name = request.currentName;
     m_filter = -2;
     setCurrentFilter(request.currentFilter);
-    m_files.setDirectoriesOnly(request.directory);
-    m_files.setShowHidden(kdeShowHidden());
-    m_files.setShowNoise(false);
+    for (Pane *p : m_panes) {
+        p->files()->setDirectoriesOnly(request.directory);
+        p->files()->setShowHidden(kdeShowHidden());
+        p->files()->setShowNoise(false);
+    }
 
     m_tree = new QFileSystemModel(this);
     m_tree->setOptions(QFileSystemModel::DontUseCustomDirectoryIcons | QFileSystemModel::DontWatchForChanges);
-    m_tree->setFilter(QDir::AllDirs | QDir::NoDotAndDotDot | (m_files.showHidden() ? QDir::Hidden : QDir::Filters{}));
+    m_tree->setFilter(QDir::AllDirs | QDir::NoDotAndDotDot | (showHidden() ? QDir::Hidden : QDir::Filters{}));
     m_tree->setRootPath(QStringLiteral("/"));
     emit treeChanged();
 
@@ -99,9 +105,12 @@ void Picker::start(Role role, const PickRequest &request)
         start = m_store.lastFolder(request.appId);
     if (start.isEmpty() || !QFileInfo(start).isDir())
         start = QDir::homePath();
-    m_history.clear();
-    m_pos = -1;
-    go(start, true);
+    // a portal request is one tab on one side; the window opened with no folder of its own comes back with the tabs it
+    // had (Arke restore.rs), else one tab where it opens
+    const bool restored = role == Role::Browse && request.currentFile.isEmpty() && m_restoreSession
+        && m_layout.restore(m_store.session(), [](const QString &f) { return QFileInfo(f).isDir(); });
+    if (!restored)
+        m_layout.reset(clean(start));
     emit requestChanged();
     emit currentNameChanged();
     emit choicesChanged();
@@ -149,6 +158,9 @@ void Picker::end(Response response, const PickResult &result)
 
 void Picker::release()
 {
+    // the window's tabs as they were when it closed, for the next one opened without a folder (Arke session_save.rs)
+    if (m_role == Role::Browse)
+        saveSession();
     m_id = 0;
     m_role = Role::Pick;
     if (m_window) {
@@ -159,9 +171,8 @@ void Picker::release()
         }
         m_window->hide();
     }
-    m_archive.leave();
-    m_files.setFolder({});
-    m_files.setFilterText({});
+    for (Pane *p : m_panes)
+        p->clear();
     delete m_tree;
     m_tree = nullptr;
     emit treeChanged();
@@ -176,39 +187,56 @@ void Picker::release()
 
 void Picker::go(const QString &path, bool record)
 {
-    const QString clean = path.startsWith(QLatin1String("recent:")) ? QStringLiteral("recent:///") : QDir::cleanPath(path);
-    if (record) {
-        m_history = m_history.mid(0, m_pos + 1);
-        if (m_history.isEmpty() || m_history.constLast() != clean)
-            m_history.append(clean);
-        m_pos = m_history.size() - 1;
+    // the tab in use records the step (its own Back / Forward); its side lists it through sideFolderChanged (show)
+    if (record)
+        m_layout.record(clean(path));
+    else
+        show(m_layout.activeSide(), clean(path));
+}
+
+void Picker::show(int side, const QString &folder)
+{
+    Pane *p = m_panes[qBound(0, side, 1)];
+    if (folder.isEmpty()) {
+        p->clear();
+        return;
     }
-    m_view = clean.startsWith(QLatin1String("recent:")) ? FolderView{QStringLiteral("modified"), false, QStringLiteral("list")}
-                                                        : m_store.folderView(clean);
-    m_files.sortBy(m_view.sort, m_view.ascending);
-    m_files.setGrouped(m_view.grouped);
-    applyColumns();
-    if (m_role == Role::Browse && m_archive.handles(clean)) {
-        m_archive.show(clean);
+    if (p->folder() == folder && !p->archive()->active())
+        return; // the same folder again (another tab on it, a step recorded twice): it stays as it is listed
+    p->setViewSettings(folder.startsWith(QLatin1String("recent:"))
+                           ? FolderView{QStringLiteral("modified"), false, QStringLiteral("list")}
+                           : m_store.folderView(folder));
+    p->files()->sortBy(p->viewSettings().sort, p->viewSettings().ascending);
+    p->files()->setGrouped(p->viewSettings().grouped);
+    applyColumns(p);
+    if (m_role == Role::Browse && p->archive()->handles(folder)) {
+        p->archive()->show(folder);
     } else {
-        m_archive.leave();
-        m_files.setFolder(clean);
+        p->archive()->leave();
+        p->files()->setFolder(folder);
     }
-    emit viewChanged();
-    emit folderChanged();
+    if (p == pane()) {
+        emit viewChanged();
+        emit folderChanged();
+    }
     // every folder landed on goes first in the recent locations (Arke workspace/events.rs:126); written with the
     // views when the window is released
-    if (clean.startsWith(QLatin1Char('/')) && m_store.rememberLocation(clean))
+    if (folder.startsWith(QLatin1Char('/')) && m_store.rememberLocation(folder))
         emit recentLocationsChanged();
 }
 
 QVariantList Picker::history(bool back) const
 {
+    // the history of the tab shown on the side in use (each tab its own, PanesController)
     constexpr int menuMax = 15; // explorer.rs:1503 HISTORY_MENU_MAX
     QVariantList rows;
+    const TabsModel *tabs = m_layout.side(m_layout.activeSide());
+    if (tabs->current() < 0)
+        return rows;
+    const TabsModel::Tab &t = tabs->at(tabs->current());
     const qsizetype step = back ? -1 : 1;
-    for (qsizetype i = m_pos + step; i >= 0 && i < m_history.size() && rows.size() < menuMax; i += step) {
-        const QString p = m_history.at(i);
+    for (qsizetype i = t.pos + step; i >= 0 && i < t.history.size() && rows.size() < menuMax; i += step) {
+        const QString p = t.history.at(i);
         const QString name = p.startsWith(QLatin1String("recent:")) ? tr("最近")
                              : p == QLatin1String("/")             ? p
                                                                    : p.section(QLatin1Char('/'), -1);
@@ -219,11 +247,8 @@ QVariantList Picker::history(bool back) const
 
 void Picker::goHistory(bool back, int steps)
 {
-    const qsizetype to = m_pos + (back ? -steps : steps);
-    if (steps <= 0 || to < 0 || to >= m_history.size())
-        return;
-    m_pos = to;
-    go(m_history.at(m_pos), false);
+    if (steps > 0)
+        m_layout.step(back ? -steps : steps); // the tab moves in its history; its side lists the folder (show)
 }
 
 void Picker::clearRecentLocations()
@@ -231,6 +256,68 @@ void Picker::clearRecentLocations()
     m_store.clearRecentLocations();
     m_store.save();
     emit recentLocationsChanged();
+}
+
+QString Picker::clean(const QString &path)
+{
+    return path.startsWith(QLatin1String("recent:")) ? QStringLiteral("recent:///") : QDir::cleanPath(path);
+}
+
+void Picker::newWindow(const QString &at)
+{
+    const QString here = at.isEmpty() ? folder() : at;
+    const bool onDisk = !here.startsWith(QLatin1String("recent:")) && (!at.isEmpty() || !archive()->active()) && QFileInfo(here).isDir();
+    // a window of its own, not handed over to this one (BrowseService)
+    QProcess proc;
+    proc.setProgram(QCoreApplication::applicationFilePath());
+    proc.setArguments(onDisk ? QStringList{here} : QStringList{});
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("ERABU_NEW_WINDOW"), QStringLiteral("1"));
+    proc.setProcessEnvironment(env);
+    proc.startDetached();
+}
+
+void Picker::openInTab(const QString &path)
+{
+    if (m_role != Role::Browse)
+        return;
+    const QFileInfo fi(path);
+    if (path.isEmpty())
+        m_layout.newTab();
+    else if (fi.isDir())
+        m_layout.openFolderTab(clean(fi.absoluteFilePath()), true);
+    else if (fi.exists()) {
+        m_layout.openFolderTab(clean(fi.absolutePath()), true);
+        emit reveal(fi.fileName());
+    } else
+        return;
+    if (m_window) {
+        m_window->show();
+        m_window->raise();
+        m_window->requestActivate();
+    }
+}
+
+void Picker::saveSession()
+{
+    QJsonObject o = m_layout.save();
+    const QVariantMap place = windowPlace();
+    if (!place.isEmpty())
+        o.insert(QStringLiteral("window"), QJsonObject::fromVariantMap(place));
+    m_store.setSession(o);
+}
+
+QVariantMap Picker::windowPlace() const
+{
+    return m_place.isEmpty() ? m_store.session().value(QStringLiteral("window")).toObject().toVariantMap() : m_place;
+}
+
+void Picker::setWindowPlace(const QVariantMap &place)
+{
+    if (place == m_place)
+        return;
+    m_place = place;
+    emit windowPlaceChanged();
 }
 
 void Picker::navigate(const QString &path)
@@ -246,7 +333,7 @@ void Picker::navigate(const QString &path)
         p = QDir::homePath() + p.mid(1);
     if (p.startsWith(QLatin1String("file://")))
         p = QUrl(p).toLocalFile();
-    if (browsing() && m_archive.handles(QDir::cleanPath(p))) {
+    if (browsing() && archive()->handles(QDir::cleanPath(p))) {
         go(QDir::cleanPath(p), true); // into an archive, or a folder inside one
         return;
     }
@@ -272,9 +359,9 @@ void Picker::navigateTyped(const QString &typed)
     const bool separator = p.endsWith(u'/') && p.size() > 1;
     const QString clean = QDir::cleanPath(p);
     // an archive file itself, not the one open now (its own crumb in the path bar goes back to its top)
-    if (browsing() && QFileInfo(clean).isFile() && m_archive.handles(clean) && clean != m_archive.archive()) {
+    if (browsing() && QFileInfo(clean).isFile() && archive()->handles(clean) && clean != archive()->archive()) {
         if (separator) {
-            m_archive.openAsFolder(clean); // enter.rs:44 typed_as_folder: in, whatever opens the file (navigates)
+            archive()->openAsFolder(clean); // enter.rs:44 typed_as_folder: in, whatever opens the file (navigates)
         } else {
             openFiles({clean});           // enter.rs:165 arrived_at_archive: as the file opens
         }
@@ -286,13 +373,13 @@ void Picker::navigateTyped(const QString &typed)
 void Picker::back()
 {
     if (canBack())
-        go(m_history.at(--m_pos), false);
+        m_layout.back(); // the tab steps back; its side lists the folder (show)
 }
 
 void Picker::forward()
 {
     if (canForward())
-        go(m_history.at(++m_pos), false);
+        m_layout.forward();
 }
 
 void Picker::up()
@@ -315,7 +402,7 @@ QStringList Picker::complete(const QString &typed) const
     const QString dir = slash <= 0 ? QStringLiteral("/") : t.left(slash);
     const QString prefix = t.mid(slash + 1);
     QDir::Filters f = QDir::Dirs | QDir::NoDotAndDotDot;
-    if (prefix.startsWith(QLatin1Char('.')) || m_files.showHidden())
+    if (prefix.startsWith(QLatin1Char('.')) || showHidden())
         f |= QDir::Hidden;
     QStringList out;
     const QStringList names = QDir(dir).entryList(f, QDir::Name | QDir::IgnoreCase);
@@ -420,8 +507,8 @@ QString Picker::openFiles(const QStringList &selected)
     if (selected.size() == 1) {
         // a folder, a folder inside an archive, or an archive no other program is the default for: walk in
         const QString &one = selected.constFirst();
-        if (QFileInfo(one).isDir() || m_archive.isFolder(one)
-            || (QFileInfo(one).isFile() && m_archive.handles(one) && opensHere(one))) {
+        if (QFileInfo(one).isDir() || archive()->isFolder(one)
+            || (QFileInfo(one).isFile() && archive()->handles(one) && opensHere(one))) {
             navigate(one);
             return QStringLiteral("navigated");
         }
@@ -429,13 +516,13 @@ QString Picker::openFiles(const QStringList &selected)
     QStringList done;
     QStringList inside; // files inside the open archive: extracted to the cache, then opened
     for (const QString &p : selected) {
-        if (m_archive.active() && p.startsWith(m_archive.archive() + u'/') && !QFileInfo::exists(p))
+        if (archive()->active() && p.startsWith(archive()->archive() + u'/') && !QFileInfo::exists(p))
             inside.append(p);
         else if (!QFileInfo(p).isDir() && m_open && m_open(QUrl::fromLocalFile(p)))
             done.append(p);
     }
     if (!inside.isEmpty()) {
-        m_archive.open(inside);
+        archive()->open(inside);
         done += inside;
     }
     if (done.isEmpty())

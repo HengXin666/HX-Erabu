@@ -25,6 +25,8 @@ class ListColumns : public QObject
     Q_PROPERTY(bool orderIsDefault READ orderIsDefault NOTIFY changed)
     // a zip's own columns after the others (prefs.rs:89-93 Packed, Ratio; Col::OF_ZIP)
     Q_PROPERTY(bool archive READ archive WRITE setArchive NOTIFY changed)
+    // the two sides' folders compared (Picker.comparing): the mark column after the others
+    Q_PROPERTY(bool comparing READ comparing WRITE setComparing NOTIFY changed)
 
 public:
     struct Def
@@ -53,6 +55,8 @@ public:
     bool orderIsDefault() const { return m_order == defaultOrder(); }
     bool archive() const { return m_archive; }
     void setArchive(bool on);
+    bool comparing() const { return m_comparing; }
+    void setComparing(bool on);
 
     QStringList order() const { return m_order; }
     bool isShown(const QString &key) const;
@@ -85,6 +89,7 @@ private:
     QStringList m_shown;              // the switched-on ones
     QHash<QString, int> m_widths;     // the user's widths
     bool m_archive = false;
+    bool m_comparing = false;
 };
 
 } // namespace erabu
