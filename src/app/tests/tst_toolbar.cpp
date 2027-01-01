@@ -5,6 +5,7 @@
 #include "PathBarModel.h"
 #include "SearchController.h"
 
+#include <functional>
 #include <HxUi/HxUi.h>
 
 #include <QDir>
@@ -291,12 +292,29 @@ private slots:
         QVERIFY2(win, qPrintable(c.errorString()));
         auto *window = qobject_cast<QQuickWindow *>(win.get());
         QVERIFY(QTest::qWaitForWindowExposed(window));
-        auto find = [&](const char *name) { return win->findChild<QQuickItem *>(QLatin1String(name)); };
+        // Repeater delegates hang under their parent item, not always under the window's QObject tree: walk both
+        std::function<QQuickItem *(QQuickItem *, const QString &)> walk = [&](QQuickItem *it, const QString &name) -> QQuickItem * {
+            if (!it)
+                return nullptr;
+            if (it->objectName() == name)
+                return it;
+            for (QQuickItem *child : it->childItems())
+                if (QQuickItem *hit = walk(child, name))
+                    return hit;
+            return nullptr;
+        };
+        auto find = [&](const char *name) -> QQuickItem * {
+            if (auto *hit = win->findChild<QQuickItem *>(QLatin1String(name)))
+                return hit;
+            return walk(window->contentItem(), QLatin1String(name));
+        };
         QVERIFY(find("titleRow") && find("paneRow") && find("results"));
         QVERIFY(find("backButton")->isEnabled());
         QVERIFY(!find("forwardButton")->isEnabled());
         QVERIFY(find("upButton")->isEnabled());
-        QVERIFY(find("action-cut") && find("action-delete") && !find("action-rename")); // two selected: no Rename
+        QTRY_VERIFY(find("action-cut")); // two selected: Cut, Copy, Delete, no Rename
+        QVERIFY(find("action-delete"));
+        QVERIFY(!find("action-rename"));
         QVERIFY(find("sortButton") && find("viewButton") && find("previewToggle") && find("splitToggle"));
 
         // the path bar types: the field shows with the folder in it
