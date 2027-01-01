@@ -131,12 +131,12 @@ Window {
                 spacing: Theme.space2
                 readonly property string first: props.paths.length > 0 ? props.paths[0] : ""
                 Button { objectName: "props-act-open"; visible: props.single; size: "sm"; iconName: "folder-open"; text: qsTr("打开"); onClicked: win.openRequested(parent.first, !props.isFile) }
-                Button { objectName: "props-act-tab"; visible: props.single && !props.isFile && !props.isDrive; size: "sm"; iconName: "panel-right"; text: qsTr("在新标签页中打开"); onClicked: win.openInNewTabRequested(parent.first) }
-                Button { objectName: "props-act-with"; visible: props.isFile; size: "sm"; iconName: "layout-grid"; text: qsTr("打开方式…"); onClicked: win.openWithRequested(parent.first) }
-                Button { objectName: "props-act-copy"; size: "sm"; iconName: "copy"; text: qsTr("复制路径"); onClicked: win.copyPathRequested(props.paths) }
+                Button { objectName: "props-act-tab"; visible: props.single && !props.isFile && !props.isDrive; size: "sm"; iconName: "plus"; text: qsTr("在新标签页中打开"); onClicked: win.openInNewTabRequested(parent.first) }
+                Button { objectName: "props-act-with"; visible: props.isFile; size: "sm"; iconName: "app-window"; text: qsTr("打开方式…"); onClicked: win.openWithRequested(parent.first) }
+                Button { objectName: "props-act-copy"; size: "sm"; iconName: "clipboard"; text: qsTr("复制路径"); onClicked: win.copyPathRequested(props.paths) }
                 Button { objectName: "props-act-fav"; visible: props.single && !props.isFile && !props.isDrive && win.canFavorite; size: "sm"; iconName: "pin"
                          text: win.isFavorite ? qsTr("从收藏夹移除") : qsTr("添加到收藏夹"); onClicked: win.favoriteRequested(parent.first, !win.isFavorite) }
-                Button { objectName: "props-act-show"; visible: props.isFile; size: "sm"; iconName: "external-link"; text: qsTr("在文件夹中显示"); onClicked: win.revealRequested(parent.first) }
+                Button { objectName: "props-act-show"; visible: props.isFile; size: "sm"; iconName: "map-pin"; text: qsTr("在文件夹中显示"); onClicked: win.revealRequested(parent.first) }
             }
 
             // General

@@ -44,6 +44,7 @@
 #include "PortalService.h"
 #include "Shooter.h"
 #include "SidebarModel.h"
+#include "SettingsLinks.h"
 #include "Stats.h"
 #include "Vault.h"
 #include "Watchdog.h"
@@ -291,6 +292,15 @@ int main(int argc, char *argv[])
     // each side's archive browser extracts through the one task list
     picker.paneAt(0)->archive()->setTasks(&tasks);
     picker.paneAt(1)->archive()->setTasks(&tasks);
+    // Settings rows whose switch is another part's (SettingsLinks.h, #69). The toolbar switch of #66 kept
+    // "把压缩文件作为文件夹打开" in views.json: a true there becomes the setting once
+    if (picker.archivesAsFolders() && prefs.isDefault(QStringLiteral("archives_as_folders")))
+        prefs.set(QStringLiteral("archives_as_folders"), true);
+    erabu::linkSettings(&prefs, {{QStringLiteral("archives_as_folders"), &picker, "archivesAsFolders"},
+                                 {QStringLiteral("folder_sizes"), picker.paneAt(0)->files(), "folderSizes"},
+                                 {QStringLiteral("folder_sizes"), picker.paneAt(1)->files(), "folderSizes"},
+                                 {QStringLiteral("confirm_recycle"), &actions, "confirmRecycle"},
+                                 {QStringLiteral("warn_extension_change"), &actions, "warnExtensionChange"}});
     // the archive rows of the context menu; disguised archives are recognised by a cached quick detect
     erabu::DetectCache detectCache;
     erabu::addArchiveActions(actions.registry(), detectCache);

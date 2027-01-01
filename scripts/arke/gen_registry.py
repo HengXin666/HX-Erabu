@@ -9,8 +9,8 @@ def zh(k, **kw):
     if s is None: return None
     for a,b in kw.items(): s=s.replace('%{'+a+'}',b)
     return s.replace('Arke','HX-Erabu').replace('Windows 文件资源管理器','Dolphin')
-PAGES=[('General','settings.page_general','settings'),('Appearance','settings.appearance','palette'),('Browsing','settings.page_browsing','folder'),
- ('TabsWindows','settings.page_tabs_windows','app-window'),('SidebarHome','settings.page_sidebar_home','panel-left'),('FileOps','settings.page_file_ops','copy'),
+PAGES=[('General','settings.page_general','sliders-horizontal'),('Appearance','settings.appearance','palette'),('Browsing','settings.page_browsing','folder'),
+ ('TabsWindows','settings.page_tabs_windows','picture-in-picture-2'),('SidebarHome','settings.page_sidebar_home','panel-left'),('FileOps','settings.page_file_ops','copy'),
  ('Search','settings.search','search'),('ContextMenu','settings.context_menu','list'),('Shortcuts','settings.shortcuts','zap'),
  ('Integration','settings.page_integration','monitor'),('About','settings.about','info')]
 GROUPS={'Startup':'settings.group_startup','Data':'settings.group_data','Colors':'settings.group_colors','Type':'settings.group_type','Shown':'settings.group_shown',

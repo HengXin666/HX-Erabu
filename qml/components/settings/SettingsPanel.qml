@@ -21,7 +21,13 @@ Rectangle {
         page: "General"
     }
 
+    // the keys come in with the page (Arke settings_panel.rs:103 escape → CloseSettings in the SettingsPage context):
+    // shown, it takes the focus, so Esc closes it and Tab walks its controls instead of the file list behind it (#69)
+    activeFocusOnTab: false
     Keys.onEscapePressed: root.closeRequested()
+    onVisibleChanged: if (visible) root.forceActiveFocus()
+    // eats the presses and wheel turns that miss a control, so nothing under the page gets them
+    MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onPressed: root.forceActiveFocus(); onWheel: w => w.accepted = true }
 
     RowLayout {
         anchors.fill: parent
@@ -51,6 +57,7 @@ Rectangle {
                 model: rows.pages
                 delegate: SidebarItem {
                     required property var modelData
+                    objectName: "settings-page-" + modelData.id
                     Layout.fillWidth: true
                     text: modelData.title
                     iconName: modelData.icon

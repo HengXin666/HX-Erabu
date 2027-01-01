@@ -36,11 +36,11 @@ Item {
         RowLayout {
             Layout.fillWidth: true
             spacing: Look.s12
-            Item { // icon_col (rows.rs:33-36)
-                visible: !root.row.sub
+            Item { // icon_col (rows.rs:33-36): the registry has no icon per row yet, so none rather than one gear on every row (#69)
+                visible: !root.row.sub && !!root.row.icon
                 Layout.preferredWidth: Look.px(20)
                 Layout.preferredHeight: Look.px(20)
-                Icon { anchors.centerIn: parent; name: root.row.icon || "settings"; size: Look.icon; color: Look.textMuted }
+                Icon { anchors.centerIn: parent; name: root.row.icon || ""; size: Look.icon; color: Look.textMuted }
             }
             ColumnLayout { // row_text (rows.rs:362-388)
                 Layout.fillWidth: true
@@ -94,11 +94,17 @@ Item {
 
     Component {
         id: toggle
-        ToggleSwitch { checked: !!root.value; onToggled: Prefs.set(root.setting, checked) }
+        // the switch follows the setting again after a click (a refused or reset value shows as it is)
+        ToggleSwitch {
+            objectName: "setting-" + (root.row.key || "")
+            checked: !!root.value
+            onToggled: { Prefs.set(root.setting, checked); checked = Qt.binding(() => !!root.value); }
+        }
     }
     Component {
         id: choice
         ChoiceBox {
+            objectName: "setting-" + (root.row.key || "")
             choices: (root.row.choices || [])
             value: String(root.value)
             onPicked: v => Prefs.set(root.setting, v)
@@ -107,10 +113,11 @@ Item {
     Component {
         id: textBox
         TextField {
+            objectName: "setting-" + (root.row.key || "")
             size: "sm"
             implicitWidth: Look.px(240)
             text: root.value === undefined || root.value === null ? "" : String(root.value)
-            placeholderText: root.kind === "font" ? qsTr("跟随系统") : ""
+            placeholderText: root.kind === "font" ? qsTr("跟随系统") : root.kind.startsWith("folder:") ? qsTr("主目录 (~)") : ""
             onEditingFinished: Prefs.set(root.setting, text)
         }
     }
@@ -118,13 +125,15 @@ Item {
         id: homePart
         ToggleSwitch {
             readonly property string part: root.kind.slice("homePart:".length)
+            objectName: "setting-" + (root.row.key || "")
             checked: Prefs.changedCount >= 0 && !HomeModel.isHidden(part)
-            onToggled: HomeModel.setHidden(part, !checked)
+            onToggled: { HomeModel.setHidden(part, !checked); checked = Qt.binding(() => Prefs.changedCount >= 0 && !HomeModel.isHidden(part)); }
         }
     }
     Component {
         id: action
         Button {
+            objectName: "setting-" + (root.row.key || "")
             size: "sm"
             kind: root.kind === "action:resetAll" ? "danger" : "secondary"
             text: root.row.button || root.row.title

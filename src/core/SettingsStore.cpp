@@ -67,7 +67,9 @@ QList<SettingSpec> makeSpecs()
         ed("tab_strip_place", l({"own_row", "title_bar"}), "title_bar", 1508),
         b("one_tab_per_folder", true, 1509),
         b("double_click_closes_tab", false, 1510),
-        e("new_tab", l({"go_to_folder", "home", "current_folder", "folder"}), 1511),
+        // the owner's own default (#69, over Arke's go_to_folder): a new tab opens a folder, new_tab_folder, and with none
+        // chosen the home folder; Home itself stays one click away in the sidebar
+        {QStringLiteral("new_tab"), K::Enum, QStringLiteral("folder"), l({"go_to_folder", "home", "current_folder", "folder"}), 0, 0, 1511},
         os("new_tab_folder", 1512),
         e("last_tab", l({"close_window", "home"}), 1513),
         e("density", l({"standard", "compact", "comfortable"}), 1514),

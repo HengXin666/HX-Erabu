@@ -1298,7 +1298,7 @@ QVariantList SidebarModel::menu(const QString &key) const
         // Arke favorites.rs:646 `recycle_menu`
         QVariantList m;
         if (m_canTabs)
-            m.append(entry(QStringLiteral("newTab"), tr("在新标签页中打开"), QStringLiteral("external-link")));
+            m.append(entry(QStringLiteral("newTab"), tr("在新标签页中打开"), QStringLiteral("plus")));
         m.append(entry(QStringLiteral("restoreAll"), tr("全部还原"), QStringLiteral("undo-2")));
         m.append(entry(QStringLiteral("emptyTrash"), tr("清空回收站"), QStringLiteral("trash")));
         m.append(separator());
@@ -1332,13 +1332,13 @@ QVariantList SidebarModel::folderMenu(const Row &r) const
         else
             m.append(entry(QStringLiteral("hide"), tr("从侧边栏隐藏"), QStringLiteral("eye-off")));
         if (!r.url.isEmpty())
-            m.append(entry(QStringLiteral("copyPath"), tr("复制路径"), QStringLiteral("link")));
+            m.append(entry(QStringLiteral("copyPath"), tr("复制路径"), QStringLiteral("clipboard")));
         return m;
     }
     if (m_canTabs)
-        m.append(entry(QStringLiteral("newTab"), tr("在新标签页中打开"), QStringLiteral("external-link")));
+        m.append(entry(QStringLiteral("newTab"), tr("在新标签页中打开"), QStringLiteral("plus")));
     if (m_canWindows)
-        m.append(entry(QStringLiteral("newWindow"), tr("在新窗口中打开"), QStringLiteral("app-window")));
+        m.append(entry(QStringLiteral("newWindow"), tr("在新窗口中打开"), QStringLiteral("external-link")));
     if (m_canSplit)
         m.append(entry(QStringLiteral("split"), tr("在拆分窗格中打开"), QStringLiteral("panel-right")));
     if (!m.isEmpty())
@@ -1409,12 +1409,12 @@ QVariantList SidebarModel::folderMenu(const Row &r) const
         m.append(entry(QStringLiteral("terminal"), tr("在终端中打开"), QStringLiteral("terminal")));
         m.append(entry(QStringLiteral("otherFileManager"), tr("在文件管理器中打开"), QStringLiteral("folder-open")));
         if (m_canPaste)
-            m.append(entry(QStringLiteral("paste"), tr("粘贴"), QStringLiteral("clipboard")));
+            m.append(entry(QStringLiteral("paste"), tr("粘贴"), QStringLiteral("clipboard-paste")));
         // the folder itself to paste a copy of it; not a whole drive or share (menu.rs:922)
         if (!(placeRow && (r.drive || r.remote)))
             m.append(entry(QStringLiteral("copy"), tr("复制"), QStringLiteral("copy")));
     }
-    m.append(entry(QStringLiteral("copyPath"), tr("复制路径"), QStringLiteral("link")));
+    m.append(entry(QStringLiteral("copyPath"), tr("复制路径"), QStringLiteral("clipboard")));
     if (!gone)
         m.append(entry(QStringLiteral("properties"), tr("属性"), QStringLiteral("info")));
     // a folder of the tree itself, as the file list's commands do (menu.rs:953)

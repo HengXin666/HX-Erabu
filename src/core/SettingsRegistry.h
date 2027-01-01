@@ -37,7 +37,7 @@ struct SettingsRowDef
     int arkeLine;  // registry.rs line of the row
     QString notOnLinux; // why HX-Erabu does not show it ("" = shown)
     QString owner; // the area whose code reads the setting, when not this one ("listview", "window", ...): until it
-                   // does, the row is drawn marked as not yet in effect
+                   // does, the row is not shown (SettingsRegistry::shown)
 };
 
 class SettingsRegistry
@@ -56,6 +56,10 @@ public:
     static QStringList settingsOf(const QString &page);
     // keys of the areas that read their setting now; the registry's owner marks the rest (see SettingsRegistry.cpp)
     static bool inEffect(const SettingsRowDef &row);
+    // drawn on its page and found by search: on Linux and in effect (a row nothing reads yet is left out, #69)
+    static bool shown(const SettingsRowDef &row);
+    // the pages with at least one row shown, in order
+    static QList<SettingsPageDef> shownPages();
 };
 
 } // namespace erabu

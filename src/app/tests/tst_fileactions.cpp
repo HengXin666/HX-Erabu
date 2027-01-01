@@ -105,7 +105,7 @@ private slots:
                 byId.insert(c.toMap().value(QStringLiteral("id")).toString(), c.toMap());
             QCOMPARE(byId.value(QStringLiteral("openWith/viewer.desktop")).value(QStringLiteral("themeIcon")).toString(), QStringLiteral("viewer-icon"));
             const QString glyph = m.value(QStringLiteral("icon")).toString();
-            QCOMPARE(glyph, QStringLiteral("layout-grid"));
+            QCOMPARE(glyph, QStringLiteral("app-window"));
             QCOMPARE(byId.value(QStringLiteral("openWith/viewer.desktop")).value(QStringLiteral("icon")).toString(), glyph);
             QCOMPARE(byId.value(QStringLiteral("openWith/pad.desktop")).value(QStringLiteral("icon")).toString(), m_d.filePath(QStringLiteral("pad.png")));
             QCOMPARE(byId.value(QStringLiteral("openWith/ghost.desktop")).value(QStringLiteral("icon")).toString(), glyph);

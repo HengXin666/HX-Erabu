@@ -41,7 +41,7 @@ qt_add_qml_module(hx-erabu
         SidebarModel.cpp SidebarModel.h Disks.cpp Disks.h NetMounts.cpp NetMounts.h
         LookMath.cpp LookMath.h
         Prefs.cpp Prefs.h SettingsModel.cpp SettingsModel.h Commands.cpp Commands.h PaletteModel.cpp PaletteModel.h
-        HomeModel.cpp HomeModel.h
+        HomeModel.cpp HomeModel.h SettingsLinks.cpp SettingsLinks.h
 )
 
 target_include_directories(hx-erabu PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -181,7 +181,8 @@ if(ERABU_BUILD_TESTS)
     # Prefs, the Settings rows, the commands and their keys, the palette and Home's data, without the window; and the
     # components of qml/components/{home,settings,palette} built offscreen on them (ERABU_SHOT_DIR=dir saves each)
     add_executable(tst_homesettings tests/tst_homesettings.cpp Prefs.cpp Prefs.h SettingsModel.cpp SettingsModel.h
-        Commands.cpp Commands.h PaletteModel.cpp PaletteModel.h HomeModel.cpp HomeModel.h LookMath.cpp LookMath.h)
+        Commands.cpp Commands.h PaletteModel.cpp PaletteModel.h HomeModel.cpp HomeModel.h LookMath.cpp LookMath.h
+        SettingsLinks.cpp SettingsLinks.h)
     target_include_directories(tst_homesettings PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_definitions(tst_homesettings PRIVATE ERABU_QML_DIR="${PROJECT_SOURCE_DIR}/qml")
     target_link_libraries(tst_homesettings PRIVATE Erabu::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test)

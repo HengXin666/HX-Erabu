@@ -142,7 +142,7 @@ FocusScope {
                     Text { objectName: "ql-meta"; Layout.fillWidth: true; text: ctl.meta; elide: Text.ElideRight; color: Theme.mutedForeground; font.pixelSize: Theme.fontCaption }
                 }
                 Button { objectName: "ql-open"; text: qsTr("打开"); size: "sm"; onClicked: { look.openRequested(ctl.itemPath, ctl.isDir); look.close(); } }
-                IconButton { objectName: "ql-open-with"; visible: !ctl.isDir; iconName: "layout-grid"; size: 28; tip: qsTr("打开方式… (Ctrl+Shift+Enter)"); onClicked: look.openWithRequested(ctl.itemPath) }
+                IconButton { objectName: "ql-open-with"; visible: !ctl.isDir; iconName: "app-window"; size: 28; tip: qsTr("打开方式… (Ctrl+Shift+Enter)"); onClicked: look.openWithRequested(ctl.itemPath) }
                 IconButton { objectName: "ql-reveal"; visible: look.searchMode; iconName: "folder"; size: 28; tip: qsTr("打开文件所在的位置"); onClicked: look.revealRequested(ctl.itemPath) }
                 Rectangle { width: 1; height: 16; color: Theme.border; Layout.leftMargin: 4; Layout.rightMargin: 4 }
                 IconButton { objectName: "quick-look-close"; iconName: "x"; size: 28; tip: qsTr("关闭 (Esc)"); onClicked: look.close() }

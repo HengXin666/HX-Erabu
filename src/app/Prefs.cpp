@@ -203,7 +203,8 @@ struct PresetItem
 
 // onboarding.rs EXPLORER :81-97, COMMANDER :100-116, OPUS :118-126, FINDER :129-145. Sort(Name, false) is sort_by +
 // sort_descending; ExtensionColumn / TypeColumn / AttributesColumn (show_extension, show_type, show_attributes) are the
-// file list's columns, not in settings.json here, so they are left out
+// file list's columns, not in settings.json here, so they are left out. Explorer's and Finder's new_tab = Home and
+// start_location = Home page are left out too: the owner's HX-Erabu opens folders, never the Home page (#69)
 const QList<QPair<QString, QList<PresetItem>>> &presetTable()
 {
     using I = QList<PresetItem>;
@@ -212,8 +213,7 @@ const QList<QPair<QString, QList<PresetItem>>> &presetTable()
          I{{"single_click", false}, {"folders", QStringLiteral("first")}, {"sort_by", QStringLiteral("name")},
            {"sort_descending", false}, {"default_view", QStringLiteral("details")}, {"show_hidden", false},
            {"show_extensions", true}, {"full_dates", true}, {"decimal_sizes", false},
-           {"tab_layout", QStringLiteral("horizontal")}, {"new_tab", QStringLiteral("home")},
-           {"start_location", QStringLiteral("home_page")}, {"nav_scope", QStringLiteral("within_tab")},
+           {"tab_layout", QStringLiteral("horizontal")}, {"nav_scope", QStringLiteral("within_tab")},
            {"sidebar_follow", false}, {"show_checkboxes", false}, {"confirm_recycle", false}}},
         {QStringLiteral("commander"),
          I{{"single_click", false}, {"folders", QStringLiteral("always_first")}, {"sort_by", QStringLiteral("name")},
@@ -229,8 +229,7 @@ const QList<QPair<QString, QList<PresetItem>>> &presetTable()
          I{{"single_click", false}, {"folders", QStringLiteral("mixed")}, {"sort_by", QStringLiteral("name")},
            {"sort_descending", false}, {"default_view", QStringLiteral("icons")}, {"show_hidden", false},
            {"hide_dotfiles", true}, {"show_extensions", false}, {"full_dates", false}, {"decimal_sizes", true},
-           {"folder_sizes", false}, {"tab_layout", QStringLiteral("horizontal")}, {"new_tab", QStringLiteral("home")},
-           {"start_location", QStringLiteral("home_page")}, {"confirm_recycle", false}}},
+           {"folder_sizes", false}, {"tab_layout", QStringLiteral("horizontal")}, {"confirm_recycle", false}}},
     };
     return t;
 }

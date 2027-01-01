@@ -30,7 +30,7 @@ Item {
         anchors.rightMargin: foot.look.padding
         IconButton {
             objectName: "foot-settings"
-            iconName: "settings"
+            iconName: "sliders-horizontal" // Arke Icon::Settings is its sliders (crates/ui/assets/icons/settings.svg)
             size: 28
             tip: qsTr("设置")
             active: foot.settingsOpen
