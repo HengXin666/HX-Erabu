@@ -231,6 +231,13 @@ private slots:
         QVERIFY(s.moreShown());
         s.setProperty("rowWidth", 1400);
         QCOMPARE(s.shownActions(), (QStringList{"paste", "newFolder"}));
+        QVERIFY(!s.extrasFolded());
+        // the app's own buttons (180 wide) go behind their "⋯" (36) first
+        s.setProperty("extrasWidth", 180);
+        QVERIFY(!s.extrasFolded()); // 1400: room enough
+        s.setProperty("rowWidth", 520); // 520-120-200-180 = 20 < 108: extras fold, 520-120-200-36 = 164 keeps both
+        QVERIFY(s.extrasFolded());
+        QCOMPARE(s.shownActions(), (QStringList{"paste", "newFolder"}));
     }
 
     void similarResults()

@@ -9,6 +9,7 @@
 // From the keyboard (explorer/toolbar.rs:5-7, F6 reaches it through focusButtons()): Left / Right move between the
 // buttons, Home / End to the first and last, Space / Enter press, Escape goes back to the list (escaped). Standalone: PaneRow { paneState: PaneBarState {}; pathModel: PathBarModel {} }
 import QtQuick
+import QtQuick.Controls.Basic as B
 import QtQuick.Layouts
 import HxUi
 
@@ -111,8 +112,18 @@ Item {
     Binding {
         target: bar.paneState; property: "fixedWidth"; when: !!bar.paneState
         value: rowLayout.anchors.leftMargin + rowLayout.anchors.rightMargin + (bar.buttonSize + bar.gap) * 3
-               + (bar.buttonSize + 14 + bar.gap) + (extraRow.implicitWidth + bar.gap) + (9 + bar.gap)
+               + (bar.buttonSize + 14 + bar.gap) + (9 + bar.gap)
     }
+    Binding {
+        // folded, the row sits in a closed popup and may measure 0 there: keep the last width then
+        target: bar.paneState; property: "extrasWidth"; restoreMode: Binding.RestoreNone
+        when: !!bar.paneState && (!bar.extrasFolded || extraRow.implicitWidth > 0)
+        value: extraRow.implicitWidth > 0 ? extraRow.implicitWidth + bar.gap : 0
+    }
+    // a pane too narrow for the app's own buttons: they go behind a "⋯" of their own (PaneBarState.extrasFolded)
+    readonly property bool extrasFolded: !!paneState && paneState.extrasFolded
+    onExtrasFoldedChanged: if (!extrasFolded) extrasPopup.close()
+
 
     RowLayout {
         id: rowLayout
@@ -208,7 +219,31 @@ Item {
             tip: qsTr("更多操作") // locales/browse.yml sel.more
             onClicked: { const p = moreSel.mapToItem(null, 0, moreSel.height); bar.moreRequested(p.x, p.y); }
         }
-        RowLayout { id: extraRow; spacing: bar.gap }
+        Item {
+            id: extrasSlot
+            visible: !bar.extrasFolded
+            implicitWidth: extraRow.implicitWidth
+            implicitHeight: extraRow.implicitHeight
+            RowLayout { id: extraRow; parent: bar.extrasFolded ? extrasHolder : extrasSlot; spacing: bar.gap }
+        }
+        IconButton {
+            id: extrasMore
+            objectName: "extrasMoreButton"
+            visible: bar.extrasFolded
+            size: bar.buttonSize
+            iconName: "ellipsis"
+            active: extrasPopup.opened
+            tip: qsTr("更多工具")
+            onClicked: extrasPopup.opened ? extrasPopup.close() : extrasPopup.open()
+            B.Popup {
+                id: extrasPopup
+                y: extrasMore.height + 4
+                x: extrasMore.width - width
+                padding: 4
+                background: Rectangle { radius: Theme.radiusMd; color: Theme.popover; border.color: Theme.border }
+                contentItem: Item { id: extrasHolder; implicitWidth: extraRow.implicitWidth; implicitHeight: extraRow.implicitHeight }
+            }
+        }
         Rectangle { implicitWidth: 1; implicitHeight: 18; color: Theme.border; Layout.leftMargin: 4; Layout.rightMargin: 4 }
         // Sort ▾ (sort_flyout.rs, sortopts.rs): the column, then the direction
         ToolButton {

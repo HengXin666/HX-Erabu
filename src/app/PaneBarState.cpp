@@ -86,7 +86,7 @@ PaneBarState::Fold PaneBarState::fold() const
     f.shown = actions();
     if (m_rowWidth <= 0)
         return f; // not laid out yet
-    const qreal room = m_rowWidth - pathBarWidth(m_rowWidth) - m_fixedWidth;
+    const qreal room = m_rowWidth - pathBarWidth(m_rowWidth) - m_fixedWidth - m_extrasWidth;
     const qreal button = m_buttonWidth + m_gap;
     auto needs = [&](qsizetype n, bool sort, bool more) {
         return n * button + (sort ? m_sortWidth + m_gap : 0) + (more ? button : 0);
@@ -104,7 +104,11 @@ PaneBarState::Fold PaneBarState::fold() const
     // its least width; a pane narrower still (a split window) folds what is left, Paste and New folder too, rather
     // than push the view tools past the pane's edge
     if (m_pathMinWidth >= 0) {
-        const qreal least = m_rowWidth - m_pathMinWidth - m_fixedWidth;
+        qreal least = m_rowWidth - m_pathMinWidth - m_fixedWidth - m_extrasWidth;
+        if (m_extrasWidth > 0 && needs(f.shown.size(), false, true) > least) {
+            f.extras = true; // the app's own buttons behind their "⋯"
+            least = m_rowWidth - m_pathMinWidth - m_fixedWidth - button;
+        }
         while (!f.shown.isEmpty() && needs(f.shown.size(), false, true) > least)
             f.shown.removeFirst();
     }
