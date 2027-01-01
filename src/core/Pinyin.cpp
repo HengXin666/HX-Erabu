@@ -25,6 +25,7 @@ struct Table
     QStringList syllables;
     QList<quint16> first;                   // per character from kFirst: index into syllables + 1 (0: none)
     QHash<char16_t, QStringList> more;      // characters read more than one way, the most likely first
+    QByteArray initials;                    // per character from kFirst: the most likely reading's first letter, uppercase (0: none)
 
     Table()
     {
@@ -59,6 +60,12 @@ struct Table
                 if (c >= kFirst && c <= kLast)
                     more.insert(c, words);
             }
+        }
+        initials.fill('\0', kLast - kFirst + 1);
+        for (char16_t c = kFirst; c <= kLast; ++c) {
+            const QStringList r = readings(QChar(c));
+            if (!r.isEmpty() && !r.first().isEmpty())
+                initials[c - kFirst] = char(r.first().at(0).toUpper().toLatin1());
         }
     }
 
@@ -166,8 +173,8 @@ QChar initial(QChar c)
 {
     if (!covered(c))
         return {};
-    const QStringList r = table().readings(c);
-    return r.isEmpty() || r.first().isEmpty() ? QChar() : r.first().at(0).toUpper();
+    const char l = table().initials.at(c.unicode() - kFirst);
+    return l ? QChar(QLatin1Char(l)) : QChar();
 }
 
 } // namespace erabu::pinyin

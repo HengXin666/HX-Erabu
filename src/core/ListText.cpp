@@ -1,6 +1,7 @@
 #include "ListText.h"
 
 #include "Mounts.h"
+#include "Pinyin.h"
 
 #include <QCoreApplication>
 #include <QHash>
@@ -220,22 +221,12 @@ Group sizeGroup(qint64 s)
     return {6, tr("巨大（超过 4 GB）")};
 }
 
-namespace {
-// the first letter of each character's most likely reading, U+4E00-U+9FFF ('?': none): Arke's pinyin table
-// (crates/core/src/pinyin.rs, data/pinyin.txt + pinyin-more.txt) cut to what grouping reads of it
-constexpr char kPinyinInitials[] =
-#include "PinyinTable.inc"
-    ;
-static_assert(sizeof(kPinyinInitials) == 0x9FFF - 0x4E00 + 2);
-} // namespace
-
 char pinyinInitial(char32_t c)
 {
-    // pinyin.rs:129-136 initial: none for anything but a Han character
-    if (c < 0x4E00 || c > 0x9FFF)
+    // pinyin.rs:129-136 initial: none for anything but a Han character; the one table search uses too (Pinyin.h)
+    if (c > 0xFFFF)
         return 0;
-    const char l = kPinyinInitials[c - 0x4E00];
-    return l == '?' ? 0 : l;
+    return char(pinyin::initial(QChar(char16_t(c))).toLatin1());
 }
 
 int nameRank(const QString &name)
