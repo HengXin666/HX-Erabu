@@ -59,4 +59,12 @@ QString renamed(const QString &name, bool isDir, int index, const RenameRule &ru
 // the plan for these paths (each checked against the disk)
 RenamePlan planRenames(const QStringList &paths, const RenameRule &rule);
 
+// Arke's rename of several items to one typed name (crates/app/src/explorer/ops/batch_names.rs, as File Explorer,
+// #1173): all of them the typed name when no two share an extension; else every one numbered "x (1).ext" from 1 within
+// each extension (ignoring case; folders and files without one together). A number something else in the folder has
+// is passed over; where nothing is numbered, an item whose name is taken gets the first free number. `stem` is the
+// typed name without its extension; `items` are (name, isDir) in the order shown; `others` the other names in the
+// folder. The names, in order
+QStringList arkeBatchNames(const QString &stem, const QList<QPair<QString, bool>> &items, const QStringList &others);
+
 } // namespace erabu

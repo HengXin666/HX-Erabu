@@ -10,6 +10,7 @@ import HxErabu
 
 Rectangle {
     id: pane
+    signal trashRequested() // the 回收站 row (Arke's Recycle Bin row, last in the pinned list)
     readonly property string treeRoot: Picker.folder.startsWith(Picker.homePath) ? Picker.homePath : "/"
     function revealFolder() { revealTimer.restart(); }
     function folded(section) { return Picker.collapsedSections.indexOf(section) >= 0; }
@@ -53,6 +54,12 @@ Rectangle {
                 iconName: "clock"
                 selected: Picker.folder.startsWith("recent:")
                 onClicked: Picker.navigate("recent:///")
+            }
+            SidebarItem {
+                implicitHeight: 30
+                text: qsTr("回收站")
+                iconName: "trash-2"
+                onClicked: pane.trashRequested()
             }
 
             SidebarHeading {

@@ -1,7 +1,7 @@
-// The file manager's menus and dialogs around the folder view: the context menu (FileActions builds the entries,
-// HX-UI's Menu draws them), file-operation keys, the name-conflict question, delete confirmations, properties,
-// the compress dialog (Compressor), the task panel and toasts with 撤销, batch rename and the user's commands. The
-// view (DetailList or ThumbnailGrid) is given as `view`
+// The file manager's menus and dialogs around the folder view, mounted here: the context menu
+// (components/menu/FileContextMenu.qml), the operation dialogs and task center (components/ops/), properties, the
+// compress dialog (Compressor), toasts with 撤销, batch rename and the user's commands, and the file-operation keys.
+// The view (DetailList or ThumbnailGrid) is given as `view`; the window gives what the menu needs to know of it
 import QtQuick
 import QtQuick.Layouts
 import HxUi
@@ -12,6 +12,11 @@ Item {
     property var view: null
     property var activate: null // function(row): what Enter / double-click does in Main.qml
     readonly property bool menuOpen: menu.visible
+    // the window's side (Main.qml): the other pane's folder in a split window ("" none), whether it can split,
+    // whether a path is a favorite
+    property string peerFolder: ""
+    property bool canSplit: false
+    property var isPinned: null
 
     function paths() {
         if (!view)
@@ -21,10 +26,11 @@ Item {
     function state(list) {
         return { folder: Picker.folder, paths: list, showHidden: Picker.showHidden, sortKey: Picker.files.sortKey,
                  ascending: Picker.files.ascending, rowCount: Picker.files.count, hasTabs: false,
-                 picking: !Picker.browsing };
+                 picking: !Picker.browsing, viewMode: Picker.view, peerFolder: peerFolder, canSplit: canSplit,
+                 pinned: !!isPinned && isPinned(list.length === 1 ? list[0] : Picker.folder) };
     }
     function popup(index, x, y) {
-        menu.model = FileActions.menu(state(index < 0 ? [] : paths()));
+        menu.entries = FileActions.menu(state(index < 0 ? [] : paths()));
         menu.popup(view, x, y);
     }
     function run(id) { return FileActions.run(id, state(paths())); }
@@ -58,13 +64,19 @@ Item {
         return run(id);
     }
     function editCommands() { commands.show(state(paths())); }
-    // hx-erabu --shot: the context menu on the first file (打开方式 highlighted; the shooter's Right key opens it),
+    // hx-erabu --shot: the context menu on the first file (打开方式 highlighted; the shooter's Right key opens it), the
+    // empty space's menu,
     // batch rename over the first files, the commands editor with two sample commands; "close" puts them away
     function shot(kind) {
         if (kind === "close") {
             menu.dismiss();
             batch.close();
             commands.close();
+            return;
+        }
+        if (kind === "menuEmpty") { // the empty space's menu (Arke build.rs:728-811)
+            if (view) view.clearSelection();
+            popup(-1, 420, 260);
             return;
         }
         const rows = []; // the pictures
@@ -89,6 +101,15 @@ Item {
             commands.current = 1;
         }
     }
+    // files let go on target (a folder, the trash): what Arke's drop policy says for the keys held
+    function dropInto(list, target, kind) {
+        const d = FileActions.dropDecision(list, target, { target: kind || "folder", modifiers: FileActions.keyboardModifiers() });
+        if (d.op === "ask") dropMenu.ask(list, target, d.offers);
+        else if (d.op === "transfer") FileActions.drop(list, target, d.transfer);
+        else if (d.op === "recycle") FileActions.drop(list, target, "recycle");
+        else if (d.op === "delete") FileActions.drop(list, target, "delete");
+        return d.op !== "nothing";
+    }
     function rowOf(path) { return Picker.files.indexOfName(path.slice(path.lastIndexOf("/") + 1)); }
     function invert() {
         const sel = {};
@@ -99,9 +120,10 @@ Item {
         view.kit.set(rows);
     }
 
-    Menu {
+    FileContextMenu {
         id: menu
-        onTriggered: id => FileActions.trigger(id)
+        accessHit: (path, letter, row, shift) => FileActions.accessHit(path, letter, row, shift)
+        onRun: (id, shift) => FileActions.trigger(id, shift)
     }
 
     // after a job: reload the folder and select what it made (and rename a new folder or file in place)
@@ -156,7 +178,20 @@ Item {
                 else Picker.accept(list);
                 break;
             case "rename":
-                if (ui.view && list.length === 1) ui.view.renameIndex = ui.rowOf(list[0]);
+                // several: the first is renamed in place and names them all (FileActions.beginRename)
+                if (ui.view && list.length > 0) ui.view.renameIndex = ui.rowOf(list[0]);
+                break;
+            case "confirmRenameExt":
+                renameAsk.ask("ext", list[0], arg);
+                break;
+            case "confirmRenameTaken":
+                renameAsk.ask("taken", list[0], arg, list[1]);
+                break;
+            case "confirmRenameMerge":
+                renameAsk.ask("merge", list[0], arg, list[1]);
+                break;
+            case "renameAgain":
+                renameAsk.reopen(ui.view, ui.rowOf(list[0]), arg);
                 break;
             case "renameMany":
                 batch.show(list);
@@ -170,6 +205,25 @@ Item {
             case "invertSelection":
                 if (ui.view) ui.invert();
                 break;
+            case "navigate":
+                Picker.navigate(list[0]);
+                break;
+            case "reveal": {
+                // the item in its folder, selected (Arke: 转到链接目标 → RevealPath)
+                const cut = list[0].lastIndexOf("/");
+                const parent = cut > 0 ? list[0].slice(0, cut) : "/";
+                pending.names = [list[0].slice(cut + 1)];
+                pending.rename = false;
+                if (parent === Picker.folder) Qt.callLater(pending.apply);
+                else Picker.navigate(parent);
+                break;
+            }
+            case "view":
+                Picker.view = arg;
+                break;
+            case "refresh":
+                Picker.files.reload();
+                break;
             case "sortBy":
                 if (arg === "ascending" || arg === "descending") Picker.sortBy(Picker.files.sortKey, arg === "ascending");
                 else Picker.sortBy(arg, arg === Picker.files.sortKey ? Picker.files.ascending : arg === "name" || arg === "type");
@@ -181,24 +235,20 @@ Item {
                 props.show(list);
                 break;
             case "confirmDelete":
-            case "confirmDeleteNoTrash":
-                del.paths = list;
-                del.noTrash = id === "confirmDeleteNoTrash";
-                del.open();
+                del.ask("delete", list);
                 break;
-            }
-        }
-        function onConflictChanged() {
-            if (FileActions.conflict.source !== undefined) {
-                if (!conflict.visible) { conflict.all = false; conflict.open(); }
-            } else if (conflict.visible) {
-                conflict.answered = true;
-                conflict.close();
+            case "confirmDeleteNoTrash":
+                del.ask("noTrash", list);
+                break;
+            case "confirmRecycle":
+                del.ask("recycle", list);
+                break;
             }
         }
     }
 
     Shortcut { sequences: [StandardKey.Undo]; enabled: FileActions.canUndo; onActivated: FileActions.undo() }
+    Shortcut { sequence: "F5"; onActivated: Picker.files.reload() }
     Shortcut { sequences: ["Ctrl+Shift+Z", "Ctrl+Y"]; enabled: FileActions.canRedo; onActivated: FileActions.redo() }
     // F2 on several items: the batch rename dialog, ahead of the view's own F2 (which renames the current row)
     Shortcut {
@@ -213,61 +263,34 @@ Item {
         onActivated: ui.key({ key: Qt.Key_Return, modifiers: Qt.AltModifier })
     }
 
-    ConfirmDialog {
+    DeleteConfirm {
         id: del
-        property var paths: []
-        property bool noTrash: false
-        title: noTrash ? qsTr("这个位置没有回收站") : qsTr("永久删除?")
-        text: (paths.length === 1 ? qsTr("“%1”").arg(paths[0].slice(paths[0].lastIndexOf("/") + 1)) : qsTr("%1 项").arg(paths.length))
-              + (noTrash ? qsTr(" 不能移到回收站。要永久删除吗? 删除后无法恢复。") : qsTr(" 将被永久删除, 无法恢复。"))
-        confirmText: qsTr("永久删除")
-        danger: true
-        onAccepted: FileActions.deleteForGood(paths)
-        // Arke's confirm keys (crates/app/src/explorer/confirm.rs:57-62): Y confirms, N cancels, also with Shift still held
-        // from the Shift+Delete that asked (#2469); Y only where OK is the default (confirm.rs:148-152), so not in the question about items that do not fit a trash
-        Shortcut { enabled: del.visible && !del.noTrash; sequences: ["Y", "Shift+Y"]; onActivated: { del.close(); del.accepted(); } }
-        Shortcut { enabled: del.visible; sequences: ["N", "Shift+N"]; onActivated: { del.close(); del.rejected(); } }
+        onRecycleRequested: list => FileActions.trash(list)
+        onDeleteRequested: list => FileActions.deleteForGood(list)
     }
-
-    Dialog {
-        id: conflict
-        property bool all: false
-        property bool answered: false
-        readonly property var c: FileActions.conflict
-        title: qsTr("“%1” 已经存在").arg(c.name || "")
-        iconName: "triangle-alert"
-        iconColor: Theme.warning
-        dialogWidth: 460
-        text: c.pending > 1 ? qsTr("在 %1 里。还有 %2 个冲突等待处理。").arg(c.folder || "").arg(c.pending - 1)
-                            : qsTr("在 %1 里。").arg(c.folder || "")
-        onOpened: answered = false
-        onClosed: if (!answered && FileActions.conflict.source !== undefined) FileActions.answerConflict("skip", false)
-        function reply(choice) { answered = true; FileActions.answerConflict(choice, all); if (FileActions.conflict.source === undefined) close(); }
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: Theme.space1
-            KeyValueRow { Layout.fillWidth: true; key: qsTr("要放入的"); value: [conflict.c.sourceSize, conflict.c.sourceTime].filter(x => x).join(" · ") + (conflict.c.newer ? qsTr(" (较新)") : "") }
-            KeyValueRow { Layout.fillWidth: true; key: qsTr("已有的"); value: [conflict.c.targetSize, conflict.c.targetTime].filter(x => x).join(" · ") }
-            RowLayout {
-                spacing: Theme.space2
-                ToggleSwitch { id: allSwitch; checked: conflict.all; onToggled: conflict.all = checked }
-                Text { text: qsTr("其余冲突也这样处理"); color: Theme.mutedForeground; font.pixelSize: Theme.fontSmall }
-            }
-        }
-        buttons: [
-            Button { text: qsTr("取消"); kind: "ghost"; onClicked: conflict.reply("cancel") },
-            Button { text: qsTr("跳过 (3)"); onClicked: conflict.reply("skip") },
-            Button { text: qsTr("覆盖 (2)"); kind: "danger"; onClicked: conflict.reply("overwrite") },
-            Button { text: qsTr("保留两者 (1)"); kind: "primary"; onClicked: conflict.reply("keepBoth") }
-        ]
-        Shortcut { enabled: conflict.visible; sequence: "1"; onActivated: conflict.reply("keepBoth") }
-        Shortcut { enabled: conflict.visible; sequence: "2"; onActivated: conflict.reply("overwrite") }
-        Shortcut { enabled: conflict.visible; sequence: "3"; onActivated: conflict.reply("skip") }
-        // Ctrl+1 / 2 / 3: the same choice for every conflict (Arke's crates/app/src/explorer/conflict_dialog.rs:87-89)
-        Shortcut { enabled: conflict.visible; sequence: "Ctrl+1"; onActivated: { conflict.all = true; conflict.reply("keepBoth"); } }
-        Shortcut { enabled: conflict.visible; sequence: "Ctrl+2"; onActivated: { conflict.all = true; conflict.reply("overwrite"); } }
-        Shortcut { enabled: conflict.visible; sequence: "Ctrl+3"; onActivated: { conflict.all = true; conflict.reply("skip"); } }
+    RenameConfirm {
+        id: renameAsk
+        onAgreed: (path, name) => FileActions.renameAgreed(path, name)
+        onMergeRequested: (path, name) => FileActions.mergeInto(path, name)
+        onDeclined: (path, typed) => renameAsk.reopen(ui.view, ui.rowOf(path), typed)
     }
+    ConflictDialog { resolver: FileActions.conflicts }
+    // 回收站 (Arke recycle_bin.rs): over the view, until a place is chosen
+    function openTrash() { trashPage.open(); }
+    TrashPage {
+        id: trashPage
+        anchors.fill: parent
+        visible: false
+        z: 5
+        bin: FileActions.trashBin
+        onOpenFolder: path => Picker.navigate(path)
+        onToast: (text, ok) => toaster.show(text, ok ? "success" : "error", 4000)
+    }
+    Connections {
+        target: Picker
+        function onFolderChanged() { trashPage.visible = false; }
+    }
+    DropMenu { id: dropMenu; onChosen: (list, target, how) => FileActions.drop(list, target, how) }
 
     // 属性: Arke's Properties window, one per request (components/preview/PropertiesDialog.qml)
     Component {
@@ -335,28 +358,11 @@ Item {
         buttons: [ Button { kind: "primary"; text: qsTr("关闭"); onClicked: archivedProps.close() } ]
     }
 
-    Rectangle {
-        id: tasks
-        visible: panel.count > 0
+    TaskCenter {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.margins: Theme.space3
-        width: 360
-        height: panel.implicitHeight + Theme.space2 * 2
-        radius: Theme.radiusLg
-        color: Theme.popover
-        border.color: Theme.border
-        TaskPanel {
-            id: panel
-            anchors.fill: parent
-            anchors.margins: Theme.space2
-            model: FileActions.jobs
-            summary: FileActions.jobsSummary
-            onCancelRequested: i => FileActions.cancelJob(i)
-            onPauseRequested: i => FileActions.pauseJob(i, true)
-            onResumeRequested: i => FileActions.pauseJob(i, false)
-            onUndoRequested: i => FileActions.undoJob(i)
-        }
+        actions: FileActions
     }
 
     CompressDialog {

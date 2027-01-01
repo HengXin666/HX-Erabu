@@ -118,6 +118,16 @@ if(ERABU_BUILD_TESTS)
     add_test(NAME tst_compressui COMMAND tst_compressui)
     set_tests_properties(tst_compressui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;HX_ERABU_VAULT_FILE=1;HXUI_REDUCED_MOTION=1" TIMEOUT 120)
 
+    # qml/components/menu and qml/components/ops alone, offscreen, on FileActions' controllers
+    add_executable(tst_menuopsui tests/tst_menuopsui.cpp FileActions.cpp FileActions.h)
+    target_include_directories(tst_menuopsui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_definitions(tst_menuopsui PRIVATE ERABU_QML_DIR="${PROJECT_SOURCE_DIR}/qml")
+    target_link_libraries(tst_menuopsui PRIVATE Erabu::Core Qt6::DBus Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test)
+    hxui_link(tst_menuopsui)
+    set_target_properties(tst_menuopsui PROPERTIES AUTOMOC ON)
+    add_test(NAME tst_menuopsui COMMAND tst_menuopsui)
+    set_tests_properties(tst_menuopsui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;HXUI_REDUCED_MOTION=1" TIMEOUT 120)
+
     # qml/KeepSelection.qml on a real DetailList: the selection stays on its files while the rows move
     add_executable(tst_keepselection tests/tst_keepselection.cpp)
     target_compile_definitions(tst_keepselection PRIVATE ERABU_QML_DIR="${PROJECT_SOURCE_DIR}/qml")

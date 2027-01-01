@@ -1,11 +1,37 @@
 #include "MenuRegistry.h"
 
+#include "MenuAccess.h"
+#include "MenuEntries.h"
+
 #include <QFileInfo>
 #include <QMimeDatabase>
 
 #include <algorithm>
 
 namespace erabu {
+
+namespace {
+
+// the empty space's section of a row placed for an item's menu (build.rs:728-811 against 812-1088)
+MenuGroup emptyGroup(MenuGroup g)
+{
+    switch (g) {
+    case MenuGroup::Open:
+    case MenuGroup::New:
+        return MenuGroup::EmptyNew;
+    case MenuGroup::Archive:
+        return MenuGroup::EmptyArchive;
+    case MenuGroup::Place:
+    case MenuGroup::Compress:
+    case MenuGroup::Peer:
+    case MenuGroup::Go:
+        return MenuGroup::EmptyPlace;
+    default:
+        return g;
+    }
+}
+
+} // namespace
 
 MenuTarget MenuContext::targetFor(const QList<MenuItemInfo> &items)
 {
@@ -52,7 +78,15 @@ QVariantMap MenuEntry::toVariant() const
     m.insert(QStringLiteral("checkable"), checkable);
     m.insert(QStringLiteral("checked"), checked);
     if (!children.isEmpty())
-        m.insert(QStringLiteral("children"), toVariantList(children));
+        m.insert(actions ? QStringLiteral("buttons") : QStringLiteral("children"), toVariantList(children));
+    if (actions)
+        m.insert(QStringLiteral("actions"), true);
+    if (!entry.isEmpty())
+        m.insert(QStringLiteral("entry"), entry);
+    if (!access.isNull()) {
+        m.insert(QStringLiteral("access"), QString(access));
+        m.insert(QStringLiteral("accessAt"), accessAt);
+    }
     return m;
 }
 
@@ -122,21 +156,54 @@ bool MenuRegistry::applies(const MenuAction &a, const MenuContext &c) const
 
 QList<MenuEntry> MenuRegistry::build(const MenuContext &context) const
 {
-    QList<const MenuAction *> shown;
+    struct Placed
+    {
+        const MenuAction *action;
+        MenuGroup group;
+        int order;
+    };
+    const bool empty = context.target == MenuTarget::Empty;
+    QList<Placed> shown;
     for (const MenuAction &a : m_actions) {
-        if (applies(a, context))
-            shown.append(&a);
+        const quint8 here = !context.inArchive ? MenuWhere::OnDisk
+                            : context.archiveChangeable ? quint8(MenuWhere::InArchive | MenuWhere::InZip)
+                                                        : MenuWhere::InArchive;
+        if ((a.inMenu || (a.listedWhere & here)) && applies(a, context)) {
+            auto [group, order] = empty && a.onEmpty ? *a.onEmpty : std::pair{a.group, a.order};
+            // on empty space a row without a place of its own there goes to the empty menu's section like its own
+            if (empty && !a.onEmpty)
+                group = emptyGroup(group);
+            shown.append({&a, group, order});
+        }
     }
-    std::stable_sort(shown.begin(), shown.end(), [](const MenuAction *x, const MenuAction *y) {
-        return x->group != y->group ? x->group < y->group : x->order < y->order;
+    std::stable_sort(shown.begin(), shown.end(), [](const Placed &x, const Placed &y) {
+        return x.group != y.group ? x.group < y.group : x.order < y.order;
     });
-
     QList<MenuEntry> out;
     bool first = true;
     MenuGroup group{};
-    for (const MenuAction *a : std::as_const(shown)) {
+    const auto put = [&](MenuGroup g, MenuEntry e) {
+        if (!first && g != group) {
+            MenuEntry sep;
+            sep.separator = true;
+            out.append(sep);
+        }
+        first = false;
+        group = g;
+        out.append(std::move(e));
+    };
+    MenuEntry icons; // Arke's icon row (build.rs:1067-1085), drawn last in the list and by the view at the menu's top
+    icons.id = QStringLiteral("actions");
+    icons.actions = true;
+    for (const Placed &p : std::as_const(shown)) {
+        const MenuAction *a = p.action;
         MenuEntry e;
         e.id = a->id;
+        const CommandDef *def = commandDef(a->id);
+        e.entry = !a->entry.isEmpty() ? a->entry : def ? def->entry : QString();
+        const QString access = !a->access.isEmpty() ? a->access : def ? def->access : QString();
+        if (!access.isEmpty())
+            e.access = accessLetter(access);
         e.text = a->label ? a->label(context) : a->text;
         e.icon = a->icon;
         e.shortcut = a->shortcut;
@@ -148,22 +215,29 @@ QList<MenuEntry> MenuRegistry::build(const MenuContext &context) const
         }
         if (a->children) {
             e.children = a->children(context);
-            if (e.children.isEmpty())
-                continue;
             for (MenuEntry &child : e.children) {
                 if (!child.separator)
                     child.id = a->id + QLatin1Char('/') + child.id;
             }
+            if (a->inlineChildren) {
+                for (MenuEntry &child : e.children) {
+                    if (!child.separator)
+                        put(p.group, std::move(child));
+                }
+                continue;
+            }
+            if (e.children.isEmpty())
+                continue;
         }
-        if (!first && a->group != group) {
-            MenuEntry sep;
-            sep.separator = true;
-            out.append(sep);
+        if (a->button) {
+            icons.children.append(std::move(e));
+            continue;
         }
-        first = false;
-        group = a->group;
-        out.append(std::move(e));
+        put(p.group, std::move(e));
     }
+    if (!icons.children.isEmpty())
+        put(MenuGroup::Actions, std::move(icons));
+    assignAccess(out);
     return out;
 }
 

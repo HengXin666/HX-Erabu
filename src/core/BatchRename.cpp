@@ -195,4 +195,92 @@ RenamePlan planRenames(const QStringList &paths, const RenameRule &rule)
     return plan;
 }
 
+namespace {
+
+// the extension an item keeps, with its dot: a file's last one; none for a folder or a dot-name (batch_names.rs Item)
+QString keptExtension(const QString &name, bool isDir)
+{
+    if (isDir)
+        return {};
+    const qsizetype dot = name.lastIndexOf(QLatin1Char('.'));
+    return dot > 0 ? name.mid(dot) : QString();
+}
+
+// remote_shell.rs free_name, path.rs unique_name / unique_file_name
+QString freeAmong(const QString &name, bool isDir, const QSet<QString> &taken)
+{
+    const auto isTaken = [&taken](const QString &c) { return taken.contains(c.toLower()); };
+    const qsizetype dot = name.lastIndexOf(QLatin1Char('.'));
+    if (!isDir && dot > 0) {
+        const QString stem = name.left(dot), ext = name.mid(dot + 1);
+        const QString first = stem + QLatin1Char('.') + ext;
+        if (!isTaken(first))
+            return first;
+        for (int n = 2; n < 100000; ++n) {
+            const QString c = QStringLiteral("%1 (%2).%3").arg(stem).arg(n).arg(ext);
+            if (!isTaken(c))
+                return c;
+        }
+        return first;
+    }
+    if (!isTaken(name))
+        return name;
+    for (int n = 2; n < 100000; ++n) {
+        const QString c = QStringLiteral("%1 (%2)").arg(name).arg(n);
+        if (!isTaken(c))
+            return c;
+    }
+    return name;
+}
+
+} // namespace
+
+QStringList arkeBatchNames(const QString &stem, const QList<QPair<QString, bool>> &items, const QStringList &others)
+{
+    QSet<QString> taken;
+    for (const QString &o : others)
+        taken.insert(o.toLower());
+    for (const auto &it : items)
+        taken.insert(it.first.toLower());
+    QHash<QString, int> alike;
+    for (const auto &it : items)
+        ++alike[keptExtension(it.first, it.second).toLower()];
+    const bool numbered = std::any_of(alike.cbegin(), alike.cend(), [](int n) { return n > 1; });
+    const auto numberedName = [&stem](int n, const QString &ext) { return QStringLiteral("%1 (%2)%3").arg(stem).arg(n).arg(ext); };
+    // the number the item has now, if it is named as this rename numbers items ("(01)" reads as 1 too)
+    const auto numberOf = [&](const QString &own, const QString &ext) -> int {
+        const QString low = own.toLower(), prefix = stem.toLower() + QStringLiteral(" (");
+        if (!low.startsWith(prefix) || !low.endsWith(QStringLiteral(")") + ext.toLower()))
+            return 0;
+        bool ok = false;
+        const int n = low.mid(prefix.size(), low.size() - prefix.size() - ext.size() - 1).toInt(&ok);
+        return ok && n > 0 && numberedName(n, ext).toLower() == low ? n : 0;
+    };
+    QHash<QString, int> next;
+    QStringList out;
+    for (const auto &it : items) {
+        const QString ext = keptExtension(it.first, it.second);
+        taken.remove(it.first.toLower());
+        QString name;
+        if (numbered) {
+            int &n = next[ext.toLower()];
+            if (n == 0)
+                n = 1;
+            const int own = numberOf(it.first, ext);
+            if (own > 0 && own < n) {
+                name = numberedName(own, ext);
+            } else {
+                do {
+                    name = numberedName(n++, ext);
+                } while (taken.contains(name.toLower()));
+            }
+        } else {
+            name = freeAmong(stem + ext, it.second, taken);
+        }
+        taken.insert(name.toLower());
+        out.append(name);
+    }
+    return out;
+}
+
 } // namespace erabu
