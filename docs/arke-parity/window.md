@@ -104,7 +104,7 @@ HX-Erabu 之前: 没有标签页, 没有分屏, 只有一个 `Picker` 单例列�
 | S3 | 取消拆分: 所有标签回到一条, 左侧的在前, 在用一侧的标签在前 | sides.rs:494-516, 546-557 | 缺 | 已补 + 测试 |
 | S4 | 关掉一侧最后一个标签 → 回到一侧 | sides.rs:401-426, 758-780 | 缺 | 已补 + 测试 |
 | S5 | 两侧各自标签、各自历史、各自列表 (各自的选中/滚动/筛选) | sides.rs:1-15; features.md:88-94 | 缺 | 已补: 标签/历史/列表 (Pane: FolderModel + ArchiveBrowser) 各自一份; 每侧一个完整 `SideView` (qml/components/window/SideView.qml) 绑自己的 Pane, 各自的选中/当前行/滚动/KeepSelection 在切换在用一侧时都保留 (视图不再交接). 文件列表区 (feat/arke-listview) 的 `components/list/DetailsView.qml` 合入后替换 SideView 里的 DetailList |
-| S6 | 每侧有自己的路径栏/Up/视图按钮 | features.md:88-89; panes.rs:418-452; context_bar.rs | 缺 | 已补 (部分): 分屏时每侧标签条下一条 `SidePathBar.qml` (路径段 + Up, 点了先让该侧成为在用一侧再导航), `SplitPanes.subHeader`; 工具栏的路径栏仍跟在用一侧. 不一致: 每侧的视图按钮/后退前进仍只在工具栏; 路径栏区 (feat/arke-pathbar) 的完整路径栏组件合入后换成它 |
+| S6 | 每侧有自己的路径栏/Up/视图按钮 | features.md:88-89; panes.rs:418-452; context_bar.rs; top_bar.rs:601-700 render_pane_row | 缺 | 已补 (#69, 见下 W 节 X12): 每侧一整条自己的 pane row `qml/SideRow.qml` (Up + 路径框 + 搜索 + 按钮 + 视图), 全局路径栏与 `SidePathBar.qml` 删掉 |
 | S7 | 在某侧任意处按下 → 成为在用一侧 | explorer/preview.rs:1039 pressed_preview 一类; sides.rs:350-362 | 缺 | 已补: `SplitPanes` PointHandler → `activateSide` |
 | S8 | 分隔条拖动, 每侧至少 side_min 280 | panes.rs:22-24 (pane_min 420, 竖排), sides.rs:33-35 (side_min 280); panes.rs:397-416 | 缺 | 已补 (取顶部横排的 280) |
 | S9 | 双击分隔条回到 50/50 | panes.rs:490-493 | 缺 | 已补 |
@@ -129,6 +129,37 @@ HX-Erabu 之前: 没有标签页, 没有分屏, 只有一个 `Picker` 单例列�
 | P3 | F3 切换预览 | Arke 无此键 (commands.rs 里 preview 无默认键, :453-459 只有 toggle_preview_details) | 有 (`Main.qml:168`) | 保留 (HX-Erabu 原有, 不删), 改绑控制器 |
 | P4 | 分屏时只有一个共享预览, 在右端, 跟随在用一侧 | panes.rs:318-344, 252-316 | 缺 | 已补 (结构上): Preview 仍在 SplitPanes 右边, `currentEntry` 来自在用一侧 |
 | P5 | 预览宽度可拖, 记住 | preview.rs:971-1110; explorer/layout.rs preview_width | 缺 | 不做 (本 PR): 预览区域 (s14) |
+
+## 窗口外壳: 标题行 / 每侧 pane row / paper (#69, 对照 Arke `TabStripPlace::TitleBar` 与 hero.webp)
+
+用户 (#69): 顶部搜索太大, 比例不对, 显示内容的地方很少. v0.5.0 (CI 截图 1040x660) 自上而下: 标题行 44 (导航 + 居中大搜索)
+/ 全局路径栏 + 工具栏 44 / 标签独占一行 38 / 标签下空带约 35 / 列头 30 / 列表 / 状态栏 30 / 底部空条 56; 分屏时全局路径栏 +
+每侧路径栏两套. 本节照 Arke 把标签放进标题栏 (`TabStripPlace::TitleBar`) 并设为 HX-Erabu 默认 (用户要内容区大; Arke 默认
+`OwnRow`), `Prefs.tab_strip_place = "own_row"` 回到标签独占一行 + 标题行搜索.
+
+| # | Arke | 出处 | 之前 | 本 PR |
+|---|---|---|---|---|
+| X1 | 标签条放进窗口标题行, 标签自己那一行没有了 | settings.rs:243-252 `TabStripPlace::TitleBar`; explorer/top_bar.rs:80-92 `tabs_in_title_bar`; workspace/title_bar.rs:1-22, 44-52 `top_rows_height` | 不一致: 每侧上方一行 `WindowTabBar` (SplitPanes.header) | 已改 (默认): `components/window/TitleTabs.qml` 放进 `TitleRow.tabs`; `WindowFrame.tabsInTitle` (Prefs `tab_strip_place` 不是 `own_row` 时为真) |
+| X2 | 标题行: 标签, 紧跟 "+", 其余是窗口拖动区, 窗口按钮收尾 | title_bar.rs:8-12, 269-319; tests/title_bar_tabs.rs:117-157 | 标签不在标题行 | 已补: WindowTabBar 自带紧跟的 "+"; 空处是 HX-UI TitleBar 的拖动/双击最大化 |
+| X3 | 分屏时两侧标签各在其侧上方, 在两侧分隔处分开, 窗口按钮在右侧那段之后 | title_bar.rs:163-188 `title_part`, 233-266 | 缺 | 已补: TitleTabs `leftWidth` = SplitPanes.leftWidth; tst_windowui `titleTabs` |
+| X4 | 导航组 (后退/前进/刷新) 不进标题栏的标签区, 留在侧栏顶行 (NavPlace::SidebarTop) | settings.rs:230-241; title_bar.rs:20-21 | 有: 标题行开头 | 保持: 标题行开头 (与侧栏同宽的一段), 标签从侧栏右边开始 (`TitleRow.tabsX`) |
+| X5 | 标签在标题栏时标题行没有搜索框 | title_bar_tabs.rs:140 `no search box in the title row` | 标题行居中大搜索框 | 已改: TitleRow 有 `tabs` 时不画 SearchBox |
+| X6 | 把标签移回侧栏的按钮 (toggle-tab-layout) | title_bar.rs:254-256; title_bar_tabs.rs:141-144 | 缺 | 不做: HX-Erabu 只有顶部横排标签 (本表文首), 没有侧栏竖排可回 |
+| X7 | 路径框末尾放大镜 (最近位置 ⌄ 之后) | path_bar.rs:1358-1360, 1407-1410; top_bar.rs:817-833 `path_search_magnifier` | 缺 | 已补: `PathBox.searchButton` / `searchRequested` (objectName pathSearch) |
+| X8 | 放大镜或 Ctrl+F 把同一个框变成搜索框, 同位置同宽, 行里别的不动; × 结束它 | top_bar.rs:15-25, 835-860; title_bar_tabs.rs:193-240 | 缺 | 已补: `PaneRow.searchInPath` 路径槽里 PathBox / SearchBox 互换; `SearchBox.inPath` 的 × (pathSearchClose); tst_toolbar `searchInPathBox` |
+| X9 | 有查询时保持搜索框 (键盘不在也是); Esc 先清空仍留在框里, 空框 Esc 回到路径; 打开后空着离开也回到路径; 正在输路径时不显示搜索 | top_bar.rs:776-790 `path_shows_search`; sort_filter.rs:486-497; title_bar_tabs.rs:260-309 | 缺 | 已补: `PaneRow.searchShown`; `SearchBox` Esc; 同上测试 |
+| X10 | 放大镜从默认范围开始搜 | title_bar_tabs.rs:242-258 | — | 有: `SearchController.focusFilter` 与 Ctrl+F 同一入口 |
+| X11 | 每侧自己的路径框和自己的查询, 另一侧的放大镜搜那一侧 | top_bar.rs:22-24; title_bar_tabs.rs:330-366 | 不一致: 一个全局 SearchController 跟着在用一侧 | 已补: `qml/SideRow.qml` 每侧自己的 SearchController (筛选写进该侧 FolderModel), 按下某侧先成为在用一侧 |
+| X12 | 每个 pane 一整条自己的 pane row: Up, 路径框, 文件夹/选中按钮, 分隔, 视图按钮; 高 h_ctx, 左 s_8 右 s_12, 间距 s_4 | top_bar.rs:601-700 (679-681) | 不一致: 全局一条 PaneRow 在侧栏上方横跨全窗, 分屏时每侧再加 SidePathBar (两套) | 已改: 每侧 `SideRow` (PaneRow + 该侧的 PathBarModel / PaneBarState / SearchController), 单侧也只这一套; `SidePathBar.qml` 删除. HX-Erabu 自有按钮 (PaneExtras) 与两侧工具 (SplitTools) 只在在用一侧那条上, 不重复 |
+| X13 | 标签不在标题栏时: 标题行搜索框约 45% 宽, 280-600, 居中, 输入时可变宽 | top_bar.rs:12-14, 202-209, 343-353, 446-451 | 有 | 保留 (own_row 模式) |
+| X14 | 标题行高 h_bar 48 | title_bar.rs:245 `.h(theme::h_bar())`; ui theme.rs:399 | 44 (HX-UI TitleBar 默认) | 已改: `Look.hBar` |
+| X15 | 窗口底色是 frame: 标题行与侧栏同色 | ui theme.rs:1591 `frame()`; explorer/top_bar.rs:5-10 | 不一致: 标题栏 Theme.background, 侧栏 Look.frame, 两色 | 已改: Main.qml 自画标题行 (`showTitleBar: false` + HX-UI `TitleBar`) 在 `Look.frame` 底上 |
+| X16 | 每侧文件夹是 frame 上的一张 paper: 圆角 r_paper, 下方与右方留 paper_gap; 两侧之间的分隔线就是两张 paper 间的缝, 指着才显出 | explorer/view.rs:341-358; ui theme.rs:501-509; workspace/panes.rs:466-482 | 缺: 列表直接铺满, 侧栏后 1 px 分隔线, 两侧间 1 px 线 | 已补: `SplitPanes.paperColor/paperGap/paperRadius` (WindowFrame 给 Look 的值), 分隔线透明、悬停 `Look.lineStrong` |
+| X17 | 分屏时在用一侧的 paper 淡淡着色 | explorer/view.rs:355-357 `active_tint` | 缺 | 已补: `SplitPanes.activeTint` = `Look.activePaperTint` |
+| X18 | 预览窗格也是一张自己的 paper | explorer/view.rs:650-668 | 不一致: 白底 + 左侧 1 px 线 | 已改: PreviewPane `paper`/`radius`/无边线, 右下 paper_gap |
+| X19 | paper 下面没有窗口级 footer; 条目数/选中在 paper 底部的状态行 | top_bar.rs:28-31; explorer/status_chip.rs:5, 113-118 | 不一致: 浏览时空白的 BottomBar 56 px | 已改: BottomBar 只在选择器模式或压缩包密码行时出现 |
+| X20 | 标签下不留空 | (Arke 无此空白) | bug: SplitPanes 的 Loader 卸下组件后保留旧高度 (分屏后再取消出现约 35 px 空带) | 已修: Loader 高度跟 item, 卸下为 0 |
+| X21 | 截图尺寸与 hero 对照 (hero.webp 1800x1080, 窗口约 1440x940) | .github/assets/hero.webp | 只有 1040x660 | 已补: Shooter `browse-wide` / `browse-wide-split` 1440x940 |
 
 ## 会话 (session.rs, session_save.rs, restore.rs, app_windows.rs, window_place.rs)
 
