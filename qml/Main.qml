@@ -90,30 +90,11 @@ AppWindow {
     // need; false where there are no columns to fit (the Icons view), so the key passes on as Arke's cx.propagate()
     function fitColumns() {
         const v = view.item;
-        if (!v || Picker.view === "grid" || !v.columns || !v.columns.length)
+        if (!v || Picker.view === "grid" || typeof v.fitAll !== "function")
             return false;
-        const head = v.headerItem ? v.headerItem.height : 0;
-        const first = Math.max(0, v.indexAt(8, v.contentY + head + 1));
-        const last = Math.min(Picker.files.count - 1, first + Math.ceil(v.height / v.rowHeight) + 1);
-        if (last < first) // without rows nothing is measured: the columns stay as they are (header.rs:146)
-            return true;
-        v.columns.forEach((c, k) => {
-            // fitted_width (header.rs:163-179): the label in the strong weight with room for the sort arrow and the
-            // key's place, (s_4 + icon_sm) * 2, the widest of it and the cells, then s_4 of air, ceiled. Erabu's
-            // column draws 12 px of padding on each side inside its width where Arke has the 12 px col_gap, so add it
-            metrics.font.weight = Font.DemiBold;
-            metrics.text = c.title || "";
-            let w = metrics.advanceWidth + (4 + 12) * 2;
-            metrics.font.weight = Font.Normal;
-            for (let i = first; i <= last; ++i) {
-                metrics.text = String(Picker.files.get(i)[c.role] ?? "");
-                w = Math.max(w, metrics.advanceWidth);
-            }
-            v.setColumnWidth(k, Math.ceil(w + 4) + 12 * 2);
-        });
+        v.fitAll(); // DetailsView (components/list): without rows on screen the columns stay as they are
         return true;
     }
-    TextMetrics { id: metrics; font.pixelSize: Theme.fontSmall }
     // the view keys are not for a name being edited or a text field (rename editor, filter, file name, path bar)
     readonly property bool viewKeys: !(view.item && view.item.renameIndex >= 0) && !search.activeFocus && !nameField.activeFocus && !path.editing
     function shotUi(kind) { fileUi.shot(kind); }
@@ -256,6 +237,7 @@ AppWindow {
                 Loader {
                     id: view
                     anchors.fill: parent
+                    anchors.bottomMargin: statusBar.visible ? statusBar.height : 0
                     anchors.margins: Picker.view === "grid" ? Theme.space2 : 0
                     sourceComponent: Picker.view === "grid" ? gridView : listView
                     onLoaded: pendingReveal.tryNow()
@@ -279,16 +261,28 @@ AppWindow {
                         }
                     }
                 }
-                EmptyState {
-                    anchors.centerIn: parent
+                EmptyFolder {
+                    anchors.centerIn: view
                     visible: Picker.files.count === 0 && !Picker.files.loading
+                    fillable: Picker.browsing && Picker.files.error === "" && search.text === "" && !Picker.folder.startsWith("recent:") && !Picker.archive.active
                     iconName: Picker.files.error !== "" ? "circle-alert" : (search.text !== "" ? "search" : "folder-open")
                     title: Picker.files.error === "denied" ? qsTr("没有权限读取这个文件夹")
                          : Picker.files.error === "not-found" ? qsTr("文件夹不存在")
                          : Picker.files.error === "not-archive" ? qsTr("这不是能打开的压缩包")
                          : Picker.files.error !== "" ? Picker.files.error
-                         : search.text !== "" ? qsTr("没有匹配 “%1” 的文件").arg(search.text) : qsTr("空文件夹")
+                         : search.text !== "" ? qsTr("没有匹配 “%1” 的文件").arg(search.text) : qsTr("此文件夹为空")
                     text: Picker.files.hiddenCount > 0 && !Picker.showHidden ? qsTr("%1 个隐藏项, Ctrl+H 显示").arg(Picker.files.hiddenCount) : ""
+                }
+                StatusBar {
+                    id: statusBar
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    visible: Picker.browsing
+                    status: ListStatus {
+                        model: Picker.files
+                        rows: view.item ? view.item.selection : []
+                    }
                 }
                 FileUi {
                     id: fileUi
@@ -362,22 +356,17 @@ AppWindow {
 
     Component {
         id: listView
-        DetailList {
+        DetailsView {
             model: Picker.files
+            columnSet: Picker.columns
             iconRole: "icon"
-            titleRole: "name"
+            nameRole: "name"
             dimRole: "dim"
-            titleSortKey: "name"
             sortKey: Picker.files.sortKey
             ascending: Picker.files.ascending
+            grouped: Picker.grouped
+            onGroupByRequested: on => Picker.grouped = on
             multiSelect: Picker.multiple
-            columns: Picker.archive.active
-                ? [{ role: "sizeText", title: qsTr("大小"), width: 96, align: "right", sortKey: "size" },
-                   { role: "packedText", title: qsTr("压缩后"), width: 96, align: "right" },
-                   { role: "ratioText", title: qsTr("比例"), width: 64, align: "right" },
-                   { role: "modifiedText", title: qsTr("修改时间"), width: 148, sortKey: "modified" }]
-                : [{ role: "sizeText", title: qsTr("大小"), width: 96, align: "right", sortKey: "size" },
-                   { role: "modifiedText", title: qsTr("修改时间"), width: 148, sortKey: "modified" }]
             spaceSelects: !Picker.browsing
             Keys.onSpacePressed: event => { if (Picker.browsing) win.peekCurrent(); else event.accepted = false; }
             dragData: rows => ({ "text/uri-list": rows.map(i => Picker.files.get(i).url.toString()).join("\r\n") })

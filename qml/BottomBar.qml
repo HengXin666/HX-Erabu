@@ -35,8 +35,8 @@ Rectangle {
         Text {
             visible: Picker.mode !== "save"
             Layout.fillWidth: true
-            text: Picker.browsing ? (bar.selectionCount > 1 ? qsTr("已选 %1 项").arg(bar.selectionCount)
-                                                            : qsTr("%1 项").arg(Picker.files.count))
+            // the count and the selection are the list's status row now (components/list/StatusBar.qml)
+            text: Picker.browsing ? ""
                 : Picker.mode === "saveFiles" ? qsTr("保存到当前文件夹")
                 : Picker.directory ? qsTr("选一个文件夹, 不选则用当前文件夹")
                 : bar.selectionCount > 1 ? qsTr("已选 %1 项").arg(bar.selectionCount) : ""
