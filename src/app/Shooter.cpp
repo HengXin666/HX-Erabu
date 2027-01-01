@@ -45,7 +45,7 @@ const Shot kShots[] = {
     {"browse-commands", PickMode::Open, "list", false, false, true, "commands"},
     {"browse-icons-xl", PickMode::Open, "list", false, false, true, nullptr, Qt::Key_1, 192},
     {"browse-icons-small", PickMode::Open, "list", false, false, true, nullptr, Qt::Key_4, 48},
-    {"browse-split", PickMode::Open, "list", false, true, true, nullptr, 0, 0, true},
+    {"browse-split", PickMode::Open, "list", false, false, true, nullptr, 0, 0, true},
     {"browse-tabs", PickMode::Open, "list", false, false, true, nullptr, 0, 0, false, true},
 };
 
