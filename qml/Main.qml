@@ -195,8 +195,9 @@ AppWindow {
     }
     shadow: true
     color: "transparent"
-    Component.onCompleted: Theme.mode = Picker.systemDark ? "dark" : "light"
-    onForcedThemeChanged: Theme.mode = forcedTheme
+    // the mode, accent and type come from Look (qml/Look.qml), which hands HX-UI's Theme the same
+    Component.onCompleted: Look.systemDark = Picker.systemDark
+    onForcedThemeChanged: Look.themeMode = forcedTheme
 
     onClosing: close => { if (Picker.active) Picker.reject(); }
 
