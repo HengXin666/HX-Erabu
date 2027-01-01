@@ -19,6 +19,18 @@ Item {
     property var selectedPaths: []
     property bool listFocused: false
     property bool keysEnabled: showTabs
+    // the tab strip in the title bar (Arke settings.rs:243-252 TabStripPlace::TitleBar, HX-Erabu's default so the files
+    // have the room): the window's title row takes `tabStrip` (TitleTabs), the sides keep only their pane rows. Off, each
+    // side has its strip on top in a row of its own (TabStripPlace::OwnRow).
+    property bool tabsInTitle: true
+    readonly property Component tabStrip: showTabs && tabsInTitle ? strip : null
+    // each side's own pane row under its tabs (Arke explorer/top_bar.rs:601 render_pane_row, one per pane): a Component
+    // made once per side with `side` set, the owner's (Main.qml SideRow); rowOf(side) is the one made
+    property Component sideRow: null
+    function rowOf(side) { return split.subOf(side); }
+    // where the divider is and whether both sides show, for the tabs in the title row
+    readonly property real leftWidth: split.leftWidth
+    readonly property bool twoDrawn: split.twoDrawn
 
     // where each side's file view goes (Main.qml puts one full SideView in each, so both keep their selection and scroll)
     function slotOf(side) { return split.slot(side); }
@@ -144,24 +156,11 @@ Item {
         split: frame.panes.split
         ratio: frame.panes.ratio
         activeSide: frame.panes.activeSide
-        header: frame.showTabs ? strip : null
-        subHeader: frame.showTabs && frame.panes.split ? sidePath : null
+        header: frame.showTabs && !frame.tabsInTitle ? strip : null
+        subHeader: frame.sideRow
         onRatioEdited: r => frame.panes.ratio = r
         onRatioReset: frame.panes.resetRatio()
         onSideActivated: s => frame.panes.activateSide(s)
-    }
-
-    Component {
-        id: sidePath
-        SidePathBar {
-            readonly property var pane: Picker.paneAt(side)
-            folder: pane ? pane.folder : ""
-            homePath: Picker.homePath
-            inUse: frame.panes.activeSide === side
-            completer: typed => Picker.complete(typed)
-            onNavigateRequested: p => { frame.panes.activateSide(side); if (p.length > 1 && p.endsWith("/")) Picker.navigateTyped(p); else Picker.navigate(p); }
-            onUpRequested: { frame.panes.activateSide(side); Picker.up(); }
-        }
     }
 
     Component {

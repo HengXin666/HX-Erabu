@@ -30,6 +30,10 @@ struct Shot
     int expectIcon = 0;
     bool split = false; // two tabs and two sides (PanesController::newTab, toggleSplit) before the grab
     bool tabs = false;  // three more tabs on the fixture's folders, one pinned (one side)
+    // the window's size for the grab (0: as it is); the wide shots match Arke's hero picture (.github/assets/hero.webp,
+    // its window about 1440 x 940)
+    int width = 0;
+    int height = 0;
 };
 
 const Shot kShots[] = {
@@ -54,6 +58,9 @@ const Shot kShots[] = {
     {"browse-settings", PickMode::Open, "list", false, false, true, "settings"},
     {"browse-palette", PickMode::Open, "list", false, false, true, "palette"},
     {"browse-welcome", PickMode::Open, "list", false, false, true, "welcome"},
+    // at the size of Arke's hero window: the list's share of the height against Arke's (docs/arke-parity/window.md, W)
+    {"browse-wide", PickMode::Open, "list", false, true, true, nullptr, 0, 0, false, true, 1440, 940},
+    {"browse-wide-split", PickMode::Open, "list", false, false, true, nullptr, 0, 0, true, false, 1440, 940},
 };
 
 QVariant plainFilter(const QString &name, const QStringList &globs)
@@ -140,6 +147,8 @@ void Shooter::shoot(int i)
         m_picker->browse(m_folder);
     else
         m_picker->begin(quint64(i + 1), req);
+    if (s.width > 0)
+        m_window->resize(s.width, s.height); // after browse(): the window's kept place would undo it
     m_picker->setView(QString::fromLatin1(s.view));
     m_picker->panes()->setPreviewOn(s.preview);
     if (s.tabs) {
@@ -160,6 +169,8 @@ void Shooter::shoot(int i)
         delete conn;
         // let thumbnails and the tree settle before the grab
         QTimer::singleShot(700, this, [this, i, s] {
+            if (s.width > 0 && (m_window->width() != s.width || m_window->height() != s.height))
+                m_window->resize(s.width, s.height);
             if (s.preview || s.mode == PickMode::Save)
                 QMetaObject::invokeMethod(m_window, "selectForShot", Q_ARG(QVariant, 3));
             if (s.viewKey) {

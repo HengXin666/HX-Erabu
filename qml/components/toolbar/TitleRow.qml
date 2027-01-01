@@ -4,6 +4,10 @@
 // buttons stay AppWindow's, after it. A right click on Back or Forward lists the history, nearest first; their tip
 // names the folder they go to. Everything comes in as properties and goes out as signals; the search box's state is
 // `search` (a SearchController). Standalone: TitleRow { search: SearchController {} } (tst_toolbar loads it so)
+// With the tabs placed in the title bar (Arke settings.rs:243-252 TabStripPlace::TitleBar, workspace/title_bar.rs:1-22,
+// the HX-Erabu default): `tabs` (a Component, the window's TitleTabs) takes the search box's place from `tabsX` on, over
+// the panes, and the search moves into each pane's path box (PaneRow.searchInPath). The navigation group stays at the
+// row's start, where Arke's sidebar top row has it (settings.rs:234-241 NavPlace::SidebarTop).
 import QtQuick
 import QtQuick.Layouts
 import HxUi
@@ -17,6 +21,8 @@ Item {
     property var backHistory: []    // [{path, name}], nearest first (Picker.history(true))
     property var forwardHistory: []
     property bool sidebarShown: true
+    property Component tabs: null   // set: the tabs in the title bar, no search box here
+    property real tabsX: 0          // where the tabs start: over the panes' left edge (past the navigation group)
     // ── looks (Arke top_bar.rs: SEARCH_SHARE 0.45, 280 to 600 px at rest) ──
     property real searchShare: 0.45
     property int searchMin: 280
@@ -47,7 +53,7 @@ Item {
         history.popup(under, 0, under.height);
     }
 
-    implicitHeight: 44
+    implicitHeight: 48 // h_bar (Arke theme.rs)
     implicitWidth: 900
 
     RowLayout {
@@ -94,8 +100,18 @@ Item {
         }
     }
 
+    Loader {
+        id: tabsLoader
+        objectName: "titleTabs"
+        x: Math.max(lead.width + 8, row.tabsX)
+        width: Math.max(0, row.width - x)
+        height: row.height
+        sourceComponent: row.tabs
+    }
+
     SearchBox {
         id: box
+        visible: !row.tabs
         search: row.search
         // at rest 45 % of the row between its limits; while typing it grows with its text into the row's empty space,
         // never over the buttons (layout.rs:526 `search_width`), easing over when it starts or stops (top_bar.rs:345)

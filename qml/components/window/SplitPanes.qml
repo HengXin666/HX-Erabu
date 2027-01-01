@@ -16,7 +16,7 @@ Item {
     property real ratio: 0.5       // the left side's share of the width
     property int activeSide: 0
     property Component header: null // made once per side, with `side` (0 / 1) set on it
-    property Component subHeader: null // under the header, the same way (each side's own path bar)
+    property Component subHeader: null // under the header, the same way (each side's own pane row)
     property string dropZoneText: "" // non-empty: a tab is over the content and would open on dropZoneSide
     property int dropZoneSide: 1
 
@@ -37,6 +37,10 @@ Item {
     readonly property Item leftSlot: leftSide.slot
     readonly property Item rightSlot: rightSide.slot
     function slot(side) { return side === 1 ? rightSide.slot : leftSide.slot; }
+    // each side's header and sub-header as made (null until loaded)
+    readonly property Item leftSub: leftSide.subItem
+    readonly property Item rightSub: rightSide.subItem
+    function subOf(side) { return side === 1 ? rightSide.subItem : leftSide.subItem; }
     // the side (0 / 1) under a point of the window, -1 outside the content
     function sideAt(sceneX, sceneY) {
         const p = root.mapFromItem(null, sceneX, sceneY);
@@ -62,10 +66,13 @@ Item {
         id: side
         property int index: 0
         readonly property Item slot: slotItem
+        readonly property Item subItem: sub.item
         clip: true
+        // as tall as what they hold, nothing once unloaded (a Loader keeps its last implicit height)
         Loader {
             id: head
             width: parent.width
+            height: item ? item.implicitHeight : 0
             sourceComponent: root.header
             onLoaded: item.side = side.index
         }
@@ -73,6 +80,7 @@ Item {
             id: sub
             anchors.top: head.bottom
             width: parent.width
+            height: item ? item.implicitHeight : 0
             sourceComponent: root.subHeader
             onLoaded: item.side = side.index
         }

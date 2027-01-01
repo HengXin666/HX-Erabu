@@ -18,10 +18,15 @@ FocusScope {
     property int chipFont: Theme.fontSmall
     property color fill: Theme.dark ? Theme.muted : Theme.card
     readonly property bool typing: field.activeFocus
+    // in a pane's path box (the tabs in the title bar; Arke top_bar.rs:5-25, :835 `path_search_close`, sort_filter.rs:
+    // 486-497): a × always ends it and brings the path back (closed), and Esc with a query only empties it
+    property bool inPath: false
+    readonly property bool optionsOpen: options.opened
 
     signal toList()          // Down: the list takes the keyboard on its first item (sort_filter.rs:659)
     signal activateFirst()   // Enter with a query: the first item opens (sort_filter.rs:452-480)
     signal escaped()         // Esc: the list takes the keyboard (sort_filter.rs:486-497)
+    signal closed()          // inPath: the × pressed, the search cleared; the path comes back, the list takes the keyboard
 
     function focusField() { field.forceActiveFocus(); field.selectAll(); }
     function openOptions(keys) { options.popup(chip.visible ? chip : magnifier, 0, root.height); if (keys) options.currentIndex = 0; }
@@ -74,7 +79,12 @@ FocusScope {
             Keys.onPressed: e => {
                 const s = root.search;
                 if (e.key === Qt.Key_Escape) {
+                    const held = s.text !== "" || s.showingResults;
                     s.reset();
+                    if (root.inPath && held) { // the box stays, empty (sort_filter.rs:489-492)
+                        e.accepted = true;
+                        return;
+                    }
                     root.escaped();
                     e.accepted = true;
                 } else if (e.key === Qt.Key_Down && (e.modifiers & Qt.AltModifier)) {
@@ -119,13 +129,23 @@ FocusScope {
             onClicked: root.openOptions(false)
         }
         IconButton {
-            visible: field.text !== ""
+            visible: field.text !== "" && !root.inPath
             size: 24
             iconSize: 13
             iconName: "x"
             tip: qsTr("清除")
             focusPolicy: Qt.NoFocus
             onClicked: { root.search.reset(); field.forceActiveFocus(); }
+        }
+        IconButton {
+            objectName: "pathSearchClose"
+            visible: root.inPath
+            size: 24
+            iconSize: 13
+            iconName: "x"
+            tip: qsTr("关闭搜索并显示路径")
+            focusPolicy: Qt.NoFocus
+            onClicked: { if (root.search) root.search.reset(); root.closed(); }
         }
     }
 

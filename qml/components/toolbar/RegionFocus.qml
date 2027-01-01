@@ -20,8 +20,9 @@ QtObject {
         const pathBox = paneRow ? paneRow.pathBox : null;
         for (let it = item; it; it = it.parent) {
             if (pathBox && it === pathBox) return "pathBar";
-            if (paneRow && it === paneRow) return "toolbar";
+            // the search box may be the pane row's own (the search in the path box): asked before the row
             if (searchBox && it === searchBox) return "search";
+            if (paneRow && it === paneRow) return "toolbar";
             if (sidebar && it === sidebar) return "sidebar";
         }
         return pathModel && pathModel.editing ? "pathBar" : "list";
@@ -34,6 +35,8 @@ QtObject {
         }
         else if (region === "pathBar" && pathModel) pathModel.edit();
         else if (region === "toolbar" && paneRow) paneRow.focusButtons();
+        else if (region === "search" && searchBox && !searchBox.visible && paneRow && typeof paneRow.openSearch === "function")
+            paneRow.openSearch(); // the search in the path box shows with the keyboard
         else if (region === "search" && searchBox) searchBox.focusField();
         else if (list) list.forceActiveFocus(Qt.TabFocusReason);
     }
