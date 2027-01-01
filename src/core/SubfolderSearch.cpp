@@ -26,6 +26,13 @@ SubfolderSearch::SubfolderSearch(QObject *parent)
 
 SubfolderSearch::~SubfolderSearch()
 {
+    // the owner is going away (a closed window, the app quitting): give the walker a moment to see `cancel`, so no
+    // thread outlives the QCoreApplication; a walk stuck on a slow mount is still left to finish on its own
+    QThread *t = m_thread;
+    if (m_walk)
+        m_walk->cancel = true;
+    if (t && !t->isFinished())
+        t->wait(500);
     stop();
 }
 

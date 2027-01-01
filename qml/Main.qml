@@ -136,7 +136,9 @@ AppWindow {
     titleText: Picker.browsing ? "" : Picker.title
     titleLeading: TitleRow {
         id: titleRow
-        width: win.width - 200
+        // the title bar's row (HX-UI TitleBar: leading, title text, window buttons) minus the three 32 px window
+        // buttons and the row's 4 px gaps, so the search box never pushes them off
+        width: Math.max(0, (parent && parent.parent ? parent.parent.width : win.width) - 3 * 32 - 6 * 4)
         height: 44
         search: searchCtl
         canBack: Picker.canBack
