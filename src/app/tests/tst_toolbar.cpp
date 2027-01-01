@@ -498,6 +498,10 @@ private slots:
         };
         auto find = [&](const char *name) { return walk(window->contentItem(), QLatin1String(name)); };
         auto *search = win->findChild<SearchController *>();
+        const auto type = [&](const char *text) { // QTest::keyClicks is QWidget's
+            for (const char *c = text; *c; ++c)
+                QTest::keyClick(window, *c);
+        };
         QQuickItem *row = find("paneRow"), *box = find("pathSearchBox"), *magnifier = find("pathSearch");
         QVERIFY(row && box && magnifier);
         QQuickItem *path = box->parentItem()->childItems().first();
@@ -510,7 +514,7 @@ private slots:
         QTRY_VERIFY(box->isVisible() && box->property("typing").toBool());
         QVERIFY(!path->isVisible());
         QCOMPARE(QRectF(box->mapToScene(QPointF(0, 0)), box->size()), pathRect);
-        QTest::keyClicks(window, QStringLiteral("item"));
+        type("item");
         QCOMPARE(search->text(), QStringLiteral("item"));
         // a query keeps the box without the keyboard
         find("list")->forceActiveFocus();
@@ -528,7 +532,7 @@ private slots:
         // the ×: cleared, the path back
         QMetaObject::invokeMethod(row, "openSearch");
         QTRY_VERIFY(box->isVisible());
-        QTest::keyClicks(window, QStringLiteral("abc"));
+        type("abc");
         QQuickItem *close = find("pathSearchClose");
         QVERIFY(close && close->isVisible());
         QSignalSpy closed(row, SIGNAL(searchClosed()));
@@ -545,7 +549,7 @@ private slots:
         QVERIFY(!box->isVisible());
         // typing a path: never the search
         QMetaObject::invokeMethod(row, "openSearch");
-        QTest::keyClicks(window, QStringLiteral("q"));
+        type("q");
         QVERIFY(box->isVisible());
         win->findChild<PathBarModel *>()->edit();
         QTRY_VERIFY(!box->isVisible());
