@@ -162,9 +162,9 @@ HX-Erabu 之前: 没有标签页, 没有分屏, 只有一个 `Picker` 单例列�
 
 | 谁用 | 接口 | 本 PR 里 |
 |---|---|---|
-| 路径栏 (feat/arke-pathbar) | `win.splitToggleRequested()`, `win.newTabRequested(path, activate)`, `win.previewToggleRequested()` | `Main.qml` 声明这三个信号, `WindowFrame` 的 Connections 接: `toggleSplit / newTab(path, activate) / togglePreview` |
+| 路径栏 (#59 已合入) | `win.splitToggleRequested()`, `win.newTabRequested(path, activate)`, `win.previewToggleRequested()` | `Main.qml` 声明这三个信号, `PaneRow` / `PathBox` 发出, `WindowFrame` 的 Connections 接: `toggleSplit / newTab(path, activate) / togglePreview`; 拆分按钮上放下文件夹 = `PaneRow.splitDropped(paths)` → `Picker.openBeside`; 同步/比较开关与比较计数在 `components/window/SplitTools.qml` (PaneRow 的 extras 槽); 后退/前进菜单 `Picker.history/goHistory` 走当前标签自己的历史 (`PanesController::step`) |
 | 侧栏 (feat/arke-sidebar) | `Sidebar.canOpenTabs / canOpenWindows / canSplit`, `places.focusSidebar()` | `WindowFrame.canOpenTabs / canOpenWindows / canSplit` 只读属性 (侧栏绑 `frame.*`); `focusSidebar()` 属侧栏自己 (F6 区域切换 K12 归侧栏) |
 | 压缩包 (feat/arke-archive) | `PeerFolder.setPeerFolderLookup(fn)` | 那边未合入: 合入后在 `Picker` 构造里 `setPeerFolderLookup([this]{ return m_layout.peerFolder(); })`; 现可用 `Picker.panes.peerFolder()` |
-| 文件列表 (feat/arke-listview) | `components/list/DetailsView.qml` (可多实例) | `SideView.qml` 里的 DetailList 换成它即可, 只依赖传入的 `pane` |
+| 文件列表 (#58 已合入) | `components/list/DetailsView.qml` / `IconView` / `FlowView` / `StatusBar` / `EmptyFolder` (可多实例) | 已用: 每侧 `SideView` 各自一份, 模型来自该侧 `Pane` (`files`, `columns` = 该侧自己的 `ListColumns`, `grouped`); 比较时的标记列是 `ListColumns.comparing` 加的 `mark` 列 |
 | 主页/命令面板 (s16) | 转到文件夹框 | T15 / K1 |
 | 任何 "在新标签页打开" | `Picker.panes.openChildTab(folder, inFront)` / `openFolderTab` | T22 / T23 |
