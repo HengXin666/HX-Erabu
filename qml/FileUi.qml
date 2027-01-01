@@ -230,7 +230,7 @@ Item {
                 else Picker.sortBy(arg, arg === Picker.files.sortKey ? Picker.files.ascending : arg === "name" || arg === "type");
                 break;
             case "showHidden":
-                Picker.showHidden = !Picker.showHidden;
+                Prefs.show_hidden = !Picker.showHidden;
                 break;
             case "properties":
                 props.show(list);
@@ -249,7 +249,7 @@ Item {
     }
 
     Shortcut { sequences: [StandardKey.Undo]; enabled: FileActions.canUndo; onActivated: FileActions.undo() }
-    Shortcut { sequence: "F5"; onActivated: Picker.files.reload() }
+    // F5 / Ctrl+R are the refresh command's (Main.qml CommandKeys): a second Shortcut on F5 would make it ambiguous
     Shortcut { sequences: ["Ctrl+Shift+Z", "Ctrl+Y"]; enabled: FileActions.canRedo; onActivated: FileActions.redo() }
     // F2 on several items: the batch rename dialog, ahead of the view's own F2 (which renames the current row)
     Shortcut {

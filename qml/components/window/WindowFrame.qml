@@ -260,7 +260,7 @@ Item {
     }
 
     // --- keys (WORKSPACE context in Arke: anywhere in the window) ---
-    Shortcut { enabled: frame.keysEnabled; sequence: "Ctrl+T"; onActivated: frame.panes.newTab() }
+    // Ctrl+T is go_to_folder's (commands.rs:225; Main.qml CommandKeys → newTabAsSet, palette_overlay.rs:57-77)
     Shortcut { enabled: frame.keysEnabled; sequences: ["Ctrl+W", "Ctrl+F4"]; onActivated: frame.panes.closeActive() }
     Shortcut { enabled: frame.keysEnabled; sequence: "Ctrl+Shift+T"; onActivated: frame.panes.reopenClosed() }
     Shortcut { enabled: frame.keysEnabled; sequences: ["Ctrl+Tab", "Ctrl+PgDown"]; onActivated: frame.panes.nextTab() }

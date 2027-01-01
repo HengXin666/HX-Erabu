@@ -379,7 +379,8 @@ private slots:
     }
 
     // Ctrl+B collapses the sidebar to its column of icons and back; the keyboard in it goes to the file list
-    // (Arke rail.rs:242 `toggle_sidebar`, :322-336)
+    // (Arke rail.rs:242 `toggle_sidebar`, :322-336). The key itself is the window's (Main.qml's CommandKeys runs
+    // toggle_sidebar as places.toggleRail()), so this window binds it the same way
     void ctrlBCollapsesAndHandsTheKeys()
     {
         SidebarModel m(config(), nullptr);
@@ -403,6 +404,7 @@ private slots:
                     SidebarPane { id: pane; width: 260; height: parent.height; sidebar: sidebarModel; onLeaveRequested: { win.leaves++; other.forceActiveFocus(); } }
                     Item { id: other; objectName: "other"; width: 140; height: parent.height; focus: true }
                 }
+                Shortcut { sequence: "Ctrl+B"; onActivated: pane.toggleRail() }
             }
         )", QUrl(QStringLiteral("file:///tst_sidebar_keys.qml")));
         std::unique_ptr<QObject> root(c.create());

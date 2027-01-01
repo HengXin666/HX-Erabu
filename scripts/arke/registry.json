@@ -1,0 +1,2706 @@
+[
+ {
+  "key": "portable-general",
+  "page": "General",
+  "group": "GeneralNote",
+  "order": 10,
+  "sub": false,
+  "setting": "",
+  "kind": "custom",
+  "title": "便携模式：所有文件都放在 arke.exe 旁的 data 文件夹，所以会写入 Windows 的选项（开始菜单、开机启动、文件夹接管、搜索服务）都已关闭。",
+  "desc": null,
+  "choices": [],
+  "words": [],
+  "titlekey": "settings.portable",
+  "line": 549,
+  "draw": [
+   "general.rs",
+   48
+  ],
+  "not_": "HX-Erabu 没有便携模式 (Arke 只在 arke.exe 旁有 data 时显示)",
+  "owner": ""
+ },
+ {
+  "key": "language",
+  "page": "General",
+  "group": "GeneralTop",
+  "order": 10,
+  "sub": false,
+  "setting": "language",
+  "kind": "custom",
+  "title": "语言",
+  "desc": null,
+  "choices": [],
+  "words": [
+   "locale",
+   "translation"
+  ],
+  "titlekey": "settings.language",
+  "line": 556,
+  "draw": [
+   "general.rs",
+   31
+  ],
+  "not_": "HX-Erabu 只有中文界面, 没有 Arke 的多语言 (arke_lang)",
+  "owner": ""
+ },
+ {
+  "key": "autostart",
+  "page": "General",
+  "group": "Startup",
+  "order": 10,
+  "sub": false,
+  "setting": "autostart",
+  "kind": "toggle",
+  "title": "开机时启动",
+  "desc": null,
+  "choices": [],
+  "words": [],
+  "titlekey": "startup::AUTOSTART_TITLE",
+  "line": 571,
+  "draw": [
+   "startup.rs",
+   38
+  ],
+  "not_": "Linux: hx-erabu.service (systemd 用户服务) 随会话常驻, 不另设开机启动",
+  "owner": ""
+ },
+ {
+  "key": "tray-icon",
+  "page": "General",
+  "group": "Startup",
+  "order": 20,
+  "sub": false,
+  "setting": "tray_icon",
+  "kind": "toggle",
+  "title": "在通知区域显示图标",
+  "desc": null,
+  "choices": [],
+  "words": [
+   "notification area",
+   "system tray"
+  ],
+  "titlekey": "settings.tray",
+  "line": 579,
+  "draw": [
+   "startup.rs",
+   49
+  ],
+  "not_": "Linux: HX-Erabu 常驻时零 CPU, 不放托盘图标 (AGENTS.md idle 规则)",
+  "owner": ""
+ },
+ {
+  "key": "keep-running",
+  "page": "General",
+  "group": "Startup",
+  "order": 30,
+  "sub": false,
+  "setting": "keep_running",
+  "kind": "toggle",
+  "title": "关闭窗口后继续在后台运行",
+  "desc": "下次打开更快",
+  "choices": [],
+  "words": [
+   "background"
+  ],
+  "titlekey": "settings.keep_running",
+  "line": 587,
+  "draw": [
+   "startup.rs",
+   61
+  ],
+  "not_": "Linux: 门户服务本来就常驻 (hx-erabu.service)",
+  "owner": ""
+ },
+ {
+  "key": "backup",
+  "page": "General",
+  "group": "Data",
+  "order": 10,
+  "sub": false,
+  "setting": "",
+  "kind": "action:backup",
+  "title": "备份设置",
+  "desc": null,
+  "choices": [],
+  "words": [
+   "export",
+   "import"
+  ],
+  "titlekey": "backup.title",
+  "line": 596,
+  "draw": [
+   "general.rs",
+   58
+  ],
+  "not_": "",
+  "owner": ""
+ },
+ {
+  "key": "reset-all",
+  "page": "General",
+  "group": "Data",
+  "order": 20,
+  "sub": false,
+  "setting": "",
+  "kind": "action:resetAll",
+  "title": "全部重置为默认值",
+  "desc": null,
+  "choices": [],
+  "words": [
+   "defaults",
+   "factory"
+  ],
+  "titlekey": "settings.reset_all",
+  "line": 603,
+  "draw": [
+   "reset.rs",
+   248
+  ],
+  "not_": "",
+  "owner": ""
+ },
+ {
+  "key": "theme",
+  "page": "Appearance",
+  "group": "Colors",
+  "order": 10,
+  "sub": false,
+  "setting": "theme",
+  "kind": "theme",
+  "title": "主题",
+  "desc": null,
+  "choices": [
+   [
+    "system",
+    "跟随系统"
+   ],
+   [
+    "light",
+    "浅色"
+   ],
+   [
+    "dark",
+    "深色"
+   ]
+  ],
+  "words": [
+   "dark mode",
+   "light mode"
+  ],
+  "titlekey": "settings.theme",
+  "line": 611,
+  "draw": [
+   "appearance.rs",
+   55
+  ],
+  "not_": "",
+  "owner": ""
+ },
+ {
+  "key": "dark-style",
+  "page": "Appearance",
+  "group": "Colors",
+  "order": 20,
+  "sub": true,
+  "setting": "dark_shade",
+  "kind": "choice",
+  "title": "深色样式",
+  "desc": null,
+  "choices": [
+   [
+    "black",
+    "深色"
+   ],
+   [
+    "gray",
+    "深灰"
+   ],
+   [
+    "pure",
+    "纯黑"
+   ]
+  ],
+  "words": [
+   "dark gray",
+   "pure black",
+   "oled"
+  ],
+  "titlekey": "settings.dark_style",
+  "line": 620,
+  "draw": [
+   "appearance.rs",
+   77
+  ],
+  "not_": "",
+  "owner": ""
+ },
+ {
+  "key": "accent",
+  "page": "Appearance",
+  "group": "Colors",
+  "order": 30,
+  "sub": false,
+  "setting": "accent",
+  "kind": "accent",
+  "title": "强调色",
+  "desc": "选中项、焦点和按钮",
+  "choices": [],
+  "words": [
+   "color",
+   "colour",
+   "custom"
+  ],
+  "titlekey": "settings.accent",
+  "line": 632,
+  "draw": [
+   "appearance.rs",
+   201
+  ],
+  "not_": "",
+  "owner": ""
+ },
+ {
+  "key": "material",
+  "page": "Appearance",
+  "group": "Colors",
+  "order": 40,
+  "sub": false,
+  "setting": "material",
+  "kind": "custom",
+  "title": "背景材质",
+  "desc": null,
+  "choices": [],
+  "words": [
+   "mica",
+   "acrylic",
+   "material",
+   "transparency"
+  ],
+  "titlekey": "settings.material",
+  "line": 644,
+  "draw": [
+   "appearance.rs",
+   136
+  ],
+  "not_": "Mica/Acrylic 是 Windows 11 的材质; Arke 在 Linux 也不显示 (material_shown = mica_available)",
+  "owner": ""
+ },
+ {
+  "key": "tint",
+  "page": "Appearance",
+  "group": "Colors",
+  "order": 50,
+  "sub": true,
+  "setting": "tint",
+  "kind": "choice",
+  "title": "背景色调",
+  "desc": "侧边栏和顶栏的底色",
+  "choices": [
+   [
+    "none",
+    "默认"
+   ],
+   [
+    "accent",
+    "跟随强调色"
+   ],
+   [
+    "paper",
+    "侧边栏与文件区同色"
+   ],
+   [
+    "white",
+    "文件区纯白"
+   ]
+  ],
+  "words": [
+   "sidebar color"
+  ],
+  "titlekey": "settings.tint",
+  "line": 656,
+  "draw": [
+   "appearance.rs",
+   153
+  ],
+  "not_": "",
+  "owner": ""
+ },
+ {
+  "key": "background",
+  "page": "Appearance",
+  "group": "Colors",
+  "order": 60,
+  "sub": false,
+  "setting": "background_image",
+  "kind": "background",
+  "title": "背景图片",
+  "desc": "显示在文件列表后面",
+  "choices": [],
+  "words": [
+   "wallpaper",
+   "opacity"
+  ],
+  "titlekey": "settings.background",
+  "line": 665,
+  "draw": [
+   "appearance.rs",
+   211
+  ],
+  "not_": "",
+  "owner": ""
+ },
+ {
+  "key": "file-icons",
+  "page": "Appearance",
+  "group": "Colors",
+  "order": 70,
+  "sub": false,
+  "setting": "file_icons",
+  "kind": "custom",
+  "title": "文件图标",
+  "desc": "文件、文件夹和驱动器",
+  "choices": [],
+  "words": [
+   "icon theme",
+   "folder icons",
+   "explorer icons",
+   "app icons"
+  ],
+  "titlekey": "settings.file_icons",
+  "line": 691,
+  "draw": [
+   "appearance.rs",
+   104
+  ],
+  "not_": "HX-Erabu 只用系统图标主题 (IconTheme.cpp); Arke 自绘的图标集没有迁移",
+  "owner": ""
+ },
+ {
+  "key": "font",
+  "page": "Appearance",
+  "group": "Type",
+  "order": 10,
+  "sub": false,
+  "setting": "font",
+  "kind": "font",
+  "title": "字体",
+  "desc": null,
+  "choices": [],
+  "words": [],
+  "titlekey": "settings.font",
+  "line": 702,
+  "draw": [
+   "appearance.rs",
+   225
+  ],
+  "not_": "",
+  "owner": ""
+ },
+ {
+  "key": "font-weight",
+  "page": "Appearance",
+  "group": "Type",
+  "order": 11,
+  "sub": true,
+  "setting": "font_weight",
+  "kind": "choice",
+  "title": "字体粗细",
+  "desc": null,
+  "choices": [
+   [
+    "300",
+    "300"
+   ],
+   [
+    "400",
+    "400"
+   ],
+   [
+    "500",
+    "500"
+   ],
+   [
+    "600",
+    "600"
+   ]
+  ],
+  "words": [
+   "bold",
+   "semibold",
+   "light",
+   "thickness"
+  ],
+  "titlekey": "settings.font_weight",
+  "line": 713,
+  "draw": [
+   "appearance.rs",
+   253
+  ],
+  "not_": "",
+  "owner": ""
+ },
+ {
+  "key": "text-size",
+  "page": "Appearance",
+  "group": "Type",
+  "order": 12,
+  "sub": true,
+  "setting": "text_size",
+  "kind": "choice",
+  "title": "文字大小",
+  "desc": null,
+  "choices": [
+   [
+    "",
+    "跟随系统"
+   ],
+   [
+    "90",
+    "90%"
+   ],
+   [
+    "100",
+    "100%"
+   ],
+   [
+    "110",
+    "110%"
+   ],
+   [
+    "125",
+    "125%"
+   ],
+   [
+    "150",
+    "150%"
+   ],
+   [
+    "175",
+    "175%"
+   ],
+   [
+    "200",
+    "200%"
+   ]
+  ],
+  "words": [
+   "font size",
+   "bigger text",
+   "larger"
+  ],
+  "titlekey": "settings.text_size",
+  "line": 725,
+  "draw": [
+   "appearance.rs",
+   274
+  ],
+  "not_": "",
+  "owner": ""
+ },
+ {
+  "key": "ui-scale",
+  "page": "Appearance",
+  "group": "Type",
+  "order": 20,
+  "sub": false,
+  "setting": "ui_scale",
+  "kind": "choice",
+  "title": "界面缩放",
+  "desc": null,
+  "choices": [
+   [
+    "80",
+    "80%"
+   ],
+   [
+    "90",
+    "90%"
+   ],
+   [
+    "100",
+    "100%"
+   ],
+   [
+    "110",
+    "110%"
+   ],
+   [
+    "125",
+    "125%"
+   ],
+   [
+    "150",
+    "150%"
+   ]
+  ],
+  "words": [
+   "zoom",
+   "size"
+  ],
+  "titlekey": "settings.ui_scale",
+  "line": 740,
+  "draw": [
+   "appearance.rs",
+   294
+  ],
+  "not_": "",
+  "owner": ""
+ },
+ {
+  "key": "density",
+  "page": "Appearance",
+  "group": "Type",
+  "order": 30,
+  "sub": true,
+  "setting": "density",
+  "kind": "choice",
+  "title": "列表密度",
+  "desc": null,
+  "choices": [
+   [
+    "compact",
+    "紧凑"
+   ],
+   [
+    "standard",
+    "标准"
+   ],
+   [
+    "comfortable",
+    "宽松"
+   ]
+  ],
+  "words": [],
+  "titlekey": "settings.list_density",
+  "line": 748,
+  "draw": [
+   "appearance.rs",
+   318
+  ],
+  "not_": "",
+  "owner": ""
+ },
+ {
+  "key": "layout",
+  "page": "Appearance",
+  "group": "Type",
+  "order": 40,
+  "sub": true,
+  "setting": "",
+  "kind": "custom",
+  "title": "布局",
+  "desc": null,
+  "choices": [],
+  "words": [
+   "edit layout",
+   "reset layout",
+   "hidden items",
+   "arrange",
+   "customize"
+  ],
+  "titlekey": "settings.layout",
+  "line": 761,
+  "draw": [
+   "arrangement.rs",
+   25
+  ],
+  "not_": "布局编辑器 (layout.rs) 归窗口/工具栏区域",
+  "owner": ""
+ },
+ {
+  "key": "show-hidden",
+  "page": "Browsing",
+  "group": "Shown",
+  "order": 10,
+  "sub": false,
+  "setting": "show_hidden",
+  "kind": "toggle",
+  "title": "显示隐藏的项目",
+  "desc": null,
+  "choices": [],
+  "words": [],
+  "titlekey": "settings.show_hidden",
+  "line": 776,
+  "draw": null,
+  "not_": "",
+  "owner": ""
+ },
+ {
+  "key": "hide-dotfiles",
+  "page": "Browsing",
+  "group": "Shown",
+  "order": 20,
+  "sub": true,
+  "setting": "hide_dotfiles",
+  "kind": "toggle",
+  "title": "将以点开头的项目视为隐藏",
+  "desc": "例如 .git、.vscode",
+  "choices": [],
+  "words": [],
+  "titlekey": "settings.hide_dotfiles",
+  "line": 783,
+  "draw": null,
+  "not_": "",
+  "owner": "listview"
+ },
+ {
+  "key": "show-protected",
+  "page": "Browsing",
+  "group": "Shown",
+  "order": 30,
+  "sub": true,
+  "setting": "show_protected",
+  "kind": "toggle",
+  "title": "显示受保护的系统文件",
+  "desc": "例如 pagefile.sys、$Recycle.Bin",
+  "choices": [],
+  "words": [
+   "system files"
+  ],
+  "titlekey": "settings.show_protected",
+  "line": 791,
+  "draw": null,
+  "not_": "“受保护的系统文件” 是 Windows 属性, Linux 没有",
+  "owner": ""
+ },
+ {
+  "key": "show-extensions",
+  "page": "Browsing",
+  "group": "Shown",
+  "order": 40,
+  "sub": false,
+  "setting": "show_extensions",
+  "kind": "toggle",
+  "title": "显示文件扩展名",
+  "desc": null,
+  "choices": [],
+  "words": [],
+  "titlekey": "settings.show_extensions",
+  "line": 800,
+  "draw": null,
+  "not_": "",
+  "owner": "listview"
+ },
+ {
+  "key": "show-thumbnails",
+  "page": "Browsing",
+  "group": "Shown",
+  "order": 50,
+  "sub": false,
+  "setting": "show_thumbnails",
+  "kind": "toggle",
+  "title": "显示缩略图",
+  "desc": "大图标视图中的图片",
+  "choices": [],
+  "words": [
+   "cache"
+  ],
+  "titlekey": "settings.show_thumbnails",
+  "line": 807,
+  "draw": [
+   "files.rs",
+   114
+  ],
+  "not_": "",
+  "owner": "listview"
+ },
+ {
+  "key": "network-thumbnails",
+  "page": "Browsing",
+  "group": "Shown",
+  "order": 60,
+  "sub": true,
+  "setting": "network_thumbnails",
+  "kind": "toggle",
+  "title": "网络位置也显示缩略图",
+  "desc": "需从服务器读取，速度较慢",
+  "choices": [],
+  "words": [
+   "settings.network_thumbnails_words"
+  ],
+  "titlekey": "settings.network_thumbnails",
+  "line": 815,
+  "draw": null,
+  "not_": "",
+  "owner": "listview"
+ },
+ {
+  "key": "status-marks",
+  "page": "Browsing",
+  "group": "Shown",
+  "order": 65,
+  "sub": false,
+  "setting": "status_marks",
+  "kind": "toggle",
+  "title": "显示状态标记",
+  "desc": "Git 和 Subversion 的更改，以及 Google 云端硬盘等程序的标记",
+  "choices": [],
+  "words": [
+   "git",
+   "svn",
+   "tortoise",
+   "version control",
+   "overlay",
+   "badge",
+   "google drive"
+  ],
+  "titlekey": "settings.status_marks",
+  "line": 824,
+  "draw": null,
+  "not_": "",
+  "owner": "listview"
+ },
+ {
+  "key": "tags",
+  "page": "Browsing",
+  "group": "Shown",
+  "order": 67,
+  "sub": false,
+  "setting": "tags_on",
+  "kind": "toggle",
+  "title": "标签",
+  "desc": null,
+  "choices": [],
+  "words": [
+   "label",
+   "bookmark",
+   "color",
+   "tag.turn_off"
+  ],
+  "titlekey": "tag.list",
+  "line": 840,
+  "draw": null,
+  "not_": "Arke 的标签 (tags.rs) 没有迁移到 HX-Erabu",
+  "owner": ""
+ },
+ {
+  "key": "folder-sizes",
+  "page": "Browsing",
+  "group": "Shown",
+  "order": 70,
+  "sub": false,
+  "setting": "folder_sizes",
+  "kind": "toggle",
+  "title": "计算文件夹大小",
+  "desc": "仅限本地磁盘",
+  "choices": [],
+  "words": [],
+  "titlekey": "settings.folder_sizes",
+  "line": 843,
+  "draw": null,
+  "not_": "",
+  "owner": "listview"
+ },
+ {
+  "key": "single-click",
+  "page": "Browsing",
+  "group": "Clicking",
+  "order": 10,
+  "sub": false,
+  "setting": "single_click",
+  "kind": "toggle",
+  "title": "单击即可打开",
+  "desc": "按住 Ctrl 或 Shift 单击来选择",
+  "choices": [],
+  "words": [],
+  "titlekey": "settings.single_click",
+  "line": 850,
+  "draw": null,
+  "not_": "",
+  "owner": "listview"
+ },
+ {
+  "key": "point-to-select",
+  "page": "Browsing",
+  "group": "Clicking",
+  "order": 20,
+  "sub": true,
+  "setting": "point_to_select",
+  "kind": "toggle",
+  "title": "鼠标停在项目上时选择",
+  "desc": null,
+  "choices": [],
+  "words": [],
+  "titlekey": "settings.point_to_select",
+  "line": 857,
+  "draw": [
+   "files.rs",
+   155
+  ],
+  "not_": "",
+  "owner": "listview"
+ },
+ {
+  "key": "archives-as-folders",
+  "page": "Browsing",
+  "group": "Clicking",
+  "order": 25,
+  "sub": false,
+  "setting": "archives_as_folders",
+  "kind": "toggle",
+  "title": "把压缩文件作为文件夹打开",
+  "desc": "即使默认由其他程序打开",
+  "choices": [],
+  "words": [
+   "zip",
+   "rar",
+   "7z",
+   "winrar",
+   "double click",
+   "default program"
+  ],
+  "titlekey": "settings.archives_as_folders",
+  "line": 866,
+  "draw": null,
+  "not_": "",
+  "owner": "archive"
+ },
+ {
+  "key": "show-checkboxes",
+  "page": "Browsing",
+  "group": "Clicking",
+  "order": 30,
+  "sub": false,
+  "setting": "show_checkboxes",
+  "kind": "toggle",
+  "title": "显示复选框",
+  "desc": "不按 Ctrl 也能用鼠标多选",
+  "choices": [],
+  "words": [],
+  "titlekey": "settings.checkboxes",
+  "line": 881,
+  "draw": null,
+  "not_": "",
+  "owner": "listview"
+ },
+ {
+  "key": "status-chip",
+  "page": "Browsing",
+  "group": "Clicking",
+  "order": 40,
+  "sub": false,
+  "setting": "status_chip",
+  "kind": "toggle",
+  "title": "在列表下方显示状态栏",
+  "desc": null,
+  "choices": [],
+  "words": [],
+  "titlekey": "settings.status_chip",
+  "line": 888,
+  "draw": null,
+  "not_": "",
+  "owner": "listview"
+ },
+ {
+  "key": "double-click-up",
+  "page": "Browsing",
+  "group": "Clicking",
+  "order": 50,
+  "sub": false,
+  "setting": "double_click_up",
+  "kind": "toggle",
+  "title": "双击空白处返回上一级",
+  "desc": null,
+  "choices": [],
+  "words": [],
+  "titlekey": "settings.double_click_up",
+  "line": 895,
+  "draw": null,
+  "not_": "",
+  "owner": "listview"
+ },
+ {
+  "key": "nav-scope",
+  "page": "Browsing",
+  "group": "Clicking",
+  "order": 60,
+  "sub": false,
+  "setting": "nav_scope",
+  "kind": "choice",
+  "title": "上一页／下一页",
+  "desc": "标签页退到底时，回到你来之前的标签页",
+  "choices": [
+   [
+    "across_tabs",
+    "跨标签页，按你走过的顺序"
+   ],
+   [
+    "within_tab",
+    "只在当前标签页"
+   ]
+  ],
+  "words": [
+   "back",
+   "forward",
+   "history"
+  ],
+  "titlekey": "settings.nav_scope",
+  "line": 902,
+  "draw": [
+   "files.rs",
+   209
+  ],
+  "not_": "",
+  "owner": "window"
+ },
+ {
+  "key": "swipe-nav",
+  "page": "Browsing",
+  "group": "Clicking",
+  "order": 70,
+  "sub": true,
+  "setting": "swipe_nav",
+  "kind": "toggle",
+  "title": "滑动切换上一页／下一页",
+  "desc": "在触控板上用两指左右滑动",
+  "choices": [],
+  "words": [
+   "touchpad",
+   "gesture"
+  ],
+  "titlekey": "settings.swipe_nav",
+  "line": 913,
+  "draw": null,
+  "not_": "",
+  "owner": "window"
+ },
+ {
+  "key": "preview",
+  "page": "Browsing",
+  "group": "Clicking",
+  "order": 80,
+  "sub": false,
+  "setting": "preview_pane",
+  "kind": "toggle",
+  "title": "预览窗格",
+  "desc": "在右侧预览选中的项目",
+  "choices": [],
+  "words": [],
+  "titlekey": "settings.preview",
+  "line": 922,
+  "draw": null,
+  "not_": "",
+  "owner": ""
+ },
+ {
+  "key": "default-view",
+  "page": "Browsing",
+  "group": "ViewSort",
+  "order": 10,
+  "sub": false,
+  "setting": "default_view",
+  "kind": "choice",
+  "title": "默认视图",
+  "desc": null,
+  "choices": [
+   [
+    "details",
+    "详细信息"
+   ],
+   [
+    "list",
+    "列表"
+   ],
+   [
+    "icons",
+    "图标"
+   ],
+   [
+    "columns",
+    "分栏"
+   ],
+   [
+    "photos",
+    "照片"
+   ]
+  ],
+  "words": [
+   "details",
+   "list",
+   "icons",
+   "columns",
+   "photos",
+   "icon size",
+   "picture size"
+  ],
+  "titlekey": "settings.default_view",
+  "line": 929,
+  "draw": [
+   "sorting.rs",
+   92
+  ],
+  "not_": "",
+  "owner": "listview"
+ },
+ {
+  "key": "sort-by",
+  "page": "Browsing",
+  "group": "ViewSort",
+  "order": 20,
+  "sub": false,
+  "setting": "sort_by",
+  "kind": "choice",
+  "title": "排序方式",
+  "desc": "应用到未手动排序的标签页",
+  "choices": [
+   [
+    "name",
+    "名称"
+   ],
+   [
+    "modified",
+    "修改日期"
+   ],
+   [
+    "type",
+    "类型"
+   ],
+   [
+    "size",
+    "大小"
+   ],
+   [
+    "created",
+    "创建日期"
+   ]
+  ],
+  "words": [],
+  "titlekey": "settings.sort_by",
+  "line": 972,
+  "draw": [
+   "sorting.rs",
+   196
+  ],
+  "not_": "",
+  "owner": "listview"
+ },
+ {
+  "key": "sort-direction",
+  "page": "Browsing",
+  "group": "ViewSort",
+  "order": 30,
+  "sub": true,
+  "setting": "sort_descending",
+  "kind": "choice",
+  "title": "排序方向",
+  "desc": null,
+  "choices": [
+   [
+    "false",
+    "递增"
+   ],
+   [
+    "true",
+    "递减"
+   ]
+  ],
+  "words": [],
+  "titlekey": "settings.sort_direction",
+  "line": 982,
+  "draw": [
+   "sorting.rs",
+   225
+  ],
+  "not_": "",
+  "owner": "listview"
+ },
+ {
+  "key": "folders",
+  "page": "Browsing",
+  "group": "ViewSort",
+  "order": 40,
+  "sub": true,
+  "setting": "folders",
+  "kind": "choice",
+  "title": "文件夹",
+  "desc": null,
+  "choices": [
+   [
+    "first",
+    "跟随排序方向"
+   ],
+   [
+    "always_first",
+    "永远在最前面"
+   ],
+   [
+    "mixed",
+    "和文件一起排"
+   ]
+  ],
+  "words": [],
+  "titlekey": "settings.folders",
+  "line": 993,
+  "draw": [
+   "sorting.rs",
+   250
+  ],
+  "not_": "",
+  "owner": "listview"
+ },
+ {
+  "key": "folder-views",
+  "page": "Browsing",
+  "group": "ViewSort",
+  "order": 50,
+  "sub": false,
+  "setting": "remember_folder_views",
+  "kind": "toggle",
+  "title": "记住每个文件夹的视图",
+  "desc": "文件夹会以上次选择的视图、排序、分组和列打开。要连里面的文件夹一起，在排序按钮里勾选“也应用到子文件夹”",
+  "choices": [],
+  "words": [],
+  "titlekey": "settings.folder_views",
+  "line": 1004,
+  "draw": [
+   "sorting.rs",
+   265
+  ],
+  "not_": "",
+  "owner": "listview"
+ },
+ {
+  "key": "columns",
+  "page": "Browsing",
+  "group": "Details",
+  "order": 10,
+  "sub": false,
+  "setting": "",
+  "kind": "custom",
+  "title": "显示的列",
+  "desc": "名称始终显示，拖动列标题可调整顺序",
+  "choices": [],
+  "words": [],
+  "titlekey": "settings.columns",
+  "line": 1011,
+  "draw": [
+   "sorting.rs",
+   299
+  ],
+  "not_": "",
+  "owner": "listview"
+ },
+ {
+  "key": "dates",
+  "page": "Browsing",
+  "group": "Details",
+  "order": 20,
+  "sub": false,
+  "setting": "full_dates",
+  "kind": "choice",
+  "title": "日期格式",
+  "desc": null,
+  "choices": [
+   [
+    "false",
+    "简短"
+   ],
+   [
+    "true",
+    "完整"
+   ]
+  ],
+  "words": [],
+  "titlekey": "settings.dates",
+  "line": 1053,
+  "draw": [
+   "sorting.rs",
+   319
+  ],
+  "not_": "",
+  "owner": "listview"
+ },
+ {
+  "key": "size-units",
+  "page": "Browsing",
+  "group": "Details",
+  "order": 30,
+  "sub": false,
+  "setting": "decimal_sizes",
+  "kind": "choice",
+  "title": "文件大小单位",
+  "desc": null,
+  "choices": [
+   [
+    "false",
+    "1 KB = 1024 字节（与 Windows 相同）"
+   ],
+   [
+    "true",
+    "1 KB = 1000 字节"
+   ]
+  ],
+  "words": [
+   "kb",
+   "bytes"
+  ],
+  "titlekey": "settings.size_units",
+  "line": 1063,
+  "draw": [
+   "sorting.rs",
+   342
+  ],
+  "not_": "",
+  "owner": "listview"
+ },
+ {
+  "key": "kb-sizes",
+  "page": "Browsing",
+  "group": "Details",
+  "order": 35,
+  "sub": false,
+  "setting": "kb_sizes",
+  "kind": "toggle",
+  "title": "大小一律以 KB 显示",
+  "desc": "在大小列，与文件资源管理器相同",
+  "choices": [],
+  "words": [
+   "kb",
+   "kilobytes",
+   "explorer"
+  ],
+  "titlekey": "settings.kb_sizes",
+  "line": 1074,
+  "draw": [
+   "sorting.rs",
+   357
+  ],
+  "not_": "",
+  "owner": "listview"
+ },
+ {
+  "key": "group-rows",
+  "page": "Browsing",
+  "group": "Details",
+  "order": 40,
+  "sub": false,
+  "setting": "",
+  "kind": "custom",
+  "title": "分组显示",
+  "desc": null,
+  "choices": [],
+  "words": [],
+  "titlekey": "settings.group_rows",
+  "line": 1082,
+  "draw": [
+   "sorting.rs",
+   410
+  ],
+  "not_": "",
+  "owner": "listview"
+ },
+ {
+  "key": "details-tree",
+  "page": "Browsing",
+  "group": "Details",
+  "order": 50,
+  "sub": false,
+  "setting": "details_tree",
+  "kind": "toggle",
+  "title": "在列表中展开文件夹",
+  "desc": "详细信息视图中，点文件夹旁的箭头就在下方列出内容。→ 和 ← 展开或折叠",
+  "choices": [],
+  "words": [
+   "expand",
+   "tree"
+  ],
+  "titlekey": "settings.details_tree",
+  "line": 1118,
+  "draw": [
+   "sorting.rs",
+   432
+  ],
+  "not_": "",
+  "owner": "listview"
+ },
+ {
+  "key": "tabs",
+  "page": "TabsWindows",
+  "group": "Tabs",
+  "order": 10,
+  "sub": false,
+  "setting": "tab_layout",
+  "kind": "choice",
+  "title": "标签页位置",
+  "desc": null,
+  "choices": [
+   [
+    "vertical",
+    "侧边栏"
+   ],
+   [
+    "horizontal",
+    "顶部"
+   ]
+  ],
+  "words": [
+   "vertical",
+   "horizontal",
+   "top",
+   "side"
+  ],
+  "titlekey": "settings.tabs",
+  "line": 1127,
+  "draw": [
+   "tabs_sidebar.rs",
+   31
+  ],
+  "not_": "",
+  "owner": "window"
+ },
+ {
+  "key": "double-click-closes-tab",
+  "page": "TabsWindows",
+  "group": "Tabs",
+  "order": 15,
+  "sub": true,
+  "setting": "double_click_closes_tab",
+  "kind": "toggle",
+  "title": "双击标签页即可关闭",
+  "desc": null,
+  "choices": [],
+  "words": [
+   "close",
+   "double click"
+  ],
+  "titlekey": "settings.double_click_closes_tab",
+  "line": 1139,
+  "draw": [
+   "tabs_sidebar.rs",
+   48
+  ],
+  "not_": "",
+  "owner": "window"
+ },
+ {
+  "key": "one-tab-per-folder",
+  "page": "TabsWindows",
+  "group": "Tabs",
+  "order": 20,
+  "sub": false,
+  "setting": "one_tab_per_folder",
+  "kind": "toggle",
+  "title": "每个文件夹只开一个标签页",
+  "desc": null,
+  "choices": [],
+  "words": [],
+  "titlekey": "settings.one_tab_per_folder",
+  "line": 1148,
+  "draw": [
+   "tabs_sidebar.rs",
+   61
+  ],
+  "not_": "",
+  "owner": "window"
+ },
+ {
+  "key": "new-tab",
+  "page": "TabsWindows",
+  "group": "Tabs",
+  "order": 30,
+  "sub": false,
+  "setting": "new_tab",
+  "kind": "choice",
+  "title": "打开新标签页时",
+  "desc": null,
+  "choices": [
+   [
+    "go_to_folder",
+    "转到文件夹"
+   ],
+   [
+    "home",
+    "新标签页打开主页"
+   ],
+   [
+    "current_folder",
+    "在当前文件夹打开新标签页"
+   ],
+   [
+    "folder",
+    "指定的文件夹"
+   ]
+  ],
+  "words": [
+   "ctrl+t"
+  ],
+  "titlekey": "settings.new_tab",
+  "line": 1155,
+  "draw": [
+   "tabs_sidebar.rs",
+   94
+  ],
+  "not_": "",
+  "owner": "window"
+ },
+ {
+  "key": "new-tab-folder",
+  "page": "TabsWindows",
+  "group": "Tabs",
+  "order": 31,
+  "sub": true,
+  "setting": "new_tab_folder",
+  "kind": "folder:new_tab_folder",
+  "title": "要打开的文件夹",
+  "desc": null,
+  "choices": [],
+  "words": [],
+  "titlekey": "settings.folder_to_open",
+  "line": 1166,
+  "draw": [
+   "tabs_sidebar.rs",
+   115
+  ],
+  "not_": "",
+  "owner": "window"
+ },
+ {
+  "key": "last-tab",
+  "page": "TabsWindows",
+  "group": "Tabs",
+  "order": 40,
+  "sub": false,
+  "setting": "last_tab",
+  "kind": "choice",
+  "title": "关闭最后一个标签页时",
+  "desc": null,
+  "choices": [
+   [
+    "close_window",
+    "关闭窗口"
+   ],
+   [
+    "home",
+    "打开主页"
+   ]
+  ],
+  "words": [],
+  "titlekey": "settings.last_tab",
+  "line": 1175,
+  "draw": [
+   "tabs_sidebar.rs",
+   135
+  ],
+  "not_": "",
+  "owner": "window"
+ },
+ {
+  "key": "start",
+  "page": "TabsWindows",
+  "group": "Windows",
+  "order": 10,
+  "sub": false,
+  "setting": "start_location",
+  "kind": "choice",
+  "title": "新窗口打开位置",
+  "desc": null,
+  "choices": [
+   [
+    "home",
+    "用户文件夹"
+   ],
+   [
+    "last_folder",
+    "上次的位置"
+   ],
+   [
+    "last_session",
+    "上次的标签页"
+   ],
+   [
+    "home_page",
+    "主页"
+   ],
+   [
+    "folder",
+    "指定的文件夹"
+   ]
+  ],
+  "words": [
+   "startup",
+   "session",
+   "settings.start_words"
+  ],
+  "titlekey": "settings.start",
+  "line": 1185,
+  "draw": [
+   "startup.rs",
+   107
+  ],
+  "not_": "",
+  "owner": "window"
+ },
+ {
+  "key": "start-folder",
+  "page": "TabsWindows",
+  "group": "Windows",
+  "order": 11,
+  "sub": true,
+  "setting": "start_folder",
+  "kind": "folder:start_folder",
+  "title": "要打开的文件夹",
+  "desc": null,
+  "choices": [],
+  "words": [],
+  "titlekey": "settings.folder_to_open",
+  "line": 1196,
+  "draw": [
+   "startup.rs",
+   170
+  ],
+  "not_": "",
+  "owner": "window"
+ },
+ {
+  "key": "single-window",
+  "page": "TabsWindows",
+  "group": "Windows",
+  "order": 20,
+  "sub": false,
+  "setting": "single_window",
+  "kind": "toggle",
+  "title": "单一窗口",
+  "desc": "从别处打开的文件夹加为标签页，不另开窗口",
+  "choices": [],
+  "words": [],
+  "titlekey": "settings.single_window",
+  "line": 1204,
+  "draw": [
+   "startup.rs",
+   179
+  ],
+  "not_": "",
+  "owner": "window"
+ },
+ {
+  "key": "sidebar-peek",
+  "page": "SidebarHome",
+  "group": "Sidebar",
+  "order": 10,
+  "sub": false,
+  "setting": "",
+  "kind": "custom",
+  "title": "鼠标停住时展开收起的侧边栏",
+  "desc": null,
+  "choices": [],
+  "words": [
+   "hover",
+   "edge"
+  ],
+  "titlekey": "settings.sidebar_peek",
+  "line": 1212,
+  "draw": [
+   "tabs_sidebar.rs",
+   160
+  ],
+  "not_": "",
+  "owner": "sidebar"
+ },
+ {
+  "key": "sidebar-follow",
+  "page": "SidebarHome",
+  "group": "Sidebar",
+  "order": 20,
+  "sub": false,
+  "setting": "sidebar_follow",
+  "kind": "toggle",
+  "title": "此电脑随当前文件夹展开",
+  "desc": null,
+  "choices": [],
+  "words": [
+   "this pc",
+   "tree"
+  ],
+  "titlekey": "settings.sidebar_follow",
+  "line": 1225,
+  "draw": [
+   "tabs_sidebar.rs",
+   175
+  ],
+  "not_": "",
+  "owner": "sidebar"
+ },
+ {
+  "key": "recycle-pinned",
+  "page": "SidebarHome",
+  "group": "Sidebar",
+  "order": 40,
+  "sub": false,
+  "setting": "recycle_pinned",
+  "kind": "toggle",
+  "title": "回收站放在侧边栏",
+  "desc": null,
+  "choices": [],
+  "words": [
+   "recycle bin",
+   "favorites"
+  ],
+  "titlekey": "settings.recycle_pinned",
+  "line": 1235,
+  "draw": [
+   "tabs_sidebar.rs",
+   244
+  ],
+  "not_": "",
+  "owner": "sidebar"
+ },
+ {
+  "key": "home-shown",
+  "page": "SidebarHome",
+  "group": "Sidebar",
+  "order": 42,
+  "sub": false,
+  "setting": "home_hidden",
+  "kind": "homePart:home",
+  "title": "主页",
+  "desc": null,
+  "choices": [],
+  "words": [
+   "home",
+   "hide",
+   "sections"
+  ],
+  "titlekey": "home.title",
+  "line": 1246,
+  "draw": [
+   "tabs_sidebar.rs",
+   189
+  ],
+  "not_": "",
+  "owner": ""
+ },
+ {
+  "key": "home-favorites",
+  "page": "SidebarHome",
+  "group": "Sidebar",
+  "order": 44,
+  "sub": true,
+  "setting": "home_hidden",
+  "kind": "homePart:favorites",
+  "title": "收藏夹",
+  "desc": null,
+  "choices": [],
+  "words": [
+   "home",
+   "hide"
+  ],
+  "titlekey": "sidebar.favorites",
+  "line": 1253,
+  "draw": [
+   "tabs_sidebar.rs",
+   220
+  ],
+  "not_": "",
+  "owner": ""
+ },
+ {
+  "key": "home-drives",
+  "page": "SidebarHome",
+  "group": "Sidebar",
+  "order": 46,
+  "sub": true,
+  "setting": "home_hidden",
+  "kind": "homePart:drives",
+  "title": "驱动器",
+  "desc": null,
+  "choices": [],
+  "words": [
+   "home",
+   "hide",
+   "disks"
+  ],
+  "titlekey": "home.drives",
+  "line": 1262,
+  "draw": [
+   "tabs_sidebar.rs",
+   229
+  ],
+  "not_": "",
+  "owner": ""
+ },
+ {
+  "key": "home-network",
+  "page": "SidebarHome",
+  "group": "Sidebar",
+  "order": 48,
+  "sub": true,
+  "setting": "home_hidden",
+  "kind": "homePart:network",
+  "title": "网络位置",
+  "desc": null,
+  "choices": [],
+  "words": [
+   "home",
+   "hide",
+   "shares"
+  ],
+  "titlekey": "home.network",
+  "line": 1271,
+  "draw": [
+   "tabs_sidebar.rs",
+   233
+  ],
+  "not_": "",
+  "owner": ""
+ },
+ {
+  "key": "home-recent-files",
+  "page": "SidebarHome",
+  "group": "Sidebar",
+  "order": 50,
+  "sub": true,
+  "setting": "home_recent_files",
+  "kind": "toggle",
+  "title": "最近使用的文件",
+  "desc": null,
+  "choices": [],
+  "words": [
+   "home",
+   "hide",
+   "history",
+   "privacy"
+  ],
+  "titlekey": "home.recent",
+  "line": 1280,
+  "draw": [
+   "tabs_sidebar.rs",
+   238
+  ],
+  "not_": "",
+  "owner": ""
+ },
+ {
+  "key": "drag-default",
+  "page": "FileOps",
+  "group": "Copy",
+  "order": 10,
+  "sub": false,
+  "setting": "drag_default",
+  "kind": "choice",
+  "title": "不按任何键拖动文件时",
+  "desc": null,
+  "choices": [
+   [
+    "explorer",
+    "同一驱动器内移动，到其他驱动器则复制"
+   ],
+   [
+    "copy",
+    "始终复制"
+   ]
+  ],
+  "words": [
+   "drag",
+   "drop",
+   "move"
+  ],
+  "titlekey": "settings.drag_default",
+  "line": 1290,
+  "draw": [
+   "files.rs",
+   252
+  ],
+  "not_": "",
+  "owner": "menu-ops"
+ },
+ {
+  "key": "fast-copy",
+  "page": "FileOps",
+  "group": "Copy",
+  "order": 20,
+  "sub": false,
+  "setting": "fast_copy",
+  "kind": "toggle",
+  "title": "快速复制",
+  "desc": "在本机 SSD 上同时复制多个文件，其他情况交给 Windows",
+  "choices": [],
+  "words": [],
+  "titlekey": "settings.fast_copy",
+  "line": 1301,
+  "draw": null,
+  "not_": "Arke 只在 Windows 显示 (cfg!(windows))",
+  "owner": ""
+ },
+ {
+  "key": "queue-same-drive",
+  "page": "FileOps",
+  "group": "Copy",
+  "order": 30,
+  "sub": false,
+  "setting": "queue_same_drive",
+  "kind": "toggle",
+  "title": "同一个磁盘一次只做一项任务",
+  "desc": "同一个磁盘上的大量复制和移动会依次进行，不会同时抢着跑",
+  "choices": [],
+  "words": [],
+  "titlekey": "settings.queue_same_drive",
+  "line": 1310,
+  "draw": null,
+  "not_": "",
+  "owner": "menu-ops"
+ },
+ {
+  "key": "verify-copies",
+  "page": "FileOps",
+  "group": "Copy",
+  "order": 40,
+  "sub": false,
+  "setting": "verify_copies",
+  "kind": "toggle",
+  "title": "复制后验证",
+  "desc": "把每个副本读回来和原文件比对，会更久",
+  "choices": [],
+  "words": [],
+  "titlekey": "settings.verify_copies",
+  "line": 1317,
+  "draw": null,
+  "not_": "",
+  "owner": "menu-ops"
+ },
+ {
+  "key": "fast-recycle",
+  "page": "FileOps",
+  "group": "Delete",
+  "order": 10,
+  "sub": false,
+  "setting": "fast_recycle",
+  "kind": "toggle",
+  "title": "快速丢回收站",
+  "desc": "大文件夹删除不用等，还原方式不变",
+  "choices": [],
+  "words": [
+   "recycle bin",
+   "delete"
+  ],
+  "titlekey": "settings.fast_recycle",
+  "line": 1324,
+  "draw": null,
+  "not_": "Arke 只在 Windows 显示 (cfg!(windows))",
+  "owner": ""
+ },
+ {
+  "key": "confirm-recycle",
+  "page": "FileOps",
+  "group": "Delete",
+  "order": 20,
+  "sub": false,
+  "setting": "confirm_recycle",
+  "kind": "toggle",
+  "title": "移到回收站前先确认",
+  "desc": "永久删除始终会先确认",
+  "choices": [],
+  "words": [
+   "delete"
+  ],
+  "titlekey": "settings.confirm_recycle",
+  "line": 1334,
+  "draw": null,
+  "not_": "",
+  "owner": "menu-ops"
+ },
+ {
+  "key": "warn-extension",
+  "page": "FileOps",
+  "group": "Delete",
+  "order": 30,
+  "sub": false,
+  "setting": "warn_extension_change",
+  "kind": "toggle",
+  "title": "更改扩展名时先提醒",
+  "desc": null,
+  "choices": [],
+  "words": [
+   "rename"
+  ],
+  "titlekey": "settings.warn_extension",
+  "line": 1342,
+  "draw": null,
+  "not_": "",
+  "owner": "menu-ops"
+ },
+ {
+  "key": "global-search",
+  "page": "Search",
+  "group": "SearchTop",
+  "order": 10,
+  "sub": false,
+  "setting": "global_search",
+  "kind": "toggle",
+  "title": "搜索整台电脑",
+  "desc": "为本地磁盘的文件名建立索引",
+  "choices": [],
+  "words": [
+   "index",
+   "this pc"
+  ],
+  "titlekey": "settings.global_search",
+  "line": 1351,
+  "draw": [
+   "search_page.rs",
+   30
+  ],
+  "not_": "Arke 的索引服务 (crates/indexd) 没有迁移",
+  "owner": ""
+ },
+ {
+  "key": "search-default",
+  "page": "Search",
+  "group": "SearchTop",
+  "order": 20,
+  "sub": true,
+  "setting": "search_default",
+  "kind": "choice",
+  "title": "搜索框默认范围",
+  "desc": "空的搜索框从哪个范围开始，无论怎么进入搜索框",
+  "choices": [
+   [
+    "here",
+    "当前文件夹"
+   ],
+   [
+    "subfolders",
+    "含子文件夹"
+   ],
+   [
+    "computer",
+    "整台电脑"
+   ]
+  ],
+  "words": [
+   "ctrl+f"
+  ],
+  "titlekey": "settings.search_default",
+  "line": 1359,
+  "draw": [
+   "search_page.rs",
+   42
+  ],
+  "not_": "",
+  "owner": "pathbar"
+ },
+ {
+  "key": "index-status",
+  "page": "Search",
+  "group": "Index",
+  "order": 5,
+  "sub": false,
+  "setting": "",
+  "kind": "custom",
+  "title": "索引状态",
+  "desc": null,
+  "choices": [],
+  "words": [
+   "items",
+   "busy",
+   "changes",
+   "folders",
+   "exclude",
+   "hot"
+  ],
+  "titlekey": "settings.index_status",
+  "line": 1368,
+  "draw": [
+   "search_page.rs",
+   80
+  ],
+  "not_": "Arke 的索引服务 (crates/indexd) 没有迁移",
+  "owner": ""
+ },
+ {
+  "key": "search-skip-build",
+  "page": "Search",
+  "group": "Index",
+  "order": 10,
+  "sub": false,
+  "setting": "search_skip_build_dirs",
+  "kind": "toggle",
+  "title": "跳过构建文件夹",
+  "desc": "node_modules、.git、target 等；文件夹本身仍可搜索到",
+  "choices": [],
+  "words": [
+   "node_modules",
+   "target"
+  ],
+  "titlekey": "settings.skip_build_dirs",
+  "line": 1375,
+  "draw": [
+   "search_page.rs",
+   61
+  ],
+  "not_": "Arke 的索引服务 (crates/indexd) 没有迁移",
+  "owner": ""
+ },
+ {
+  "key": "search-service",
+  "page": "Search",
+  "group": "Index",
+  "order": 20,
+  "sub": false,
+  "setting": "",
+  "kind": "custom",
+  "title": "实时更新（后台服务）",
+  "desc": "HX-Erabu 关闭时的更改也会补上；需要管理员批准",
+  "choices": [],
+  "words": [
+   "live updates",
+   "usn",
+   "fanotify"
+  ],
+  "titlekey": "settings.service",
+  "line": 1383,
+  "draw": [
+   "search_page.rs",
+   390
+  ],
+  "not_": "Arke 的索引服务 (crates/indexd) 没有迁移",
+  "owner": ""
+ },
+ {
+  "key": "search-drives",
+  "page": "Search",
+  "group": "Scope",
+  "order": 10,
+  "sub": false,
+  "setting": "search_skipped_drives",
+  "kind": "custom",
+  "title": "要搜索的驱动器",
+  "desc": null,
+  "choices": [],
+  "words": [
+   "exclude",
+   "drives",
+   "default",
+   "temp",
+   "cache",
+   "winsxs"
+  ],
+  "titlekey": "settings.search_scope",
+  "line": 1392,
+  "draw": [
+   "search_page.rs",
+   404
+  ],
+  "not_": "Arke 的索引服务 (crates/indexd) 没有迁移",
+  "owner": ""
+ },
+ {
+  "key": "search-net-auto",
+  "page": "Search",
+  "group": "Network",
+  "order": 10,
+  "sub": false,
+  "setting": "search_network_auto",
+  "kind": "toggle",
+  "title": "自动添加网络驱动器和最近打开的共享文件夹",
+  "desc": null,
+  "choices": [],
+  "words": [],
+  "titlekey": "settings.search_network_auto",
+  "line": 1404,
+  "draw": [
+   "search_page.rs",
+   527
+  ],
+  "not_": "Arke 的索引服务 (crates/indexd) 没有迁移",
+  "owner": ""
+ },
+ {
+  "key": "search-net-places",
+  "page": "Search",
+  "group": "Network",
+  "order": 20,
+  "sub": false,
+  "setting": "search_network",
+  "kind": "custom",
+  "title": "网络位置",
+  "desc": "打开过的位置才会在后台更新，不会唤醒闲置的 NAS",
+  "choices": [],
+  "words": [],
+  "titlekey": "settings.search_network",
+  "line": 1411,
+  "draw": [
+   "search_page.rs",
+   540
+  ],
+  "not_": "Arke 的索引服务 (crates/indexd) 没有迁移",
+  "owner": ""
+ },
+ {
+  "key": "search-history",
+  "page": "Search",
+  "group": "Ranking",
+  "order": 10,
+  "sub": false,
+  "setting": "search_history",
+  "kind": "toggle",
+  "title": "常用的排前面",
+  "desc": "常打开的文件排在前面；记录只保存在这台电脑",
+  "choices": [],
+  "words": [],
+  "titlekey": "settings.search_history",
+  "line": 1418,
+  "draw": [
+   "search_page.rs",
+   544
+  ],
+  "not_": "",
+  "owner": "pathbar"
+ },
+ {
+  "key": "remember-folders",
+  "page": "Search",
+  "group": "Ranking",
+  "order": 20,
+  "sub": true,
+  "setting": "remember_folders",
+  "kind": "toggle",
+  "title": "记住访问过的文件夹",
+  "desc": "显示在路径栏、命令面板和任务栏的跳转列表；关闭后不再记录新的",
+  "choices": [],
+  "words": [
+   "history",
+   "recent",
+   "privacy"
+  ],
+  "titlekey": "settings.remember_folders",
+  "line": 1426,
+  "draw": [
+   "search_page.rs",
+   550
+  ],
+  "not_": "",
+  "owner": ""
+ },
+ {
+  "key": "remember-commands",
+  "page": "Search",
+  "group": "Ranking",
+  "order": 30,
+  "sub": true,
+  "setting": "remember_commands",
+  "kind": "toggle",
+  "title": "记住运行过的命令",
+  "desc": "命令面板会把它们排在最前面；关闭后不再记录新的",
+  "choices": [],
+  "words": [
+   "history",
+   "recent",
+   "palette",
+   "privacy"
+  ],
+  "titlekey": "settings.remember_commands",
+  "line": 1435,
+  "draw": [
+   "search_page.rs",
+   561
+  ],
+  "not_": "",
+  "owner": ""
+ },
+ {
+  "key": "expand-more-options",
+  "page": "ContextMenu",
+  "group": "Menu",
+  "order": 5,
+  "sub": false,
+  "setting": "expand_more_options",
+  "kind": "toggle",
+  "title": "直接在菜单中显示“更多选项”的项目",
+  "desc": "Windows 与其他程序添加的项目放在主菜单分隔线下，读取后再补上",
+  "choices": [],
+  "words": [
+   "more options",
+   "show more options",
+   "windows menu",
+   "third party"
+  ],
+  "titlekey": "settings.expand_more_options",
+  "line": 1445,
+  "draw": [
+   "context_menu.rs",
+   22
+  ],
+  "not_": "",
+  "owner": "menu-ops"
+ },
+ {
+  "key": "copy-path-style",
+  "page": "ContextMenu",
+  "group": "Menu",
+  "order": 7,
+  "sub": false,
+  "setting": "copy_path_style",
+  "kind": "choice",
+  "title": "复制路径的格式",
+  "desc": "“复制路径”写入剪贴板的路径格式",
+  "choices": [
+   [
+    "quoted",
+    "加引号（C:\\a\\b）"
+   ],
+   [
+    "plain",
+    "不加引号（C:\\a\\b）"
+   ],
+   [
+    "slash",
+    "使用 /（C:/a/b）"
+   ]
+  ],
+  "words": [
+   "copy as path",
+   "quotes",
+   "slash",
+   "backslash"
+  ],
+  "titlekey": "settings.copy_path_style",
+  "line": 1455,
+  "draw": [
+   "context_menu.rs",
+   43
+  ],
+  "not_": "",
+  "owner": "menu-ops"
+ },
+ {
+  "key": "menu-order",
+  "page": "ContextMenu",
+  "group": "Menu",
+  "order": 8,
+  "sub": false,
+  "setting": "menu_layout",
+  "kind": "custom",
+  "title": "自定义菜单顺序",
+  "desc": null,
+  "choices": [],
+  "words": [
+   "order",
+   "separator",
+   "hide",
+   "reorder",
+   "icons"
+  ],
+  "titlekey": "menuorder.title",
+  "line": 1468,
+  "draw": [
+   "context_menu.rs",
+   59
+  ],
+  "not_": "",
+  "owner": "menu-ops"
+ },
+ {
+  "key": "own-commands",
+  "page": "ContextMenu",
+  "group": "OwnCommands",
+  "order": 10,
+  "sub": false,
+  "setting": "commands",
+  "kind": "action:ownCommands",
+  "title": "自定义命令",
+  "desc": null,
+  "choices": [],
+  "words": [
+   "script",
+   "program",
+   "run",
+   "arguments",
+   "command line"
+  ],
+  "titlekey": "owncmd.title",
+  "line": 1476,
+  "draw": [
+   "own_commands.rs",
+   133
+  ],
+  "not_": "",
+  "owner": ""
+ },
+ {
+  "key": "context-menu",
+  "page": "ContextMenu",
+  "group": "OpenWith",
+  "order": 10,
+  "sub": false,
+  "setting": "open_with_extra",
+  "kind": "custom",
+  "title": "右键菜单",
+  "desc": null,
+  "choices": [],
+  "words": [],
+  "titlekey": "settings.context_menu",
+  "line": 1484,
+  "draw": [
+   "context_menu.rs",
+   75
+  ],
+  "not_": "",
+  "owner": "menu-ops"
+ },
+ {
+  "key": "shortcuts",
+  "page": "Shortcuts",
+  "group": "Keys",
+  "order": 10,
+  "sub": false,
+  "setting": "shortcuts",
+  "kind": "shortcuts",
+  "title": "键盘快捷键",
+  "desc": null,
+  "choices": [],
+  "words": [],
+  "titlekey": "settings.shortcuts",
+  "line": 1491,
+  "draw": [
+   "shortcuts.rs",
+   103
+  ],
+  "not_": "",
+  "owner": ""
+ },
+ {
+  "key": "portable-integration",
+  "page": "Integration",
+  "group": "IntegrationNote",
+  "order": 10,
+  "sub": false,
+  "setting": "",
+  "kind": "custom",
+  "title": "便携模式：所有文件都放在 arke.exe 旁的 data 文件夹，所以会写入 Windows 的选项（开始菜单、开机启动、文件夹接管、搜索服务）都已关闭。",
+  "desc": null,
+  "choices": [],
+  "words": [],
+  "titlekey": "settings.portable",
+  "line": 1499,
+  "draw": [
+   "general.rs",
+   48
+  ],
+  "not_": "HX-Erabu 没有便携模式",
+  "owner": ""
+ },
+ {
+  "key": "takeover",
+  "page": "Integration",
+  "group": "WindowsShell",
+  "order": 10,
+  "sub": false,
+  "setting": "open_folders_in_arke",
+  "kind": "toggle",
+  "title": "用 HX-Erabu 打开文件夹",
+  "desc": "其他程序打开的文件夹（含“在文件夹中显示”）也用 HX-Erabu；关闭即还原",
+  "choices": [],
+  "words": [
+   "file explorer",
+   "default"
+  ],
+  "titlekey": "settings.takeover",
+  "line": 1506,
+  "draw": [
+   "startup.rs",
+   193
+  ],
+  "not_": "",
+  "owner": "menu-ops"
+ },
+ {
+  "key": "win-e",
+  "page": "Integration",
+  "group": "WindowsShell",
+  "order": 20,
+  "sub": true,
+  "setting": "win_e_opens_arke",
+  "kind": "toggle",
+  "title": "Win+E 也打开 HX-Erabu",
+  "desc": "文件资源管理器图标也会，但有些电脑的 Windows 不允许",
+  "choices": [],
+  "words": [],
+  "titlekey": "settings.win_e",
+  "line": 1515,
+  "draw": [
+   "startup.rs",
+   267
+  ],
+  "not_": "Windows 专属 (Win+E)",
+  "owner": ""
+ },
+ {
+  "key": "start-menu",
+  "page": "Integration",
+  "group": "WindowsShell",
+  "order": 30,
+  "sub": false,
+  "setting": "start_menu",
+  "kind": "toggle",
+  "title": "在应用程序菜单中显示 HX-Erabu",
+  "desc": null,
+  "choices": [],
+  "words": [],
+  "titlekey": "startup::START_MENU_TITLE",
+  "line": 1526,
+  "draw": [
+   "startup.rs",
+   293
+  ],
+  "not_": "Linux: 桌面文件与图标由 hx-erabu --install-integration 总是装上 (Integration.cpp)",
+  "owner": ""
+ },
+ {
+  "key": "external-preview",
+  "page": "Integration",
+  "group": "Programs",
+  "order": 10,
+  "sub": false,
+  "setting": "external_preview",
+  "kind": "text",
+  "title": "快速预览用的预览程序",
+  "desc": "或命名管道：pipe:\\\\.\\pipe\\name 消息 {file} || 启动用的命令",
+  "choices": [],
+  "words": [
+   "space",
+   "quick look",
+   "quicklook",
+   "peek"
+  ],
+  "titlekey": "settings.external_preview",
+  "line": 1536,
+  "draw": [
+   "files.rs",
+   334
+  ],
+  "not_": "",
+  "owner": "preview"
+ },
+ {
+  "key": "external-preview-switch",
+  "page": "Integration",
+  "group": "Programs",
+  "order": 15,
+  "sub": true,
+  "setting": "external_preview_switch",
+  "kind": "custom",
+  "title": "选择改变时发送的消息",
+  "desc": "预览打开时发送到管道；留空：不发送",
+  "choices": [],
+  "words": [],
+  "titlekey": "settings.external_preview_switch",
+  "line": 1546,
+  "draw": [
+   "files.rs",
+   351
+  ],
+  "not_": "Arke 只在 Windows 显示",
+  "owner": ""
+ },
+ {
+  "key": "external-copy",
+  "page": "Integration",
+  "group": "Programs",
+  "order": 20,
+  "sub": false,
+  "setting": "external_copy",
+  "kind": "text",
+  "title": "外部复制程序",
+  "desc": null,
+  "choices": [],
+  "words": [],
+  "titlekey": "settings.external_copy",
+  "line": 1558,
+  "draw": [
+   "files.rs",
+   362
+  ],
+  "not_": "",
+  "owner": "menu-ops"
+ },
+ {
+  "key": "about-header",
+  "page": "About",
+  "group": "AboutHead",
+  "order": 10,
+  "sub": false,
+  "setting": "",
+  "kind": "about",
+  "title": "关于与更新",
+  "desc": null,
+  "choices": [],
+  "words": [],
+  "titlekey": "settings.about",
+  "line": 1566,
+  "draw": [
+   "about.rs",
+   26
+  ],
+  "not_": "",
+  "owner": ""
+ },
+ {
+  "key": "update",
+  "page": "About",
+  "group": "AboutRows",
+  "order": 10,
+  "sub": false,
+  "setting": "",
+  "kind": "custom",
+  "title": "更新",
+  "desc": null,
+  "choices": [],
+  "words": [],
+  "titlekey": "update.title",
+  "line": 1572,
+  "draw": [
+   "about.rs",
+   47
+  ],
+  "not_": "更新走 hx-erabu-setup update (AGENTS.md), 不在应用内",
+  "owner": ""
+ },
+ {
+  "key": "whats-new",
+  "page": "About",
+  "group": "AboutRows",
+  "order": 20,
+  "sub": true,
+  "setting": "",
+  "kind": "custom",
+  "title": "此版新功能",
+  "desc": null,
+  "choices": [],
+  "words": [],
+  "titlekey": "whats_new.link",
+  "line": 1578,
+  "draw": [
+   "about.rs",
+   79
+  ],
+  "not_": "HX-Erabu 没有应用内的版本说明页 (docs/releases/*.md)",
+  "owner": ""
+ },
+ {
+  "key": "whats-new-auto",
+  "page": "About",
+  "group": "AboutRows",
+  "order": 30,
+  "sub": true,
+  "setting": "whats_new_auto",
+  "kind": "toggle",
+  "title": "更新后显示新功能",
+  "desc": "更新后若新版本有亮点，第一次启动时打开一个标签页（只打开一次）；其他更新只显示通知",
+  "choices": [],
+  "words": [],
+  "titlekey": "whats_new.auto",
+  "line": 1585,
+  "draw": [
+   "about.rs",
+   116
+  ],
+  "not_": "HX-Erabu 没有应用内的版本说明页",
+  "owner": ""
+ },
+ {
+  "key": "setup-guide",
+  "page": "About",
+  "group": "AboutRows",
+  "order": 40,
+  "sub": false,
+  "setting": "",
+  "kind": "action:welcome",
+  "title": "欢迎页",
+  "desc": null,
+  "choices": [],
+  "words": [],
+  "titlekey": "onboarding.settings_title",
+  "line": 1593,
+  "draw": [
+   "about.rs",
+   100
+  ],
+  "not_": "",
+  "owner": ""
+ },
+ {
+  "key": "report",
+  "page": "About",
+  "group": "AboutRows",
+  "order": 50,
+  "sub": false,
+  "setting": "",
+  "kind": "action:report",
+  "title": "反馈问题与建议",
+  "desc": null,
+  "choices": [],
+  "words": [],
+  "titlekey": "report.title",
+  "line": 1599,
+  "draw": [
+   "about.rs",
+   127
+  ],
+  "not_": "",
+  "owner": ""
+ },
+ {
+  "key": "update-route",
+  "page": "About",
+  "group": "AboutAdvanced",
+  "order": 10,
+  "sub": false,
+  "setting": "",
+  "kind": "custom",
+  "title": "下载线路",
+  "desc": "只用于更新。留空就直接连接 GitHub",
+  "choices": [],
+  "words": [],
+  "titlekey": "update.route",
+  "line": 1605,
+  "draw": [
+   "about.rs",
+   62
+  ],
+  "not_": "更新走 hx-erabu-setup update (AGENTS.md)",
+  "owner": ""
+ },
+ {
+  "key": "settings-file",
+  "page": "About",
+  "group": "AboutAdvanced",
+  "order": 20,
+  "sub": false,
+  "setting": "",
+  "kind": "action:settingsFile",
+  "title": "设置文件",
+  "desc": null,
+  "choices": [],
+  "words": [],
+  "titlekey": "settings.settings_file",
+  "line": 1613,
+  "draw": [
+   "about.rs",
+   30
+  ],
+  "not_": "",
+  "owner": ""
+ },
+ {
+  "key": "uninstall",
+  "page": "About",
+  "group": "AboutAdvanced",
+  "order": 30,
+  "sub": false,
+  "setting": "",
+  "kind": "custom",
+  "title": "从这台电脑卸载 HX-Erabu",
+  "desc": null,
+  "choices": [],
+  "words": [],
+  "titlekey": "uninstall.title",
+  "line": 1619,
+  "draw": [
+   "about.rs",
+   139
+  ],
+  "not_": "Windows 专属; Linux 用 hx-erabu-setup 卸载",
+  "owner": ""
+ }
+]

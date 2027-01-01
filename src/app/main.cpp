@@ -21,6 +21,10 @@
 // starts twice without confirming puts the previous one back and runs it instead
 #include "Bench.h"
 #include "BrowseService.h"
+#include "Commands.h"
+#include "HomeModel.h"
+#include "PaletteModel.h"
+#include "Prefs.h"
 #include "CompressActions.h"
 #include "CompressCli.h"
 #include "DBusPlain.h"
@@ -72,6 +76,10 @@ void isolateState(const QString &tag)
     const QString base = QDir::temp().filePath(QStringLiteral("hx-erabu-") + tag);
     QDir().mkpath(base);
     qputenv("XDG_STATE_HOME", QFile::encodeName(base + QStringLiteral("/state")));
+    // the user's settings stay out of shots and self-tests: they start from Arke's defaults
+    qputenv("HX_ERABU_SETTINGS", QFile::encodeName(base + QStringLiteral("/settings.json")));
+    qputenv("HX_ERABU_NO_WELCOME", "1"); // that file is new each time: not a first run for the welcome page
+    QFile::remove(base + QStringLiteral("/settings.json"));
 }
 
 // the record hx-appimage-install.sh wrote next to the AppImage; empty when not started as an AppImage
@@ -262,6 +270,18 @@ int main(int argc, char *argv[])
     erabu::registerDBusTypes();
     erabu::installSecretServiceVault();
 
+    // the settings, the commands and their keys, the Ctrl+T / Ctrl+Shift+P palette and Home's data (Arke settings.rs,
+    // commands.rs, palette.rs, home.rs); QML's singletons of the same names are these
+    erabu::Prefs prefs(erabu::SettingsStore::defaultFile());
+    erabu::Prefs::setInstance(&prefs);
+    erabu::Commands commands(&prefs);
+    erabu::Commands::setInstance(&commands);
+    erabu::PaletteModel palette(&prefs, &commands, erabu::PaletteModel::defaultSessionFile());
+    erabu::PaletteModel::setInstance(&palette);
+    erabu::HomeModel home(&prefs, erabu::recentFile());
+    erabu::HomeModel::setInstance(&home);
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, &prefs, &erabu::Prefs::flush);
+
     erabu::Picker picker(erabu::ViewStore::defaultFile());
     erabu::Picker::setInstance(&picker);
     erabu::FileActions actions(nullptr);
@@ -292,7 +312,8 @@ int main(int argc, char *argv[])
     picker.setUiAvailable(window != nullptr);
 
     if (p.isSet(selfTest)) {
-        const QString qml = selfTestQml(engine, {{"Picker", &picker}, {"FileActions", &actions}, {"ArchiveTasks", &tasks}, {"Vault", &vault}, {"Compressor", &compressor}});
+        const QString qml = selfTestQml(engine, {{"Picker", &picker}, {"FileActions", &actions}, {"ArchiveTasks", &tasks}, {"Vault", &vault}, {"Compressor", &compressor},
+                                                   {"Prefs", &prefs}, {"Commands", &commands}, {"PaletteModel", &palette}, {"HomeModel", &home}});
         QTextStream(stdout) << "hx-erabu " << ERABU_VERSION << " ui " << (window ? "ok" : "FAILED") << " places "
                             << (erabu::SidebarModel::instance() ? erabu::SidebarModel::instance()->rowCount() : 0) << " qml " << (qml.isEmpty() ? QStringLiteral("ok") : qml) << "\n";
         return window && qml.isEmpty() ? 0 : 1;

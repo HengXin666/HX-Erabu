@@ -122,7 +122,17 @@ AppWindow {
     }
     // the view keys are not for a name being edited or a text field (rename editor, filter, file name, path bar)
     readonly property bool viewKeys: !(view.item && view.item.renameIndex >= 0) && !titleRow.searchBox.typing && !nameField.activeFocus && !pathBar.editing
-    function shotUi(kind) { fileUi.shot(kind); }
+    // --shot: the file list's own popups (FileUi.shot), or Home, Settings, the palette and the welcome page over it
+    function shotUi(kind) {
+        if (kind === "home-keys") kind = "home"; // then the arrow keys Shooter sends
+        if (kind === "home" || kind === "settings") win.page = kind;
+        else if (kind === "palette") palette.open(true);
+        else if (kind === "welcome") welcome.open();
+        else if (kind === "close") { win.page = ""; palette.close(); welcome.close(); fileUi.shot(kind); }
+        else fileUi.shot(kind);
+        return kind === "home" || kind === "settings" ? win.page === kind : kind === "palette" ? palette.visible
+            : kind === "welcome" ? welcome.visible : true;
+    }
     // "选择" on the comparison chip (saved.rs select_differences): the marked items on both sides
     function selectDifferences() { view.sides.forEach(v => { if (v) v.selectMarked(); }); }
     // keys a side's view leaves unhandled: Esc as Arke's escape (selection.rs:584-611; Quick Look closes itself, then the
@@ -211,7 +221,26 @@ AppWindow {
     color: "transparent"
     // the mode, accent and type come from Look (qml/Look.qml), which hands HX-UI's Theme the same
     Component.onCompleted: Look.systemDark = Picker.systemDark
-    onForcedThemeChanged: Look.themeMode = forcedTheme
+    // "" the files | "home" | "settings": Home and Settings are pages over the file list (home.rs, settings_panel.rs);
+    // going to a folder leaves them
+    property string page: ""
+    // Settings › Appearance and the two view switches are the user's settings (settings.json via Prefs)
+    Binding { target: Look; property: "themeMode"; value: win.forcedTheme !== "" ? win.forcedTheme : Prefs.theme }
+    Binding { target: Look; property: "accent"; value: Prefs.accent }
+    Binding { target: Look; property: "tint"; value: Prefs.tint }
+    Binding { target: Look; property: "darkStyle"; value: Prefs.dark_shade }
+    Binding { target: Look; property: "density"; value: Prefs.density }
+    Binding { target: Look; property: "uiScale"; value: Prefs.ui_scale }
+    Binding { target: Look; property: "textSize"; value: Prefs.text_size || 0 }
+    Binding { target: Look; property: "fontFamily"; value: Prefs.font || "" }
+    Binding { target: Look; property: "fontWeight"; value: Prefs.font_weight }
+    Binding { target: Look; property: "backdrop"; value: Prefs.background_image || "" }
+    Binding { target: Look; property: "backdropOpacity"; value: Prefs.background_opacity }
+    Binding { target: Picker; property: "showHidden"; value: !!Prefs.show_hidden }
+    // the preview pane's switch is the window's (PanesController, kept in the session); Settings' preview_pane row and
+    // it follow each other
+    Connections { target: Picker.panes; function onPreviewOnChanged() { Prefs.preview_pane = Picker.panes.previewOn; } }
+    Connections { target: Prefs; function onAnyChanged() { if (Picker.panes.previewOn !== !!Prefs.preview_pane) Picker.panes.previewOn = !!Prefs.preview_pane; } }
 
     onClosing: close => { win.keepPlace(); if (Picker.active) Picker.reject(); }
     // window_place.rs: the browse window opens at the size (and, where the system lets it, the place) it had, never
@@ -247,31 +276,49 @@ AppWindow {
     // Ctrl+Shift+6 and Ctrl+Shift+1-4 (commands.rs:548-582; shifted digits arrive as their symbols on some layouts, so both
     // spellings; not while a name is being edited or a text field has the keys); the
     // Browser Back / Forward keys and the mouse side buttons are Picker's (fix/mouse-nav), not Shortcuts here
-    Shortcut { sequences: ["Ctrl+L", "Alt+D"]; onActivated: pathBar.edit() }
-    Shortcut { sequences: ["F5", "Ctrl+R"]; onActivated: win.refresh() }
-    Shortcut { sequence: "Ctrl+H"; onActivated: Picker.showHidden = !Picker.showHidden }
-    // the search box (commands.rs:397-437): Ctrl+F this folder (back to it when already searching wider), Ctrl+Shift+F
-    // the subfolders, Alt+S one or the other. Ctrl+B (commands.rs:297) is SidebarPane's own Shortcut on Sidebar.railed
-    Shortcut { sequence: "Ctrl+F"; onActivated: { searchCtl.focusFilter(titleRow.searchBox.typing); titleRow.searchBox.focusField(); } }
-    Shortcut { sequence: "Ctrl+Shift+F"; onActivated: { searchCtl.focusSearch(); titleRow.searchBox.focusField(); } }
-    Shortcut { sequence: "Alt+S"; enabled: Picker.browsing; onActivated: { searchCtl.toggleMode(); titleRow.searchBox.focusField(); } }
-    // F6 / Shift+F6: list, sidebar, path bar, the pane row, search (commands.rs:303-312; components/toolbar/RegionFocus.qml)
+    // the commands' keys (Settings › Keyboard shortcuts can change them) with the conditions they had here; every key the
+    // command list names is bound here and only here (Ctrl+L/Alt+D, F5/Ctrl+R, Ctrl+H, Ctrl+F, Ctrl+Shift+F, Alt+S, Ctrl+B,
+    // F6/Shift+F6, Alt+Up/Left/Right, Ctrl+Shift+1-6 and their symbols)
+    CommandKeys {
+        id: commandKeys
+        suspended: palette.visible
+        handlers: ({
+            command_palette: () => win.openPalette(true),
+            // Ctrl+T: as "When you open a new tab" says (palette_overlay.rs:57-77 open_palette); the window's tabs
+            // (components/window) keep their other keys
+            go_to_folder: { run: () => win.newTabAsSet(), enabled: () => frame.keysEnabled || !Picker.browsing },
+            new_tab: { run: () => Picker.panes.newTab(), enabled: () => frame.keysEnabled },
+            open_settings: () => win.page = win.page === "settings" ? "" : "settings",
+            go_home: () => win.page = "home",
+            focus_path_bar: () => pathBar.edit(),
+            refresh: () => win.refresh(),
+            toggle_hidden: () => Prefs.show_hidden = !Prefs.show_hidden,
+            // the search box (commands.rs:397-437): Ctrl+F this folder (back to it when already searching wider),
+            // Ctrl+Shift+F the subfolders, Alt+S one or the other
+            focus_filter: () => { searchCtl.focusFilter(titleRow.searchBox.typing); titleRow.searchBox.focusField(); },
+            focus_search: () => { searchCtl.focusSearch(); titleRow.searchBox.focusField(); },
+            toggle_search_mode: { run: () => { searchCtl.toggleMode(); titleRow.searchBox.focusField(); }, enabled: () => Picker.browsing },
+            // Ctrl+B the sidebar (commands.rs:297); F6 / Shift+F6: list, sidebar, path bar, the pane row, search
+            // (commands.rs:303-312; components/toolbar/RegionFocus.qml)
+            toggle_sidebar: () => places.toggleRail(),
+            focus_next_region: () => regions.step(true, win.activeFocusItem),
+            focus_prev_region: () => regions.step(false, win.activeFocusItem),
+            go_up: { run: () => Picker.up(), enabled: () => !titleRow.searchBox.typing && !nameField.activeFocus && !pathBar.editing },
+            go_back: () => Picker.back(),
+            go_forward: () => Picker.forward(),
+            view_details: { run: () => Picker.view = "list", enabled: () => win.viewKeys },
+            view_list: { run: () => Picker.view = "flow", enabled: () => win.viewKeys }, // the List view (commands.rs:584-589)
+            view_icons_extra_large: { run: () => Picker.showIcons(192), enabled: () => win.viewKeys },
+            view_icons: { run: () => Picker.showIcons(88), enabled: () => win.viewKeys },
+            view_icons_medium: { run: () => Picker.showIcons(64), enabled: () => win.viewKeys },
+            view_icons_small: { run: () => Picker.showIcons(48), enabled: () => win.viewKeys }
+        })
+    }
+    // the shifted digits arrive as their symbols on some layouts: CommandKeys binds both spellings (Commands.bindings)
     RegionFocus { id: regions; paneState: paneBarState; list: view.item; sidebar: places; sidebarShown: !Sidebar.railed
                   paneRow: paneRow; pathModel: pathBar; searchBox: titleRow.searchBox }
-    Shortcut { sequence: "F6"; onActivated: regions.step(true, win.activeFocusItem) }
-    Shortcut { sequence: "Shift+F6"; onActivated: regions.step(false, win.activeFocusItem) }
-    Shortcut { sequence: "Alt+Up"; enabled: !titleRow.searchBox.typing && !nameField.activeFocus && !pathBar.editing; onActivated: Picker.up() }
-    // Backspace goes up only from the files, as Arke's FileList binding
+    // Backspace goes up only from the files, as Arke's FileList binding (go_up's "backspace" in FileList)
     Shortcut { sequence: "Backspace"; enabled: !!view.item && view.item.activeFocus && view.item.renameIndex < 0; onActivated: Picker.up() }
-    Shortcut { sequence: "Alt+Left"; onActivated: Picker.back() }
-    Shortcut { sequence: "Alt+Right"; onActivated: Picker.forward() }
-    Shortcut { sequences: ["Ctrl+Shift+6", "Ctrl+^"]; enabled: win.viewKeys; onActivated: Picker.view = "list" }
-    // the List view (commands.rs:584-589 view_list)
-    Shortcut { sequences: ["Ctrl+Shift+5", "Ctrl+%"]; enabled: win.viewKeys; onActivated: Picker.view = "flow" }
-    Shortcut { sequences: ["Ctrl+Shift+1", "Ctrl+!"]; enabled: win.viewKeys; onActivated: Picker.showIcons(192) }
-    Shortcut { sequences: ["Ctrl+Shift+2", "Ctrl+@"]; enabled: win.viewKeys; onActivated: Picker.showIcons(88) }
-    Shortcut { sequences: ["Ctrl+Shift+3", "Ctrl+#"]; enabled: win.viewKeys; onActivated: Picker.showIcons(64) }
-    Shortcut { sequences: ["Ctrl+Shift+4", "Ctrl+$"]; enabled: win.viewKeys; onActivated: Picker.showIcons(48) }
     Shortcut { sequence: "F3"; onActivated: win.previewToggleRequested() }
 
     Connections {
@@ -283,8 +330,9 @@ AppWindow {
             searchCtl.reset();
             if (Picker.mode === "save") { nameField.forceActiveFocus(); nameField.selectBase(); }
             else if (view.item) view.item.forceActiveFocus();
+            win.offerWelcome();
         }
-        function onFolderChanged() { places.revealFolder(); }
+        function onFolderChanged() { places.revealFolder(); if (!welcome.firstRun) win.page = ""; }
         function onReveal(name) { pendingReveal.name = name; pendingReveal.tryNow(); }
     }
     // each side's archive (qml/components/archive): each side's own ArchiveBrowser answers for its own archive
@@ -352,7 +400,7 @@ AppWindow {
             }
             onSortPicked: (key, asc) => Picker.sortBy(key, asc)
             onViewPicked: (v, size) => { if (v === "grid") Picker.showIcons(size); else Picker.view = "list"; }
-            onShowHiddenToggled: Picker.showHidden = !Picker.showHidden
+            onShowHiddenToggled: Prefs.show_hidden = !Picker.showHidden
             onPreviewToggleRequested: win.previewToggleRequested()
             onSplitToggleRequested: win.splitToggleRequested()
             // a folder (or two) let go on the split toggle opens beside (context_bar.rs:423-434 DropTarget::Split)
@@ -394,6 +442,36 @@ AppWindow {
                 folderIcon: (name, expanded) => Picker.folderIcon(name, expanded)
                 onHomeRequested: Picker.navigate("recent:///")
                 onLeaveRequested: if (view.item) view.item.forceActiveFocus()
+                settingsOpen: win.page === "settings"
+                // the sidebar's looks from the window's Look (qml/Look.qml, Arke theme.rs): the components keep their
+                // own defaults in SidebarLook so they still load alone
+                look: SidebarLook {
+                    rowHeight: Look.hRowSide
+                    driveRowHeight: Look.hRowSide + Look.s4
+                    indent: Look.px(14)
+                    padding: Look.s8
+                    gap: Look.s8
+                    chevronSize: Look.px(14)
+                    iconSize: Look.icon
+                    rowSpacing: Look.s2
+                    radius: Look.rRow
+                    fontSize: Look.fs14
+                    smallFontSize: Look.fs12
+                    tileRadius: Look.r8
+                    footHeight: Look.hRowSide + Look.s4
+                    background: Look.frame
+                    ink: Look.text
+                    muted: Look.textMuted
+                    faint: Look.textSubtle
+                    hover: Look.wash
+                    pressed: Look.washStrong
+                    marked: Look.selection
+                    accent: Look.signal
+                    danger: Look.danger
+                    line: Look.line
+                    dropWash: Look.signalWash
+                }
+                onSettingsClicked: win.page = win.page === "settings" ? "" : "settings"
             }
             Rectangle { Layout.fillHeight: true; width: 1; color: Theme.border }
 
@@ -446,6 +524,41 @@ AppWindow {
                     // each side keeps its own selection on its files while its rows move
                     KeepSelection { id: keepSide; view: sv.item; model: sv.files }
                 }
+            }
+            // the background image under both sides (theme.rs set_backdrop, look.rs:81-86)
+            Image {
+                parent: frame
+                z: -1
+                anchors.fill: parent
+                visible: Look.backdrop !== ""
+                source: Look.backdrop !== "" ? "file://" + Look.backdrop : ""
+                fillMode: Image.PreserveAspectCrop
+                opacity: Look.backdropOpacity / 100
+                asynchronous: true
+                cache: false
+            }
+            // Home and Settings over the side in use's files (home.rs, settings_panel.rs)
+            HomePage {
+                parent: frame.activeSlot
+                anchors.fill: parent
+                visible: win.page === "home"
+                z: 2
+                favorites: Picker.favorites
+                drives: Picker.thisPc
+                network: Picker.network
+                onOpenPath: p => Picker.navigate(p)
+                onOpenFile: p => Qt.openUrlExternally("file://" + p)
+                onOpenSettings: win.page = "settings"
+                Rectangle { anchors.fill: parent; z: -1; color: Look.paper }
+            }
+            SettingsPanel {
+                id: settingsPanel
+                parent: frame.activeSlot
+                anchors.fill: parent
+                visible: win.page === "settings"
+                z: 2
+                onCloseRequested: win.page = ""
+                onActionRequested: what => win.settingsAction(what)
             }
             SearchResults {
                 // a subfolder search's results in place of the side in use's folder (components/toolbar/SearchResults.qml)
@@ -532,6 +645,72 @@ AppWindow {
             }
         }
     }
+
+    // Ctrl+T / Ctrl+Shift+P (palette.rs): folders, tabs and places, or the commands after ">"
+    CommandPalette {
+        id: palette
+        anchors.fill: parent
+        visible: false
+        z: 50
+        // a choice (palette_overlay.rs:280-339 on_palette_event): another tab is switched to; anything else opens beside
+        // with the split key, else in a new tab at the end (the picker, which has no tabs, goes there)
+        onChosen: (source, target, split) => {
+            if (!frame.showTabs) { Picker.navigate(target); return; }
+            let path = target;
+            if (source === "tab") {
+                const i = Number(target);
+                if (!split) { Picker.panes.activateTab(Picker.panes.activeSide, i); return; }
+                path = Picker.panes.activeTabs.folderAt(i);
+            }
+            if (split) Picker.panes.openBeside([path]);
+            else Picker.panes.openFolderTab(path, true);
+        }
+        onDismissed: if (view.item) view.item.forceActiveFocus()
+    }
+    Connections { target: Picker; function onFolderChanged() { PaletteModel.current = Picker.folder; PaletteModel.visited(Picker.folder); } }
+    Binding { target: PaletteModel; property: "places"; value: Picker.favorites.concat(Picker.favoriteRows).concat(Picker.thisPc).concat(Picker.network) }
+    // a Settings button: the welcome page, the settings file, a backup (settings_panel/*.rs)
+    function settingsAction(what) {
+        if (what === "settingsFile") Qt.openUrlExternally("file://" + Prefs.settingsFile());
+        else if (what === "welcome") welcome.open();
+        else if (what === "resetAll") Prefs.resetAll();
+        else if (what === "backup") win.toast(qsTr("设置已导出到 %1").arg(Prefs.exportTo(Picker.homePath)), "info");
+    }
+    // the palette lists the side's other tabs (palette_overlay.rs:132-139)
+    function openPalette(commands) {
+        const t = Picker.panes.activeTabs, tabs = [];
+        if (frame.showTabs)
+            for (let i = 0; i < t.count; ++i)
+                if (i !== t.current) tabs.push({ index: i, path: t.folderAt(i) });
+        PaletteModel.tabs = tabs;
+        palette.open(commands);
+    }
+    // Ctrl+T and the New tab buttons (palette_overlay.rs:57-77): the Go to folder box, or straight to a new tab on the
+    // chosen folder, with Home, or on the current folder (settings.rs:257-267 NewTabAction, Prefs.new_tab)
+    function newTabAsSet() {
+        const how = Prefs.new_tab, folder = Prefs.new_tab_folder || "";
+        if (!frame.showTabs || how === "go_to_folder" || (how === "folder" && folder === "")) openPalette(false);
+        else if (how === "folder") Picker.panes.openFolderTab(folder, true);
+        else if (how === "home") { Picker.panes.newTab(); win.page = "home"; }
+        else Picker.panes.newTab();
+    }
+    // the welcome page (workspace/welcome.rs:5-12): on the very first run (no settings file) it opens by itself over
+    // the first tab, and when it is done that tab turns into Home in place; opened again from Settings › About or the
+    // palette, closing it goes back to where it was
+    WelcomeDialog {
+        id: welcome
+        property bool firstRun: false
+        onClosed: if (firstRun) { firstRun = false; Prefs.onboarding_done = true; win.page = "home"; }
+    }
+    property bool welcomeOffered: false
+    function offerWelcome() {
+        if (welcomeOffered || !Picker.browsing || !Prefs.firstRun || Prefs.onboarding_done)
+            return;
+        welcomeOffered = true;
+        welcome.firstRun = true;
+        welcome.open();
+    }
+    Connections { target: FileActions; function onBackgroundRequested(path) { Prefs.background_image = path; } }
 
     ConfirmDialog {
         id: overwrite
