@@ -142,6 +142,8 @@ AppWindow {
     Shortcut { sequence: "Alt+Left"; onActivated: Picker.back() }
     Shortcut { sequence: "Alt+Right"; onActivated: Picker.forward() }
     Shortcut { sequences: ["Ctrl+Shift+6", "Ctrl+^"]; enabled: win.viewKeys; onActivated: Picker.view = "list" }
+    // the List view (commands.rs:584-589 view_list)
+    Shortcut { sequences: ["Ctrl+Shift+5", "Ctrl+%"]; enabled: win.viewKeys; onActivated: Picker.view = "flow" }
     Shortcut { sequences: ["Ctrl+Shift+1", "Ctrl+!"]; enabled: win.viewKeys; onActivated: Picker.showIcons(192) }
     Shortcut { sequences: ["Ctrl+Shift+2", "Ctrl+@"]; enabled: win.viewKeys; onActivated: Picker.showIcons(88) }
     Shortcut { sequences: ["Ctrl+Shift+3", "Ctrl+#"]; enabled: win.viewKeys; onActivated: Picker.showIcons(64) }
@@ -239,7 +241,7 @@ AppWindow {
                     anchors.fill: parent
                     anchors.bottomMargin: statusBar.visible ? statusBar.height : 0
                     anchors.margins: Picker.view === "grid" ? Theme.space2 : 0
-                    sourceComponent: Picker.view === "grid" ? gridView : listView
+                    sourceComponent: Picker.view === "grid" ? gridView : Picker.view === "flow" ? flowView : listView
                     onLoaded: pendingReveal.tryNow()
                     // file keys the view leaves unhandled (Ctrl+C / X / V, Delete, Alt+Enter ...); Esc as Arke's escape
                     // (selection.rs:584-611): Quick Look closes itself, then the filter is cleared, then the selection
@@ -399,7 +401,7 @@ AppWindow {
     }
     Component {
         id: gridView
-        ThumbnailGrid {
+        IconView {
             model: Picker.files
             sourceRole: "source"
             titleRole: "name"
@@ -433,6 +435,22 @@ AppWindow {
                 // PINCH_PER_STEP (icons.rs:36-38): 20 % of scale is one step
                 onActiveScaleChanged: { win.zoomBy((activeScale - last) / 0.2); last = activeScale; }
             }
+        }
+    }
+
+    Component {
+        id: flowView
+        FlowView {
+            model: Picker.files
+            iconRole: "icon"
+            nameRole: "name"
+            dimRole: "dim"
+            multiSelect: Picker.multiple
+            spaceSelects: !Picker.browsing
+            Keys.onSpacePressed: event => { if (Picker.browsing) win.peekCurrent(); else event.accepted = false; }
+            onActivated: i => win.activate(i)
+            onContextRequested: (i, x, y) => fileUi.popup(i, x, y)
+            onCurrentIndexChanged: if (!keep.moving && Picker.mode === "save" && currentIndex >= 0 && !Picker.files.get(currentIndex).isDir) Picker.currentName = Picker.files.get(currentIndex).name
         }
     }
 
