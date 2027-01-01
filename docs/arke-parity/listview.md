@@ -90,7 +90,7 @@ Arke rev df73254, 路径相对 `crates/app/src/`。HX-Erabu 路径相对仓库�
 |---|---|---|---|---|
 | 5.1 | Ctrl+Shift+6 详细信息 | commands.rs:548-553 | 有 | 有 |
 | 5.2 | Ctrl+Shift+1/2/3/4 超大/大/中/小图标 | commands.rs:555-582, icons.rs:1-10 | 有 (#54) | 有 |
-| 5.3 | Ctrl+滚轮 / 触摸板捏合按 Details→List→图标阶梯缩放 | icons.rs:46-140 | 有 (不含 List) | 不一致: List 档未插入 zoom 阶梯 (Main.qml zoomStep), 下一步 |
+| 5.3 | Ctrl+滚轮 / 触摸板捏合按 Details→List→图标阶梯缩放 | icons.rs:46-140, 95-114 order | 有 (不含 List) | 已补: Main.qml zoomStep 插入 List (flow) 档; FlowView 上 Ctrl+滚轮暂不接 (WheelHandler 只在 Details/Icons) |
 | 5.4 | Icons 视图空白处框选与单击清选 | marquee.rs, view/grid.rs | 缺 | 已补: IconView.qml (ThumbnailGrid 上加) |
 | 5.5 | Ctrl+Shift+5 List 视图: 小图标+名称, 竖排流入下一列, 横向滚动, 滚轮也横向 | commands.rs:584-589, flow.rs:1-25 | 缺 | 已补: FlowView.qml, Main.qml Ctrl+Shift+5 → Picker.view="flow" (按文件夹记忆) |
 | 5.6 | List 视图每列宽按该列最长名 (min_cell 140 .. 列表宽), 截断时提示全名 | flow.rs:9-18, 38-60 | 缺 | 不一致: FlowView 全部列同宽 (取屏上最长名), 截断有 Tooltip; 逐列测宽需自绘布局, 下一步 |
@@ -154,7 +154,7 @@ Arke rev df73254, 路径相对 `crates/app/src/`。HX-Erabu 路径相对仓库�
 
 - 行数: 82
 - 有 (迁移前已一致): 11
-- 已补: 47
+- 已补: 48
 - 不一致 (本 PR 后仍有差别, 已写明): 5 (1.22, 2.13→不做计, 5.3, 5.6 等见行内)
 - 不做 (含原因): 21
 

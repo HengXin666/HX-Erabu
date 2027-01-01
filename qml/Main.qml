@@ -66,15 +66,23 @@ AppWindow {
         return Math.round(wa * (1 - t) + wb * t);
     }
     // ZoomTarget::order / step (icons.rs:94-113) without the List view Erabu does not have: Details, then the ladder
+    // ZoomTarget::order (icons.rs:95-114): Details, List, then the icon ladder
     function zoomStep(larger) {
-        const details = Picker.view !== "grid", at = Picker.iconSize;
-        if (larger) {
-            const next = details ? iconLadder[0] : iconLadder.find(s => s > at);
-            if (next !== undefined) Picker.showIcons(next);
-        } else if (!details) {
-            const prev = iconLadder.slice().reverse().find(s => s < at);
-            if (prev !== undefined) Picker.showIcons(prev);
+        const at = Picker.iconSize;
+        if (Picker.view === "grid") {
+            if (larger) {
+                const next = iconLadder.find(s => s > at);
+                if (next !== undefined) Picker.showIcons(next);
+            } else {
+                const prev = iconLadder.slice().reverse().find(s => s < at);
+                if (prev !== undefined) Picker.showIcons(prev);
+                else Picker.view = "flow";
+            }
+        } else if (Picker.view === "flow") {
+            if (larger) Picker.showIcons(iconLadder[0]);
             else Picker.view = "list";
+        } else if (larger) {
+            Picker.view = "flow";
         }
     }
     // take_steps (icons.rs:62-71): whole steps out of the movement carried over, at most 16 at a time
