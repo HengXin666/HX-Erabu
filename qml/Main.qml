@@ -167,7 +167,7 @@ AppWindow {
         onForwardClicked: Picker.forward()
         onRefreshClicked: win.refresh()
         onHistoryPicked: (back, steps) => Picker.goHistory(back, steps)
-        onSidebarToggled: Sidebar.railed = !Sidebar.railed
+        onSidebarToggled: places.toggleRail()
         searchBox.onToList: if (view.item) { view.item.forceActiveFocus(); if (view.item.currentIndex < 0 && Picker.files.count > 0) view.item.select(0, 0); }
         searchBox.onActivateFirst: if (!searchCtl.showingResults && Picker.files.count > 0) win.activate(0)
         searchBox.onEscaped: if (view.item) view.item.forceActiveFocus()

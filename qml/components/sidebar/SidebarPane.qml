@@ -51,11 +51,19 @@ Rectangle {
     // `rail_hovered`: PEEK_OPEN 250 ms still; past its edge it closes after PEEK_CLOSE 200 ms, rail.rs:175-182)
     property bool peeking: false
     z: peeking ? 10 : 0
-    // collapsing with the keyboard in the sidebar hands it to the folder (Arke rail.rs:322-336, #795)
-    onRailedChanged: {
-        peeking = false;
-        if (railed && list.activeFocus) leaveRequested();
+    onRailedChanged: peeking = false
+    // Ctrl+B and the title row's button: to the column of icons or back (Arke rail.rs:242 `toggle_sidebar`).
+    // Collapsing with the keyboard in the sidebar hands it to the folder (rail.rs:322-336 `had_keys`, #795): asked
+    // before the change, since the hidden list has lost the keyboard by the time railed is seen changed
+    function setRailed(on) {
+        if (!sidebar || sidebar.railed === on) return;
+        let hadKeys = false;
+        for (let it = on && pane.Window.window ? pane.Window.window.activeFocusItem : null; it; it = it.parent)
+            if (it === pane) { hadKeys = true; break; }
+        sidebar.railed = on;
+        if (hadKeys) leaveRequested();
     }
+    function toggleRail() { if (sidebar) setRailed(!sidebar.railed); }
     Timer {
         id: peekOpen
         interval: 250
@@ -204,7 +212,7 @@ Rectangle {
     }
 
     // Ctrl+B collapses the sidebar to its column of icons or opens it again (rail.rs)
-    Shortcut { sequence: "Ctrl+B"; enabled: !!pane.sidebar; onActivated: pane.sidebar.railed = !pane.sidebar.railed }
+    Shortcut { sequence: "Ctrl+B"; enabled: !!pane.sidebar; onActivated: pane.toggleRail() }
 
     SidebarRail {
         id: railView
@@ -555,7 +563,7 @@ Rectangle {
                 return;
             const w = Math.round(startWidth + mapToItem(null, mouse.x, 0).x - startX);
             // dragged narrower than it goes, it collapses to its icons; dragged out of them, it opens (Arke #772)
-            if (!pane.railed && w < pane.look.minWidth - 60) pane.sidebar.railed = true;
+            if (!pane.railed && w < pane.look.minWidth - 60) pane.setRailed(true);
             else if (pane.railed && w > pane.look.minWidth) pane.sidebar.railed = false;
             else if (!pane.railed) pane.sidebar.width = w;
         }
