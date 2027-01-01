@@ -17,11 +17,8 @@ qt_add_executable(hx-erabu
     Watchdog.cpp Watchdog.h
 )
 
-file(GLOB ERABU_QML CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/qml/*.qml)
-# the file list's components (qml/components/list: the views, their header, rows, status row, look), one type each,
-# in the same module; ListStyle is a singleton of looks only
-file(GLOB ERABU_LIST_QML CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/qml/components/list/*.qml)
-list(APPEND ERABU_QML ${ERABU_LIST_QML})
+# qml/*.qml and the areas' components (qml/components/<area>/*.qml), all in the one HxErabu module by file name
+file(GLOB_RECURSE ERABU_QML CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/qml/*.qml)
 list(SORT ERABU_QML)
 foreach(f ${ERABU_QML})
     get_filename_component(n ${f} NAME)
@@ -36,6 +33,7 @@ qt_add_qml_module(hx-erabu
     SOURCES Picker.cpp PickerFlow.cpp Picker.h FileActions.cpp FileActions.h ArchiveBrowser.cpp ArchiveBrowser.h
         ArchiveMenu.cpp ArchiveMenu.h ArchiveTasks.cpp ArchiveTasks.h Vault.cpp Vault.h CompressActions.cpp CompressActions.h
         ListOps.cpp ListOps.h ListStatus.cpp ListStatus.h
+        PathBarModel.cpp PathBarModel.h SearchController.cpp SearchController.h PaneBarState.cpp PaneBarState.h
 )
 
 target_include_directories(hx-erabu PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -152,6 +150,18 @@ if(ERABU_BUILD_TESTS)
     set_target_properties(tst_fileactions PROPERTIES AUTOMOC ON)
     add_test(NAME tst_fileactions COMMAND tst_fileactions)
     set_tests_properties(tst_fileactions PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+
+    # the path bar, the search box and the pane row (docs/arke-parity/pathbar-toolbar.md): PathBarModel, SearchController
+    # and PaneBarState, and each qml/components/toolbar component alone offscreen (ERABU_SHOT_DIR=dir saves them)
+    add_executable(tst_toolbar tests/tst_toolbar.cpp PathBarModel.cpp PathBarModel.h SearchController.cpp SearchController.h
+        PaneBarState.cpp PaneBarState.h)
+    target_include_directories(tst_toolbar PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_definitions(tst_toolbar PRIVATE ERABU_QML_DIR="${PROJECT_SOURCE_DIR}/qml")
+    target_link_libraries(tst_toolbar PRIVATE Erabu::Core Qt6::Concurrent Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test)
+    hxui_link(tst_toolbar)
+    set_target_properties(tst_toolbar PROPERTIES AUTOMOC ON)
+    add_test(NAME tst_toolbar COMMAND tst_toolbar)
+    set_tests_properties(tst_toolbar PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;HXUI_REDUCED_MOTION=1" TIMEOUT 60)
 
     # the app itself, through QML: the UI loads, every HxErabu singleton QML resolves is main()'s instance and the
     # context menu QML builds for an archive has the archive rows (a QML-built FileActions once had none)

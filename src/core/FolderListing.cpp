@@ -6,6 +6,7 @@
 #include "DesktopFiles.h"
 #include "HideRules.h"
 #include "NaturalSort.h"
+#include "SearchQuery.h"
 
 #include <QFile>
 #include <QHash>
@@ -189,7 +190,8 @@ class Filter
 {
 public:
     Filter(const ViewParams &p, const std::vector<QString> *mimes)
-        : m_p(p), m_type(p.type), m_mimes(mimes), m_allTypes(m_type.acceptsAll())
+        : m_p(p), m_type(p.type), m_mimes(mimes), m_allTypes(m_type.acceptsAll()),
+          m_query(p.text.isEmpty() ? SearchQuery() : SearchQuery::parse(p.text))
     {
     }
     // 1 shown, 0 rejected, -1 rejected and counted as hidden
@@ -204,7 +206,10 @@ public:
         if (!e.isDir && !m_allTypes
             && !m_type.matches(e.name, m_mimes && i < m_mimes->size() ? (*m_mimes)[i] : QString()))
             return 0;
-        if (!m_p.text.isEmpty() && !e.name.contains(m_p.text, Qt::CaseInsensitive))
+        // the search box's "This folder" filter as Arke reads it (core/src/index_query.rs): every name term, and
+        // ext: / size: / dm: / type: / file: / folder: / *.x
+        if (!m_query.isEmpty()
+            && !m_query.matches(e.name, e.isDir, e.size, e.mtime == kUnknownTime ? 0 : e.mtime / 1000))
             return 0;
         return 1;
     }
@@ -214,6 +219,7 @@ private:
     FilterMatcher m_type;
     const std::vector<QString> *m_mimes;
     bool m_allTypes;
+    SearchQuery m_query;
 };
 
 std::vector<quint32> filtered(const Store &store, const Filter &f, quint32 from, int *hidden)

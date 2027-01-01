@@ -180,6 +180,41 @@ void Picker::go(const QString &path, bool record)
     }
     emit viewChanged();
     emit folderChanged();
+    // every folder landed on goes first in the recent locations (Arke workspace/events.rs:126); written with the
+    // views when the window is released
+    if (clean.startsWith(QLatin1Char('/')) && m_store.rememberLocation(clean))
+        emit recentLocationsChanged();
+}
+
+QVariantList Picker::history(bool back) const
+{
+    constexpr int menuMax = 15; // explorer.rs:1503 HISTORY_MENU_MAX
+    QVariantList rows;
+    const qsizetype step = back ? -1 : 1;
+    for (qsizetype i = m_pos + step; i >= 0 && i < m_history.size() && rows.size() < menuMax; i += step) {
+        const QString p = m_history.at(i);
+        const QString name = p.startsWith(QLatin1String("recent:")) ? tr("最近")
+                             : p == QLatin1String("/")             ? p
+                                                                   : p.section(QLatin1Char('/'), -1);
+        rows.append(QVariantMap{{QStringLiteral("path"), p}, {QStringLiteral("name"), name}});
+    }
+    return rows;
+}
+
+void Picker::goHistory(bool back, int steps)
+{
+    const qsizetype to = m_pos + (back ? -steps : steps);
+    if (steps <= 0 || to < 0 || to >= m_history.size())
+        return;
+    m_pos = to;
+    go(m_history.at(m_pos), false);
+}
+
+void Picker::clearRecentLocations()
+{
+    m_store.clearRecentLocations();
+    m_store.save();
+    emit recentLocationsChanged();
 }
 
 void Picker::navigate(const QString &path)

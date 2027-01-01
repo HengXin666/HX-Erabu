@@ -28,6 +28,12 @@ Item {
         menu.popup(view, x, y);
     }
     function run(id) { return FileActions.run(id, state(paths())); }
+    // the menu of given items (a folder of the path bar, a search result) at the window point x, y
+    function popupPaths(list, x, y) {
+        menu.model = FileActions.menu(state(list));
+        const at = ui.mapFromItem(null, x, y);
+        menu.popup(ui, at.x, at.y);
+    }
     // file keys on the view; true when handled
     function key(e) {
         const ctrl = e.modifiers & Qt.ControlModifier, shift = e.modifiers & Qt.ShiftModifier, alt = e.modifiers & Qt.AltModifier;

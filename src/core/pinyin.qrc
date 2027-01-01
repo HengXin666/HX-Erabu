@@ -1,0 +1,8 @@
+<!DOCTYPE RCC><RCC version="1.0">
+<!-- readings for Pinyin.cpp, as Arke keeps them (crates/core/data/pinyin.txt from the Unicode CLDR Han-Latin transform,
+     pinyin-more.txt characters read more than one way) -->
+<qresource prefix="/erabu/pinyin">
+    <file alias="pinyin.txt">data/pinyin.txt</file>
+    <file alias="pinyin-more.txt">data/pinyin-more.txt</file>
+</qresource>
+</RCC>

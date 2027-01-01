@@ -60,7 +60,7 @@ Arke rev df73254, 路径相对 `crates/app/src/`。HX-Erabu 路径相对仓库�
 | 3.2 | 日期分组: 今天/昨天/本周早些时候/上周/本月早些时候/上个月/今年早些时候/年份/未来/未知 | core sort.rs:247-303 | 缺 | 已补: ListText::dateGroup |
 | 3.3 | 大小分组: 空/微小/小/中/大/特大/巨大 | core sort.rs:219-232 | 缺 | 已补: ListText::sizeGroup |
 | 3.4 | 名称分组: 0–9, A–Z (全角同), 其他 | core sort.rs:186-213 | 缺 | 已补: ListText::nameGroup |
-| 3.5 | 中文名按拼音首字母分组, 简繁同组, 与同字母拉丁名同一节 (#1403) | core pinyin.rs:129-136 initial, data/pinyin.txt + pinyin-more.txt; groups.rs:1268; sort_filter.rs:106-116 | 缺 ("其他") | 已补: `scripts/gen-pinyin-initials.py` 从 Arke 数据生成 `src/core/PinyinTable.inc` (每字首字母 1 字节); `listtext::pinyinInitial/nameRank`; 按名称分组时 `ViewParams::nameGroups` 让字母组领先排序 (tst_listtext, tst_foldermodel chineseNamesGroupByPinyinInitial). 搜索的拼音匹配 (spellings, #217) 属搜索区, 不在本 PR |
+| 3.5 | 中文名按拼音首字母分组, 简繁同组, 与同字母拉丁名同一节 (#1403) | core pinyin.rs:129-136 initial, data/pinyin.txt + pinyin-more.txt; groups.rs:1268; sort_filter.rs:106-116 | 缺 ("其他") | 已补: 首字母取自 `src/core/Pinyin` (Arke data/pinyin.txt + pinyin-more.txt, 搜索拼音匹配共用这一份数据, 载入时算出每字首字母 1 字节); `listtext::pinyinInitial/nameRank`; 按名称分组时 `ViewParams::nameGroups` 让字母组领先排序 (tst_listtext, tst_foldermodel chineseNamesGroupByPinyinInitial) |
 | 3.6 | 分组依据 › 其他列 (非排序列) | menu/build.rs:667-700 | 缺 | 不做: FolderModel 分组键=排序键; 独立分组列需二级排序, 与 1.9 一起做 |
 | 3.7 | 文件夹自成一组 | menu/build.rs:688-697 (#995) | 缺 | 不做: 依赖 "文件夹位置" 选项 (#309, sort_flyout), 该选项未迁移 |
 | 3.8 | 组标题: 名称 + 数量, 点箭头折叠/展开, 点标题选中整组 | groups.rs:14-20, 828-866 | 缺 | 已补: GroupHeading.qml, DetailsView.toggleGroup/selectGroup |

@@ -129,6 +129,32 @@ void ViewStore::setUiObject(const QString &key, const QJsonObject &o)
         m_ui.insert(key, o);
 }
 
+QStringList ViewStore::recentLocations() const
+{
+    QStringList out;
+    for (const QJsonValue &v : m_ui.value(QStringLiteral("recent")).toArray())
+        out.append(v.toString());
+    return out;
+}
+
+bool ViewStore::rememberLocation(const QString &path)
+{
+    QStringList now = recentLocations();
+    if (!now.isEmpty() && now.constFirst() == path)
+        return false;
+    now.removeAll(path);
+    now.prepend(path);
+    while (now.size() > maxRecent)
+        now.removeLast();
+    m_ui.insert(QStringLiteral("recent"), QJsonArray::fromStringList(now));
+    return true;
+}
+
+void ViewStore::clearRecentLocations()
+{
+    m_ui.remove(QStringLiteral("recent"));
+}
+
 bool ViewStore::save()
 {
     if (m_readOnly)

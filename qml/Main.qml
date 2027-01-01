@@ -10,6 +10,12 @@ import HxErabu
 AppWindow {
     id: win
     property bool previewOn: false
+    property bool sidebarShown: true
+    // the pane row's toggles only ask; the window's controllers answer (docs/arke-parity/pathbar-toolbar.md T-signals)
+    signal previewToggleRequested()
+    signal splitToggleRequested()
+    signal newTabRequested(string path, bool activate)
+    onPreviewToggleRequested: previewOn = !previewOn
     property string forcedTheme: ""
     readonly property var selectedPaths: {
         const v = view.item;
@@ -103,7 +109,7 @@ AppWindow {
         return true;
     }
     // the view keys are not for a name being edited or a text field (rename editor, filter, file name, path bar)
-    readonly property bool viewKeys: !(view.item && view.item.renameIndex >= 0) && !search.activeFocus && !nameField.activeFocus && !path.editing
+    readonly property bool viewKeys: !(view.item && view.item.renameIndex >= 0) && !titleRow.searchBox.typing && !nameField.activeFocus && !pathBar.editing
     function shotUi(kind) { fileUi.shot(kind); }
     function activate(index) {
         const e = Picker.files.get(index);
@@ -126,7 +132,50 @@ AppWindow {
     readonly property string browseTitle: Picker.folder.startsWith("recent:") ? qsTr("最近")
         : Picker.folder === "/" ? "/" : Picker.folder.slice(Picker.folder.lastIndexOf("/") + 1)
     title: Picker.browsing ? browseTitle + " — HX-Erabu" : Picker.title
-    titleText: Picker.browsing ? browseTitle : Picker.title
+    // the title row holds the navigation and the search box (components/toolbar/TitleRow.qml); picking keeps its title
+    titleText: Picker.browsing ? "" : Picker.title
+    titleLeading: TitleRow {
+        id: titleRow
+        // the title bar's row (HX-UI TitleBar: leading, title text, window buttons) minus the three 32 px window
+        // buttons and the row's 4 px gaps, so the search box never pushes them off
+        width: Math.max(0, (parent && parent.parent ? parent.parent.width : win.width) - 3 * 32 - 6 * 4)
+        height: 44
+        search: searchCtl
+        canBack: Picker.canBack
+        canForward: Picker.canForward
+        canRefresh: Picker.folder !== ""
+        backHistory: (Picker.folder, Picker.history(true))
+        forwardHistory: (Picker.folder, Picker.history(false))
+        sidebarShown: win.sidebarShown
+        onBackClicked: Picker.back()
+        onForwardClicked: Picker.forward()
+        onRefreshClicked: win.refresh()
+        onHistoryPicked: (back, steps) => Picker.goHistory(back, steps)
+        onSidebarToggled: win.sidebarShown = !win.sidebarShown
+        searchBox.onToList: if (view.item) { view.item.forceActiveFocus(); if (view.item.currentIndex < 0 && Picker.files.count > 0) view.item.select(0, 0); }
+        searchBox.onActivateFirst: if (!searchCtl.showingResults && Picker.files.count > 0) win.activate(0)
+        searchBox.onEscaped: if (view.item) view.item.forceActiveFocus()
+    }
+    function refresh() { if (!Picker.archive.active) Picker.files.reload(); searchCtl.refresh(); }
+    // the path bar, the search box and the pane row's state (C++; the components only draw them)
+    PathBarModel {
+        id: pathBar
+        folder: Picker.folder
+        showHidden: Picker.showHidden
+        recent: Picker.recentLocations
+        onNavigateRequested: p => Picker.navigate(p)
+        onNotice: (text, kind) => win.toast(text, kind)
+    }
+    SearchController { id: searchCtl; folder: Picker.folder; showHidden: Picker.showHidden }
+    Binding { target: Picker.files; property: "filterText"; value: searchCtl.filterText }
+    PaneBarState {
+        id: paneBarState
+        folder: Picker.folder
+        selectionCount: view.item ? view.item.selectionCount : 0
+        searching: searchCtl.showingResults
+        inArchive: Picker.archive.active
+        clipboardHasFiles: FileActions.clipboardHasFiles
+    }
     shadow: true
     color: "transparent"
     Component.onCompleted: Theme.mode = Picker.systemDark ? "dark" : "light"
@@ -134,16 +183,26 @@ AppWindow {
 
     onClosing: close => { if (Picker.active) Picker.reject(); }
 
-    Shortcut { sequences: [StandardKey.Cancel]; enabled: Picker.active && !Picker.browsing && !path.editing; onActivated: Picker.reject() }
+    Shortcut { sequences: [StandardKey.Cancel]; enabled: Picker.active && !Picker.browsing && !pathBar.editing && !titleRow.searchBox.typing; onActivated: Picker.reject() }
     // keys as Arke binds them (crates/app/src/commands.rs): focus_path_bar Ctrl+L / Alt+D, refresh F5 / Ctrl+R, the views
     // Ctrl+Shift+6 and Ctrl+Shift+1-4 (commands.rs:548-582; shifted digits arrive as their symbols on some layouts, so both
     // spellings; not while a name is being edited or a text field has the keys); the
     // Browser Back / Forward keys and the mouse side buttons are Picker's (fix/mouse-nav), not Shortcuts here
-    Shortcut { sequences: ["Ctrl+L", "Alt+D"]; onActivated: path.edit() }
-    Shortcut { sequences: ["F5", "Ctrl+R"]; enabled: !Picker.archive.active; onActivated: Picker.files.reload() }
+    Shortcut { sequences: ["Ctrl+L", "Alt+D"]; onActivated: pathBar.edit() }
+    Shortcut { sequences: ["F5", "Ctrl+R"]; onActivated: win.refresh() }
     Shortcut { sequence: "Ctrl+H"; onActivated: Picker.showHidden = !Picker.showHidden }
-    Shortcut { sequence: "Ctrl+F"; onActivated: search.focusField() }
-    Shortcut { sequence: "Alt+Up"; enabled: !search.activeFocus && !nameField.activeFocus && !path.editing; onActivated: Picker.up() }
+    // the search box (commands.rs:397-437): Ctrl+F this folder (back to it when already searching wider), Ctrl+Shift+F
+    // the subfolders, Alt+S one or the other; Ctrl+B the sidebar (commands.rs:297)
+    Shortcut { sequence: "Ctrl+F"; onActivated: { searchCtl.focusFilter(titleRow.searchBox.typing); titleRow.searchBox.focusField(); } }
+    Shortcut { sequence: "Ctrl+Shift+F"; onActivated: { searchCtl.focusSearch(); titleRow.searchBox.focusField(); } }
+    Shortcut { sequence: "Alt+S"; enabled: Picker.browsing; onActivated: { searchCtl.toggleMode(); titleRow.searchBox.focusField(); } }
+    Shortcut { sequence: "Ctrl+B"; onActivated: win.sidebarShown = !win.sidebarShown }
+    // F6 / Shift+F6: list, sidebar, path bar, the pane row, search (commands.rs:303-312; components/toolbar/RegionFocus.qml)
+    RegionFocus { id: regions; paneState: paneBarState; list: view.item; sidebar: places; sidebarShown: win.sidebarShown
+                  paneRow: paneRow; pathModel: pathBar; searchBox: titleRow.searchBox }
+    Shortcut { sequence: "F6"; onActivated: regions.step(true, win.activeFocusItem) }
+    Shortcut { sequence: "Shift+F6"; onActivated: regions.step(false, win.activeFocusItem) }
+    Shortcut { sequence: "Alt+Up"; enabled: !titleRow.searchBox.typing && !nameField.activeFocus && !pathBar.editing; onActivated: Picker.up() }
     // Backspace goes up only from the files, as Arke's FileList binding
     Shortcut { sequence: "Backspace"; enabled: !!view.item && view.item.activeFocus && view.item.renameIndex < 0; onActivated: Picker.up() }
     Shortcut { sequence: "Alt+Left"; onActivated: Picker.back() }
@@ -155,14 +214,14 @@ AppWindow {
     Shortcut { sequences: ["Ctrl+Shift+2", "Ctrl+@"]; enabled: win.viewKeys; onActivated: Picker.showIcons(88) }
     Shortcut { sequences: ["Ctrl+Shift+3", "Ctrl+#"]; enabled: win.viewKeys; onActivated: Picker.showIcons(64) }
     Shortcut { sequences: ["Ctrl+Shift+4", "Ctrl+$"]; enabled: win.viewKeys; onActivated: Picker.showIcons(48) }
-    Shortcut { sequence: "F3"; onActivated: win.previewOn = !win.previewOn }
+    Shortcut { sequence: "F3"; onActivated: win.previewToggleRequested() }
 
     Connections {
         target: Picker
         function onActiveChanged() {
             if (!Picker.active)
                 return;
-            search.text = "";
+            searchCtl.reset();
             if (Picker.mode === "save") { nameField.forceActiveFocus(); nameField.selectBase(); }
             else if (view.item) view.item.forceActiveFocus();
         }
@@ -200,29 +259,42 @@ AppWindow {
         anchors.fill: parent
         spacing: 0
 
-        Toolbar {
-            id: toolbar
+        PaneRow {
+            id: paneRow
             Layout.fillWidth: true
-            pathBar: path
-            searchField: search
-            onSettingsRequested: fileUi.editCommands()
-            PathBar {
-                id: path
-                Layout.fillWidth: true
-                segments: toolbar.segments
-                rootLabel: toolbar.rootLabel
-                rootIcon: toolbar.rootIcon
-                completer: typed => Picker.complete(typed)
-                onActivated: p => Picker.navigate(p)
+            paneState: paneBarState
+            pathModel: pathBar
+            thisPc: Picker.thisPc
+            network: Picker.network
+            resultsTag: searchCtl.resultsTag
+            sortKey: Picker.files.sortKey
+            ascending: Picker.files.ascending
+            view: Picker.view
+            iconSize: Picker.iconSize
+            showHidden: Picker.showHidden
+            previewShown: win.previewOn
+            onUpClicked: Picker.up()
+            onActionClicked: (id, mods) => {
+                if (id === "paste") FileActions.paste(Picker.folder);
+                else if (id === "newFolder") FileActions.create(Picker.folder, true);
+                else if (id === "delete") fileUi.run(mods & Qt.ShiftModifier ? "delete" : "trash");
+                else fileUi.run(id);
             }
-            SearchField {
-                id: search
-                Layout.preferredWidth: 200
-                size: "sm"
-                placeholderText: qsTr("筛选当前文件夹")
-                onTextChanged: Picker.files.filterText = text
-                Keys.onDownPressed: if (view.item) view.item.forceActiveFocus()
-                Keys.onReturnPressed: if (Picker.files.count > 0) win.activate(0)
+            onSortPicked: (key, asc) => Picker.sortBy(key, asc)
+            onViewPicked: (v, size) => { if (v === "grid") Picker.showIcons(size); else Picker.view = "list"; }
+            onShowHiddenToggled: Picker.showHidden = !Picker.showHidden
+            onPreviewToggleRequested: win.previewToggleRequested()
+            onSplitToggleRequested: win.splitToggleRequested()
+            onMoreRequested: (x, y) => fileUi.popupPaths(fileUi.paths(), x, y)
+            onEscaped: if (view.item) view.item.forceActiveFocus()
+            pathBox.onNewTabRequested: (p, activate) => win.newTabRequested(p, activate)
+            pathBox.onFolderMenuRequested: (p, x, y) => fileUi.popupPaths([p], x, y)
+            pathBox.onFilesDropped: (p, urls, action) => FileActions.transfer(urls.map(u => decodeURIComponent(u.toString().replace(/^file:\/\//, ""))), p, action === Qt.MoveAction)
+            pathBox.onClearRecentRequested: Picker.clearRecentLocations()
+            pathBox.onDone: if (view.item) view.item.forceActiveFocus()
+            PaneExtras {
+                onVaultRequested: win.openVault()
+                onSettingsRequested: fileUi.editCommands()
             }
         }
 
@@ -235,10 +307,11 @@ AppWindow {
 
             PlacesPane {
                 id: places
+                visible: win.sidebarShown
                 Layout.preferredWidth: 240
                 Layout.fillHeight: true
             }
-            Rectangle { Layout.fillHeight: true; width: 1; color: Theme.border }
+            Rectangle { visible: win.sidebarShown; Layout.fillHeight: true; width: 1; color: Theme.border }
 
             Item {
                 Layout.fillWidth: true
@@ -247,6 +320,7 @@ AppWindow {
                     id: view
                     anchors.fill: parent
                     anchors.bottomMargin: statusBar.visible ? statusBar.height : 0
+                    visible: !searchCtl.showingResults
                     anchors.margins: Picker.view === "grid" ? Theme.space2 : 0
                     sourceComponent: Picker.view === "grid" ? gridView : Picker.view === "flow" ? flowView : listView
                     onLoaded: pendingReveal.tryNow()
@@ -259,7 +333,7 @@ AppWindow {
                             return;
                         }
                         if (e.key === Qt.Key_Escape && e.modifiers === Qt.NoModifier && item) {
-                            if (search.text !== "") search.text = "";
+                            if (searchCtl.text !== "") searchCtl.reset();
                             else item.clearSelection();
                             e.accepted = true;
                         } else if (e.key === Qt.Key_Plus && (e.modifiers & Qt.ControlModifier) && !(e.modifiers & Qt.AltModifier)) {
@@ -272,14 +346,14 @@ AppWindow {
                 }
                 EmptyFolder {
                     anchors.centerIn: view
-                    visible: Picker.files.count === 0 && !Picker.files.loading
-                    fillable: Picker.browsing && Picker.files.error === "" && search.text === "" && !Picker.folder.startsWith("recent:") && !Picker.archive.active
-                    iconName: Picker.files.error !== "" ? "circle-alert" : (search.text !== "" ? "search" : "folder-open")
+                    visible: Picker.files.count === 0 && !Picker.files.loading && !searchCtl.showingResults
+                    fillable: Picker.browsing && Picker.files.error === "" && searchCtl.text === "" && !Picker.folder.startsWith("recent:") && !Picker.archive.active
+                    iconName: Picker.files.error !== "" ? "circle-alert" : (searchCtl.text !== "" ? "search" : "folder-open")
                     title: Picker.files.error === "denied" ? qsTr("没有权限读取这个文件夹")
                          : Picker.files.error === "not-found" ? qsTr("文件夹不存在")
                          : Picker.files.error === "not-archive" ? qsTr("这不是能打开的压缩包")
                          : Picker.files.error !== "" ? Picker.files.error
-                         : search.text !== "" ? qsTr("没有匹配 “%1” 的文件").arg(search.text) : qsTr("此文件夹为空")
+                         : searchCtl.text !== "" ? qsTr("没有匹配 “%1” 的文件").arg(searchCtl.text) : qsTr("此文件夹为空")
                     text: Picker.files.hiddenCount > 0 && !Picker.showHidden ? qsTr("%1 个隐藏项, Ctrl+H 显示").arg(Picker.files.hiddenCount) : ""
                 }
                 StatusBar {
@@ -298,6 +372,14 @@ AppWindow {
                     anchors.fill: parent
                     view: view.item
                     activate: i => win.activate(i)
+                }
+                SearchResults {
+                    // a subfolder search's results in place of the folder (components/toolbar/SearchResults.qml)
+                    anchors.fill: parent
+                    visible: searchCtl.showingResults
+                    search: searchCtl
+                    onActivated: (p, isDir) => { if (isDir) Picker.navigate(p); else Picker.accept([p]); }
+                    onContextRequested: (p, x, y) => fileUi.popupPaths([p], x, y)
                 }
                 DropArea {
                     anchors.fill: parent
