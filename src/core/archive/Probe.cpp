@@ -232,11 +232,31 @@ Probe probe7z(View &v)
     return p;
 }
 
+// The 7z start header (signature, version, CRC, next header offset and size, CRC): does the next header it names lie
+// inside the view? Other formats have no up-front size for libarchive to allocate from, so they pass.
+bool declaredSizesFit(View &v)
+{
+    const QByteArray h = v.readAt(0, 32);
+    if (h.size() < 32 || std::memcmp(h.constData(), "7z\xBC\xAF\x27\x1C", 6) != 0)
+        return true;
+    quint64 offset = 0, size = 0;
+    for (int i = 7; i >= 0; --i) {
+        offset = (offset << 8) | quint8(h[12 + i]);
+        size = (size << 8) | quint8(h[20 + i]);
+    }
+    const quint64 room = quint64(v.size()) - 32;
+    return offset <= room && size <= room - offset;
+}
+
 // Header-only pass: entries' encrypted flags and the smallest encrypted file
 void probeLibarchive(const Detection &d, Probe &p)
 {
     View v(d);
     if (!v.open())
+        return;
+    // libarchive trusts sizes a header declares and allocates them up front (a 7z start header naming a next header of
+    // gigabytes made it ask for 7.4 GB under fuzzing). A header that cannot fit in the bytes we have is not read at all.
+    if (!declaredSizesFit(v))
         return;
     struct archive *a = archive_read_new();
     la::supportFormats(a);
