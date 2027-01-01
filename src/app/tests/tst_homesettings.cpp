@@ -296,6 +296,25 @@ private slots:
         QTRY_COMPARE(root->property("closes").toInt(), 1);
     }
 
+    void newTabHomeMigrates()
+    {
+        // a settings.json the old welcome presets wrote new_tab = "home" into opens new tabs on the home folder (#69)
+        QTemporaryDir dir;
+        const QString file = dir.filePath(QStringLiteral("settings.json"));
+        QFile f(file);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(R"({"new_tab": "home", "new_tab_folder": "/tmp"})");
+        f.close();
+        {
+            Prefs p(file);
+            QCOMPARE(p.get(QStringLiteral("new_tab")).toString(), QStringLiteral("folder"));
+            QCOMPARE(p.get(QStringLiteral("new_tab_folder")).toString(), QString());
+            QCOMPARE(p.value(QStringLiteral("new_tab")).toString(), QStringLiteral("folder"));
+        }
+        Prefs again(file); // written back
+        QCOMPARE(again.get(QStringLiteral("new_tab")).toString(), QStringLiteral("folder"));
+    }
+
     void commands()
     {
         QTemporaryDir dir;

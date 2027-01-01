@@ -22,6 +22,14 @@ Prefs::Prefs(const QString &file, QObject *parent)
     : QQmlPropertyMap(this, parent)
     , m_store(file)
 {
+    // once: a settings.json the welcome page's old Windows/Finder presets wrote new_tab = "home" into (they no longer
+    // do, Prefs.cpp presetTable) opens new tabs on the home folder instead, the owner's default (user's own, #69). The
+    // file cannot say whether the preset or the owner chose it, so it is moved either way; Settings can set it again.
+    if (m_store.value(QStringLiteral("new_tab")).toString() == QLatin1String("home")) {
+        m_store.set(QStringLiteral("new_tab"), QStringLiteral("folder"));
+        m_store.set(QStringLiteral("new_tab_folder"), QString());
+        m_migrated = true;
+    }
     for (const SettingSpec &s : SettingsStore::specs())
         insert(s.key, m_store.value(s.key));
     m_save.setSingleShot(true);
@@ -30,6 +38,8 @@ Prefs::Prefs(const QString &file, QObject *parent)
         if (!m_store.save() && !m_store.readOnly())
             qWarning("hx-erabu: could not write %s", qPrintable(m_store.path()));
     });
+    if (m_migrated)
+        m_save.start();
 }
 
 Prefs::~Prefs()

@@ -80,6 +80,7 @@ private:
     void publish(const QStringList &keys);
     SettingsStore m_store;
     QTimer m_save;
+    bool m_migrated = false; // new_tab "home" moved to the home folder on load (#69)
 };
 
 } // namespace erabu

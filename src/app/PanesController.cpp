@@ -732,7 +732,11 @@ bool PanesController::restore(const QJsonObject &o, const std::function<bool(con
     QList<TabsModel::Tab> sides[2];
     for (int k = 0; k < tabs.size(); ++k) {
         const QJsonObject t = tabs.at(k).toObject();
-        const QString f = t.value(QStringLiteral("folder")).toString();
+        QString f = t.value(QStringLiteral("folder")).toString();
+        // a tab saved on the old stand-in for the Home page (the sidebar's 主页 row opened recent:/// before #69)
+        // comes back on the home folder: the owner's windows open folders, never the Home page (user's own, #69)
+        if (f == QLatin1String("recent:///") || f == QLatin1String("recent:/") || f == QLatin1String("recent:"))
+            f = QDir::homePath();
         if (f.isEmpty() || !(f.startsWith(QLatin1String("recent:")) || exists(f)))
             continue;
         TabsModel::Tab tab;

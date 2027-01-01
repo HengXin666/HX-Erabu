@@ -152,3 +152,5 @@ Arke rev df73254。用户原话 (2027-01-02): "你的图标不要用重啊! 像�
 | H3 | 新标签页 (Ctrl+T、标签栏 "+") | settings.rs:1511 new_tab 默认 `go_to_folder` (转到文件夹框); "+" 与 Ctrl+T 同 (palette_overlay.rs:57-77) | Ctrl+T 开 "转到文件夹" 框; "+" 开当前文件夹 | **用户自有**: new_tab 默认 `folder`, `new_tab_folder` 为空 = 家目录 (SettingsStore.cpp, Main.qml newTabAsSet); "+" 也按这个设置走 (WindowFrame.newTabOn); 设置 › 标签页与窗口 仍可改回 Arke 的 "转到文件夹" 等 |
 | H4 | 欢迎页的 "Windows 文件资源管理器" / "Finder" 预设 | onboarding.rs:81-97, :129-145 设 new_tab = home, start_location = home_page | 照搬 | **用户自有**: 两项从预设里去掉, 预设不会把新标签或新窗口变成主页 (Prefs.cpp presetTable) |
 | H5 | 主页从哪进 | 侧栏 "主页" 行 → events.rs:263 OpenHome → home_page.rs:238 | 侧栏 "主页" 接到 `recent:///` (docs/arke-parity/sidebar.md S9 的临时做法) | **已改**: 侧栏 "主页" 打开主页页面 (Main.qml onHomeRequested); go_home 命令不变 |
+| H6 | 已有 settings.json 里 `new_tab: "home"` (旧欢迎页预设写入) | onboarding.rs:81-97 (预设写 new_tab = home) | 新标签页打开主页 | **用户自有**: 启动时一次性迁移为 `folder` + `new_tab_folder` 空 (= 家目录) 并写回; 文件分不出是预设还是本人选的, 一律迁移, 设置里可再改 (Prefs.cpp Prefs::Prefs; tst_homesettings newTabHomeMigrates) |
+| H7 | 会话恢复到旧的 "主页" 标签 (`recent:///`, #61 侧栏主页的临时做法) | — | 恢复为最近文件标签 | **用户自有**: 恢复为家目录 (PanesController.cpp restore) |
