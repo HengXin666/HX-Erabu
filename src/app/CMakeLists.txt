@@ -22,10 +22,12 @@ qt_add_executable(hx-erabu
 file(GLOB_RECURSE ERABU_QML CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/qml/*.qml)
 list(SORT ERABU_QML)
 foreach(f ${ERABU_QML})
-    get_filename_component(n ${f} NAME)
+    file(RELATIVE_PATH n ${PROJECT_SOURCE_DIR}/qml ${f})
     set_source_files_properties(${f} PROPERTIES QT_RESOURCE_ALIAS ${n})
 endforeach()
 set_source_files_properties(${PROJECT_SOURCE_DIR}/qml/components/list/ListStyle.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+# Look: the theme object every component reads its colours and lengths from (qml/Look.qml)
+set_source_files_properties(${PROJECT_SOURCE_DIR}/qml/Look.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 qt_add_qml_module(hx-erabu
     URI HxErabu
@@ -37,6 +39,7 @@ qt_add_qml_module(hx-erabu
         PathBarModel.cpp PathBarModel.h SearchController.cpp SearchController.h PaneBarState.cpp PaneBarState.h
         PreviewController.cpp PreviewController.h PropertiesController.cpp PropertiesController.h
         SidebarModel.cpp SidebarModel.h Disks.cpp Disks.h NetMounts.cpp NetMounts.h
+        LookMath.cpp LookMath.h
 )
 
 target_include_directories(hx-erabu PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -162,6 +165,16 @@ if(ERABU_BUILD_TESTS)
     set_target_properties(tst_menuopsui PROPERTIES AUTOMOC ON)
     add_test(NAME tst_menuopsui COMMAND tst_menuopsui)
     set_tests_properties(tst_menuopsui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;HXUI_REDUCED_MOTION=1" TIMEOUT 120)
+
+    # LookMath: Arke's palettes, OKLCH, legible accents and tints (theme.rs), and qml/Look.qml built on it offscreen
+    add_executable(tst_look tests/tst_look.cpp LookMath.cpp LookMath.h)
+    target_include_directories(tst_look PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_definitions(tst_look PRIVATE ERABU_QML_DIR="${PROJECT_SOURCE_DIR}/qml")
+    target_link_libraries(tst_look PRIVATE Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test)
+    hxui_link(tst_look)
+    set_target_properties(tst_look PROPERTIES AUTOMOC ON)
+    add_test(NAME tst_look COMMAND tst_look)
+    set_tests_properties(tst_look PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
 
     # qml/KeepSelection.qml on a real DetailList: the selection stays on its files while the rows move
     add_executable(tst_keepselection tests/tst_keepselection.cpp)
