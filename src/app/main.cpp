@@ -61,6 +61,7 @@
 #include <QIcon>
 #include <QImageReader>
 #include <QLoggingCategory>
+#include <QTimer>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
 #include <QTemporaryDir>
@@ -365,6 +366,22 @@ int main(int argc, char *argv[])
         erabu::BrowseService single([&picker](const QString &where) { picker.openInTab(where); });
         single.serve();
         picker.browse(path);
+        // closing the window releases it (Picker::release) but kept this process, and with it org.hx.Erabu.Browse:
+        // every later start handed its folder to a process with no window and exited (#73). The process ends once
+        // the window is closed and no copy, compress or extract job is left; openInTab opens a closed window again.
+        const auto endWhenIdle = [&picker, &actions, &tasks, &compressor] {
+            QTimer::singleShot(0, &picker, [&picker, &actions, &tasks, &compressor] {
+                if (!picker.active() && actions.runningJobs() == 0 && tasks.running() == 0 && compressor.running() == 0)
+                    QCoreApplication::quit();
+            });
+        };
+        QObject::connect(&picker, &erabu::Picker::activeChanged, &app, endWhenIdle);
+        QObject::connect(&actions, &erabu::FileActions::jobsChanged, &app, endWhenIdle);
+        QObject::connect(&tasks, &erabu::ArchiveTasks::changed, &app, endWhenIdle);
+        QObject::connect(&compressor, &erabu::Compressor::finished, &app, endWhenIdle);
+        // scripts/launch-smoke.sh closes the window as a click on × would, to check the process then ends
+        if (const int ms = qEnvironmentVariableIntValue("ERABU_SMOKE_CLOSE_MS"))
+            QTimer::singleShot(ms, window, [window] { window->close(); });
         return quit(app.exec());
     }
 

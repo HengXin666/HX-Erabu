@@ -1,0 +1,13 @@
+{
+    "folders": "always_first",
+    "full_dates": true,
+    "home_folded": [
+        "favorites"
+    ],
+    "nav_scope": "within_tab",
+    "onboarding_done": true,
+    "show_hidden": true,
+    "start_location": "home_page",
+    "tab_layout": "horizontal",
+    "version": 1
+}

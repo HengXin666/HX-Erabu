@@ -13,6 +13,15 @@ AppWindow {
     // the preview pane's switch is the window skeleton's (PanesController, kept in the session; WindowFrame answers
     // previewToggleRequested)
     readonly property bool previewOn: Picker.panes.previewOn
+    // the sidebar's places for Home and the palette (#73: they are Sidebar's since #61, Picker's were undefined):
+    // the tiles as the sidebar shows them, then the other favorites by folder name
+    readonly property var favoritePlaces: {
+        const tiles = Sidebar.tiles || [];
+        const seen = tiles.map(t => t.path);
+        const rest = (Sidebar.favoritePaths || []).filter(p => seen.indexOf(p) < 0)
+            .map(p => ({ path: p, label: p.substring(p.lastIndexOf("/") + 1) || p, icon: "folder" }));
+        return tiles.concat(rest);
+    }
     // the pane row's toggles only ask; the window's controllers answer (docs/arke-parity/pathbar-toolbar.md T-signals):
     // WindowFrame (components/window) answers all three
     signal previewToggleRequested()
@@ -589,9 +598,9 @@ AppWindow {
                 anchors.fill: parent
                 visible: win.page === "home"
                 z: 2
-                favorites: Picker.favorites
-                drives: Picker.thisPc
-                network: Picker.network
+                favorites: win.favoritePlaces
+                drives: Sidebar.thisPc || []
+                network: Sidebar.network || []
                 onOpenPath: p => Picker.navigate(p)
                 onOpenFile: p => Qt.openUrlExternally("file://" + p)
                 onOpenSettings: win.page = "settings"
@@ -722,7 +731,7 @@ AppWindow {
         onDismissed: if (view.item) view.item.forceActiveFocus()
     }
     Connections { target: Picker; function onFolderChanged() { PaletteModel.current = Picker.folder; PaletteModel.visited(Picker.folder); } }
-    Binding { target: PaletteModel; property: "places"; value: Picker.favorites.concat(Picker.favoriteRows).concat(Picker.thisPc).concat(Picker.network) }
+    Binding { target: PaletteModel; property: "places"; value: win.favoritePlaces.concat(Sidebar.thisPc || []).concat(Sidebar.network || []) }
     // a Settings button: the welcome page, the settings file, a backup (settings_panel/*.rs)
     function settingsAction(what) {
         if (what === "settingsFile") Qt.openUrlExternally("file://" + Prefs.settingsFile());

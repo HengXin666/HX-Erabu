@@ -279,8 +279,13 @@ void Picker::newWindow(const QString &at)
 
 void Picker::openInTab(const QString &path)
 {
-    if (m_role != Role::Browse)
+    if (m_role != Role::Browse) {
+        // the window was closed (release) while this process still answered for the one window: open it again,
+        // with the folder handed over or the tabs it had (#73)
+        if (m_id == 0)
+            browse(path);
         return;
+    }
     const QFileInfo fi(path);
     if (path.isEmpty())
         m_layout.newTab();

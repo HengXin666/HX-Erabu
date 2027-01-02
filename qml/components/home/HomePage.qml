@@ -2,12 +2,12 @@
 // their space, the network places and the recent files (at most RECENT_MAX 10), in a column at most 1000 px wide,
 // centred (page_max_w). Each part can be hidden in Settings › Sidebar & Home (HomePart) and folded by its heading;
 // with all hidden the page says so and offers the setting. The data is HomeModel's (recent files, folding, hiding)
-// and the places the window lists (Picker.favorites / thisPc / network), given in.
+// and the places the window lists (the window's Sidebar favorites / thisPc / network), given in.
 // The keyboard (home.rs:16-23, #322): Tab brings it to the page and a ring (focus_ring, theme.rs:2158-2171) shows the
 // picked card; the arrows move between the cards (HomeModel.stepTo, home.rs:219-281), Home / End to the first / last,
 // Enter opens, Shift+F10 or Menu opens its menu; Left from a part's first card goes to its heading, where Left folds
 // it, Right opens it or goes back to the cards, and Enter does either (fold_or_step, home.rs:1928-1942).
-//   HomePage { favorites: Picker.favorites; drives: Picker.thisPc; network: Picker.network
+//   HomePage { favorites: win.favoritePlaces; drives: Sidebar.thisPc; network: Sidebar.network
 //              onOpenPath: p => Picker.navigate(p); onOpenSettings: ... }
 import QtQuick
 import QtQuick.Layouts
@@ -100,8 +100,8 @@ Rectangle {
 
     readonly property bool shown: Prefs.changedCount >= 0
     function hidden(part) { return shown && HomeModel.isHidden(part); }
-    Component.onCompleted: HomeModel.places = favorites
-    onFavoritesChanged: HomeModel.places = favorites
+    Component.onCompleted: HomeModel.places = favorites || []
+    onFavoritesChanged: HomeModel.places = favorites || []
 
     Flickable {
         id: flick
@@ -138,8 +138,8 @@ Rectangle {
             HomeSection {
                 id: favSec
                 Layout.fillWidth: true
-                visible: !root.hidden("favorites") && root.favorites.length > 0
-                part: "favorites"; title: qsTr("收藏夹"); count: root.favorites.length
+                visible: !root.hidden("favorites") && (root.favorites || []).length > 0
+                part: "favorites"; title: qsTr("收藏夹"); count: (root.favorites || []).length
                 Flow {
                     width: parent.width
                     spacing: Look.s8
@@ -158,8 +158,8 @@ Rectangle {
             HomeSection {
                 id: driveSec
                 Layout.fillWidth: true
-                visible: !root.hidden("drives") && root.drives.length > 0
-                part: "drives"; title: qsTr("驱动器"); count: root.drives.length
+                visible: !root.hidden("drives") && (root.drives || []).length > 0
+                part: "drives"; title: qsTr("驱动器"); count: (root.drives || []).length
                 Flow {
                     width: parent.width
                     spacing: Look.s8
@@ -180,8 +180,8 @@ Rectangle {
             HomeSection {
                 id: netSec
                 Layout.fillWidth: true
-                visible: !root.hidden("network") && root.network.length > 0
-                part: "network"; title: qsTr("网络位置"); count: root.network.length
+                visible: !root.hidden("network") && (root.network || []).length > 0
+                part: "network"; title: qsTr("网络位置"); count: (root.network || []).length
                 Flow {
                     width: parent.width
                     spacing: Look.s8
