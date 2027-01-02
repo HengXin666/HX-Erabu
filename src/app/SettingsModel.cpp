@@ -92,7 +92,7 @@ void SettingsModel::rebuild()
 QVariantList SettingsModel::pages()
 {
     QVariantList out;
-    for (const SettingsPageDef &p : SettingsRegistry::pages())
+    for (const SettingsPageDef &p : SettingsRegistry::shownPages())
         out.append(QVariantMap{{QStringLiteral("id"), p.id}, {QStringLiteral("title"), p.title}, {QStringLiteral("icon"), p.icon}});
     return out;
 }

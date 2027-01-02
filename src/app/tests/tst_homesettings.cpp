@@ -4,15 +4,50 @@
 #include "HomeModel.h"
 #include "PaletteModel.h"
 #include "Prefs.h"
+#include "LookMath.h"
+#include "SettingsLinks.h"
 #include "SettingsModel.h"
+#include "SettingsRegistry.h"
+#include "SettingsStore.h"
 
 #include <QDateTime>
+#include <QWheelEvent>
+#include <memory>
+#include <QDirIterator>
+#include <QFile>
 #include <QGuiApplication>
+#include <QQmlComponent>
+#include <QQmlContext>
+#include <QQmlEngine>
+#include <QQuickItem>
+#include <QQuickWindow>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 
 using namespace erabu;
+
+namespace {
+
+QQuickItem *findItem(QQuickItem *root, const QString &name)
+{
+    if (!root)
+        return nullptr;
+    if (root->objectName() == name && root->isVisible())
+        return root;
+    for (QQuickItem *c : root->childItems())
+        if (QQuickItem *f = findItem(c, name))
+            return f;
+    return nullptr;
+}
+
+void clickItem(QQuickWindow *w, QQuickItem *it)
+{
+    const QPointF c = it->mapToScene(QPointF(it->width() / 2, it->height() / 2));
+    QTest::mouseClick(w, Qt::LeftButton, Qt::NoModifier, c.toPoint());
+}
+
+} // namespace
 
 class TstHomeSettings : public QObject
 {
@@ -64,6 +99,220 @@ private slots:
         QVERIFY(m.rowCount() > 0);
         m.setQuery(QStringLiteral("zzzzqqqq-nothing"));
         QCOMPARE(m.rowCount(), 0);
+    }
+
+
+    // #69: every row the Settings page shows does something; a row nothing reads is not drawn, nor a page left empty
+    void shownRowsAreInEffect()
+    {
+        QStringList shownPages;
+        for (const SettingsPageDef &p : SettingsRegistry::shownPages()) {
+            shownPages << p.id;
+            QVERIFY2(!SettingsRegistry::rowsOf(p.id).isEmpty(), qPrintable(p.id));
+            for (const SettingsRowDef *r : SettingsRegistry::rowsOf(p.id)) {
+                QVERIFY2(SettingsRegistry::inEffect(*r), qPrintable(r->key));
+                if (!r->setting.isEmpty())
+                    QVERIFY2(SettingsStore::spec(r->setting), qPrintable(r->key));
+            }
+        }
+        for (const QVariant &v : SettingsModel::pages())
+            QVERIFY(shownPages.contains(v.toMap().value(QStringLiteral("id")).toString()));
+        for (const SettingsRowDef *r : SettingsRegistry::search(QStringLiteral("文件")))
+            QVERIFY2(SettingsRegistry::shown(*r), qPrintable(r->key));
+        // the switch that was the toolbar's settings menu (#66) is on 浏览 › 点击与导航 now (Arke registry.rs:866)
+        SettingsModel m;
+        m.setPage(QStringLiteral("Browsing"));
+        QVERIFY(m.indexOfKey(QStringLiteral("archives-as-folders")) >= 0);
+        QVERIFY(m.indexOfKey(QStringLiteral("show-hidden")) >= 0);
+        QCOMPARE(m.indexOfKey(QStringLiteral("show-thumbnails")), -1); // nothing reads show_thumbnails yet
+        m.setPage(QStringLiteral("TabsWindows"));
+        QVERIFY(m.indexOfKey(QStringLiteral("new-tab")) >= 0);
+    }
+
+    // #69: a new tab opens the home folder by default (the owner's own; new_tab_folder empty = ~), and no welcome
+    // preset turns new tabs or new windows into the Home page
+    void newTabOpensHomeFolder()
+    {
+        QTemporaryDir dir;
+        Prefs p(dir.filePath(QStringLiteral("settings.json")));
+        QCOMPARE(p.get(QStringLiteral("new_tab")).toString(), QStringLiteral("folder"));
+        QVERIFY(p.get(QStringLiteral("new_tab_folder")).toString().isEmpty());
+        QVERIFY(p.set(QStringLiteral("new_tab"), QStringLiteral("go_to_folder"))); // Arke's still there to choose
+        for (const QVariant &v : Prefs::presets()) {
+            const QString id = v.toMap().value(QStringLiteral("id")).toString();
+            p.resetAll();
+            p.applyPreset(id);
+            QVERIFY2(p.get(QStringLiteral("new_tab")).toString() != QLatin1String("home"), qPrintable(id));
+            QVERIFY2(p.get(QStringLiteral("start_location")).toString() != QLatin1String("home_page"), qPrintable(id));
+        }
+    }
+
+    // #69: the settings whose switch is another part's follow the setting, now and on every change (SettingsLinks)
+    void linkedSettingsFollow()
+    {
+        QTemporaryDir dir;
+        Prefs p(dir.filePath(QStringLiteral("settings.json")));
+        QObject picker, actions;
+        picker.setProperty("archivesAsFolders", true);
+        actions.setProperty("confirmRecycle", true);
+        linkSettings(&p, {{QStringLiteral("archives_as_folders"), &picker, "archivesAsFolders"},
+                          {QStringLiteral("confirm_recycle"), &actions, "confirmRecycle"}});
+        QCOMPARE(picker.property("archivesAsFolders").toBool(), false); // the setting's value, at once
+        QCOMPARE(actions.property("confirmRecycle").toBool(), false);
+        p.set(QStringLiteral("archives_as_folders"), true);
+        QCOMPARE(picker.property("archivesAsFolders").toBool(), true);
+        QCOMPARE(actions.property("confirmRecycle").toBool(), false);
+        p.reset(QStringLiteral("archives_as_folders"));
+        QCOMPARE(picker.property("archivesAsFolders").toBool(), false);
+        p.set(QStringLiteral("confirm_recycle"), true);
+        QCOMPARE(actions.property("confirmRecycle").toBool(), true);
+    }
+
+    // #69 "设置页面进去根本就用不了": the page built offscreen as the window shows it, used with the mouse and keys:
+    // a switch flips its setting (and what is linked to it) and is saved to settings.json, a page scrolls, another page
+    // opens from the list, Esc closes it
+    void settingsPageIsUsable()
+    {
+        QTemporaryDir dir, mods;
+        const QString file = dir.filePath(QStringLiteral("settings.json"));
+        Prefs prefs(file);
+        Commands commands(&prefs);
+        HomeModel home(&prefs, dir.filePath(QStringLiteral("recent.xbel")));
+        QObject picker;
+        linkSettings(&prefs, {{QStringLiteral("archives_as_folders"), &picker, "archivesAsFolders"}});
+        // a HxErabu module of the settings components and Look, over these objects
+        QVERIFY(QDir().mkpath(mods.filePath(QStringLiteral("HxErabu"))));
+        QByteArray qmldir = "module HxErabu\nsingleton Look 1.0 Look.qml\n";
+        QVERIFY(QFile::copy(QStringLiteral(ERABU_QML_DIR "/Look.qml"), mods.filePath(QStringLiteral("HxErabu/Look.qml"))));
+        QDirIterator it(QStringLiteral(ERABU_QML_DIR "/components/settings"), {QStringLiteral("*.qml")});
+        while (it.hasNext()) {
+            const QFileInfo f(it.next());
+            QVERIFY(QFile::copy(f.filePath(), mods.filePath(QStringLiteral("HxErabu/") + f.fileName())));
+            qmldir += f.completeBaseName().toUtf8() + " 1.0 " + f.fileName().toUtf8() + "\n";
+        }
+        QFile q(mods.filePath(QStringLiteral("HxErabu/qmldir")));
+        QVERIFY(q.open(QIODevice::WriteOnly));
+        q.write(qmldir);
+        q.close();
+        qmlRegisterSingletonInstance("HxErabu", 1, 0, "Prefs", &prefs);
+        qmlRegisterSingletonInstance("HxErabu", 1, 0, "Commands", &commands);
+        qmlRegisterSingletonInstance("HxErabu", 1, 0, "HomeModel", &home);
+        qmlRegisterSingletonType<LookMath>("HxErabu", 1, 0, "LookMath", [](QQmlEngine *, QJSEngine *) -> QObject * { return new LookMath; });
+        qmlRegisterType<SettingsModel>("HxErabu", 1, 0, "SettingsModel");
+
+        QQmlEngine engine;
+        engine.addImportPath(mods.path());
+        QQmlComponent c(&engine);
+        c.setData(R"(
+            import QtQuick
+            import QtQuick.Controls.Basic as B
+            import HxUi
+            import HxErabu
+            B.ApplicationWindow {
+                id: win
+                width: 900; height: 520; visible: true
+                property int closes: 0
+                property alias panel: panel
+                Item { id: behind; objectName: "behind"; anchors.fill: parent; focus: true }
+                SettingsPanel { id: panel; objectName: "panel"; anchors.fill: parent; visible: false; page: "Browsing"
+                                onCloseRequested: { win.closes++; /* the window: the panel's parent is its content item */ visible = false } }
+            }
+        )", QUrl(QStringLiteral("file:///tst_settings_page.qml")));
+        std::unique_ptr<QObject> root(c.create());
+        QVERIFY2(root, qPrintable(c.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(root.get());
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        auto *panel = root->property("panel").value<QQuickItem *>();
+        panel->setVisible(true);
+        QQuickItem *content = window->contentItem();
+        QTest::qWait(300); // laid out and drawn once before the mouse comes
+
+        // a switch: flips the setting, and back
+        QQuickItem *hidden = nullptr;
+        QTRY_VERIFY((hidden = findItem(content, QStringLiteral("setting-show-hidden"))));
+        // the page has the room beside the list of pages, and its rows' controls are inside the window (#69: the list
+        // of pages took the whole width, the rows were drawn off to the right)
+        QQuickItem *list = nullptr;
+        for (QQuickItem *i : panel->findChildren<QQuickItem *>())
+            if (QByteArray(i->metaObject()->className()).startsWith("QQuickListView"))
+                list = i;
+        QVERIFY(list);
+        QVERIFY2(list->width() > panel->width() / 2, qPrintable(QString::number(list->width())));
+        const QPointF end = hidden->mapToScene(QPointF(hidden->width(), hidden->height()));
+        QVERIFY2(end.x() <= window->width() && end.y() <= window->height(), qPrintable(QString::number(end.x())));
+        clickItem(window, hidden);
+        QTRY_COMPARE(prefs.get(QStringLiteral("show_hidden")).toBool(), true);
+        QTRY_COMPARE(hidden->property("checked").toBool(), true);
+        clickItem(window, hidden);
+        QTRY_COMPARE(prefs.get(QStringLiteral("show_hidden")).toBool(), false);
+        // the one that left the toolbar: the setting and what reads it
+        QQuickItem *archives = nullptr;
+        QTRY_VERIFY((archives = findItem(content, QStringLiteral("setting-archives-as-folders"))));
+        clickItem(window, archives);
+        QTRY_COMPARE(prefs.get(QStringLiteral("archives_as_folders")).toBool(), true);
+        QCOMPARE(picker.property("archivesAsFolders").toBool(), true);
+        // a reset from outside shows on the switch (it follows the setting after a click)
+        prefs.reset(QStringLiteral("archives_as_folders"));
+        QTRY_COMPARE(archives->property("checked").toBool(), false);
+        clickItem(window, archives);
+        QTRY_COMPARE(prefs.get(QStringLiteral("archives_as_folders")).toBool(), true);
+        // saved to settings.json
+        prefs.flush();
+        QFile saved(file);
+        QVERIFY(saved.open(QIODevice::ReadOnly));
+        QVERIFY(saved.readAll().contains("\"archives_as_folders\": true"));
+
+        // the page scrolls under the wheel (a window too low for the page)
+        window->setHeight(260);
+        QTRY_COMPARE(panel->height(), 260.0);
+        // the page follows the window down: the list of pages beside it must not hold it at its own height (#69)
+        QTRY_VERIFY2(list->height() <= 260.0, qPrintable(QString::number(list->height())));
+        QVERIFY(list->property("contentHeight").toReal() > list->height());
+        const qreal before = list->property("contentY").toReal();
+        const QPoint mid = list->mapToScene(QPointF(list->width() / 2, list->height() / 2)).toPoint();
+        for (int i = 0; i < 4; ++i) {
+            QWheelEvent wheel(mid, window->mapToGlobal(mid), QPoint(), QPoint(0, -120), Qt::NoButton, Qt::NoModifier,
+                              Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(window, &wheel);
+            // Flickable drops a wheel turn that comes no later than the one before it (elapsed <= 0), as a real
+            // wheel's never do: space them out like a hand would
+            QTest::qWait(40);
+        }
+        QTRY_VERIFY(list->property("contentY").toReal() > before);
+
+        // another page from the list on the left
+        QQuickItem *nav = findItem(content, QStringLiteral("settings-page-Appearance"));
+        QVERIFY(nav);
+        clickItem(window, nav);
+        QTRY_COMPARE(panel->property("page").toString(), QStringLiteral("Appearance"));
+
+        // Esc closes it: the keys are the page's while it is shown
+        panel->setVisible(false);
+        panel->setVisible(true);
+        QTRY_VERIFY(panel->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_COMPARE(root->property("closes").toInt(), 1);
+    }
+
+    void newTabHomeMigrates()
+    {
+        // a settings.json the old welcome presets wrote new_tab = "home" into opens new tabs on the home folder (#69)
+        QTemporaryDir dir;
+        const QString file = dir.filePath(QStringLiteral("settings.json"));
+        QFile f(file);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(R"({"new_tab": "home", "new_tab_folder": "/tmp"})");
+        f.close();
+        {
+            Prefs p(file);
+            QCOMPARE(p.get(QStringLiteral("new_tab")).toString(), QStringLiteral("folder"));
+            QCOMPARE(p.get(QStringLiteral("new_tab_folder")).toString(), QString());
+            QCOMPARE(p.value(QStringLiteral("new_tab")).toString(), QStringLiteral("folder"));
+        }
+        Prefs again(file); // written back
+        QCOMPARE(again.get(QStringLiteral("new_tab")).toString(), QStringLiteral("folder"));
     }
 
     void commands()

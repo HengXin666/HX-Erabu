@@ -140,9 +140,9 @@ Rectangle {
                 objectName: "pane-actions"
                 Layout.alignment: Qt.AlignTop
                 spacing: 2
-                IconButton { objectName: "pane-open"; iconName: "external-link"; size: 28; tip: qsTr("打开"); onClicked: pane.openRequested(ctl.itemPath, ctl.isDir) }
-                IconButton { objectName: "pane-open-with"; visible: !ctl.isDir; iconName: "layout-grid"; size: 28; tip: qsTr("打开方式…"); onClicked: pane.openWithRequested(ctl.itemPath) }
-                IconButton { objectName: "pane-copy-path"; iconName: "copy"; size: 28; tip: qsTr("复制路径"); onClicked: pane.copyPathRequested(ctl.itemPath) }
+                IconButton { objectName: "pane-open"; iconName: "folder-open"; size: 28; tip: qsTr("打开"); onClicked: pane.openRequested(ctl.itemPath, ctl.isDir) }
+                IconButton { objectName: "pane-open-with"; visible: !ctl.isDir; iconName: "app-window"; size: 28; tip: qsTr("打开方式…"); onClicked: pane.openWithRequested(ctl.itemPath) }
+                IconButton { objectName: "pane-copy-path"; iconName: "clipboard"; size: 28; tip: qsTr("复制路径"); onClicked: pane.copyPathRequested(ctl.itemPath) }
                 IconButton { objectName: "pane-properties"; iconName: "info"; size: 28; tip: qsTr("属性"); onClicked: pane.propertiesRequested(ctl.itemPath) }
             }
         }

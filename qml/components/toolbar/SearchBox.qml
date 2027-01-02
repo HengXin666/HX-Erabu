@@ -161,7 +161,7 @@ FocusScope {
             { id: "scope:subfolders", text: qsTr("含子文件夹"), shortcut: "Alt+S", checkable: true, checked: scope === "subfolders" },
             { id: "scope:computer", text: qsTr("整台电脑"), shortcut: qsTr("尚未开启"), enabled: false },
             { separator: true },
-            { text: qsTr("类型"), icon: "layers", children: [
+            { text: qsTr("类型"), icon: "file", children: [
                 { id: "type:", text: qsTr("所有类型"), checkable: true, checked: type === "" },
                 { id: "type:folder", text: qsTr("文件夹"), checkable: true, checked: type === "folder" },
                 { id: "type:document", text: qsTr("文档"), checkable: true, checked: type === "document" },

@@ -11,8 +11,17 @@ namespace {
 const QSet<QString> &inEffectElsewhere()
 {
     static const QSet<QString> keys{
-        QStringLiteral("show-hidden"), // Picker.showHidden (Ctrl+H) follows Prefs.show_hidden
-        QStringLiteral("preview"),     // the preview pane (F3) follows Prefs.preview_pane
+        QStringLiteral("show-hidden"),         // Picker.showHidden (Ctrl+H) follows Prefs.show_hidden
+        QStringLiteral("preview"),             // the preview pane (F3) follows Prefs.preview_pane
+        // src/app/SettingsLinks.cpp (#69)
+        QStringLiteral("archives-as-folders"), // Picker.archivesAsFolders
+        QStringLiteral("folder-sizes"),        // each side's FolderModel.folderSizes
+        QStringLiteral("confirm-recycle"),     // FileActions.confirmRecycle
+        QStringLiteral("warn-extension"),      // FileActions.warnExtensionChange
+        // qml/Main.qml (#69)
+        QStringLiteral("status-chip"),         // SideView.statusShown
+        QStringLiteral("new-tab"),             // newTabAsSet (Ctrl+T, the tab bar's "+")
+        QStringLiteral("new-tab-folder"),
     };
     return keys;
 }
@@ -29,7 +38,7 @@ QList<const SettingsRowDef *> SettingsRegistry::rowsOf(const QString &page)
 {
     QList<const SettingsRowDef *> out;
     for (const SettingsRowDef &r : rows())
-        if (r.page == page && r.notOnLinux.isEmpty())
+        if (r.page == page && shown(r))
             out.append(&r);
     return out;
 }
@@ -49,7 +58,7 @@ QList<const SettingsRowDef *> SettingsRegistry::search(const QString &query)
     if (words.isEmpty())
         return out;
     for (const SettingsRowDef &r : rows()) {
-        if (!r.notOnLinux.isEmpty())
+        if (!shown(r))
             continue;
         QString all = r.title + u' ' + r.desc + u' ' + r.keywords.join(u' ');
         for (const auto &c : r.choices)
@@ -75,6 +84,22 @@ QStringList SettingsRegistry::settingsOf(const QString &page)
 bool SettingsRegistry::inEffect(const SettingsRowDef &row)
 {
     return row.owner.isEmpty() || inEffectElsewhere().contains(row.key);
+}
+
+bool SettingsRegistry::shown(const SettingsRowDef &row)
+{
+    // a row whose setting nothing reads yet is not drawn (#69: a switch that does nothing made the page look broken);
+    // docs/arke-parity/home-settings.md lists them, each comes back once its area reads it (inEffectElsewhere)
+    return row.notOnLinux.isEmpty() && inEffect(row);
+}
+
+QList<SettingsPageDef> SettingsRegistry::shownPages()
+{
+    QList<SettingsPageDef> out;
+    for (const SettingsPageDef &p : pages())
+        if (!rowsOf(p.id).isEmpty())
+            out.append(p);
+    return out;
 }
 
 } // namespace erabu

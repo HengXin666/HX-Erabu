@@ -62,8 +62,8 @@ inline constexpr char ShowHidden[] = "showHidden";           // keys only
 } // namespace action
 
 // the 打开方式 row's glyph, and a program's when its own icon can't be found (Arke open_with.rs:65-66, 85: the one
-// Icon::OpenWith for both; Lucide's nearest to Arke's grid-and-arrow open-with.svg)
-inline constexpr char kOpenWithGlyph[] = "layout-grid";
+// Icon::OpenWith for both; a program's window, not the icon views' layout-grid: one icon, one action, #69)
+inline constexpr char kOpenWithGlyph[] = "app-window";
 
 struct StandardMenuHooks
 {

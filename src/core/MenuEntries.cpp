@@ -10,7 +10,7 @@ namespace {
 
 // menu_entries.rs:220-401, in that order. Icons: Lucide names nearest to Arke's assets::Icon (Open folder-open,
 // TabOpen plus, Paste clipboard-paste, External external-link, ViewList list, Split panel-right, Zip package,
-// Shelf inbox, CopyPath link, Explorer app-window, Info info, Menu ellipsis, Cut scissors, Rename pencil, Trash
+// Shelf inbox, CopyPath clipboard, Explorer (reveal) map-pin, OpenWith app-window, Info info, Menu ellipsis, Cut scissors, Rename pencil, Trash
 // trash-2). Labels: zh-CN of the locale keys (menus.yml, workspace.yml, settings.yml, tags.yml); the file manager
 // rows take Linux's words (menu_entries.rs:25-29)
 QList<EntryDef> makeEntries()
@@ -52,13 +52,13 @@ QList<EntryDef> makeEntries()
         e("open_split", "panel-right", {QStringLiteral("在拆分窗格中打开")}),
         e("paste_into", "clipboard-paste", {QStringLiteral("粘贴到文件夹")}),
         e("target", "folder", {QStringLiteral("转到链接目标"), QStringLiteral("打开文件所在的位置")}, true),
-        e("open_with", "layout-grid", {QStringLiteral("打开方式")}, true),
+        e("open_with", "app-window", {QStringLiteral("打开方式")}, true),
         e("tags", "tag", {QStringLiteral("标签")}, true),
         e("shelf", "inbox", {QStringLiteral("添加到暂存架")}),
         e("cloud", "cloud", {QStringLiteral("始终保留在此设备上"), QStringLiteral("释放空间")}, true),
-        e("copy_path", "link", {QStringLiteral("复制路径")}),
-        e("relative_path", "link", {QStringLiteral("复制相对路径")}),
-        e("reveal", "app-window", {QStringLiteral("在文件管理器中显示")}),
+        e("copy_path", "clipboard", {QStringLiteral("复制路径")}),
+        e("relative_path", "clipboard", {QStringLiteral("复制相对路径")}),
+        e("reveal", "map-pin", {QStringLiteral("在文件管理器中显示")}),
         e("properties", "info", {QStringLiteral("属性")}),
         e("more_options", "ellipsis", {QStringLiteral("更多选项")}, true),
         e("remove_recent", "x", {QStringLiteral("从最近使用的文件中删除")}, true),

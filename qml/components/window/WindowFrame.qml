@@ -47,6 +47,10 @@ Item {
     // the path bar's buttons and menu (win.splitToggleRequested / newTabRequested(path, activate) / previewToggleRequested)
     function toggleSplit() { panes.toggleSplit(); }
     function newTab(path, activate) { if (path) panes.openFolderTab(path, activate); else panes.newTab(); }
+    // the strip's "+": a new tab as Settings › 打开新标签页时 says, when the window gives how (Main.newTabAsSet), else on
+    // the side's folder (palette_overlay.rs:57-77: the "+" goes the way Ctrl+T does)
+    property var newTabAsSet: null
+    function newTabOn(side) { if (newTabAsSet) { panes.activateSide(side); newTabAsSet(); } else panes.newTabOn(side); }
     function togglePreview() { panes.previewOn = !panes.previewOn; }
     Connections {
         target: frame.Window.window
@@ -183,7 +187,7 @@ Item {
             onActivated: (i, clicks) => frame.panes.activateTab(side, i)
             onCloseRequested: i => frame.panes.closeTab(side, i)
             onPinClicked: i => frame.panes.togglePin(side, i)
-            onNewTabRequested: frame.panes.newTabOn(side)
+            onNewTabRequested: frame.newTabOn(side)
             onMoveRequested: (from, to) => frame.panes.moveTab(side, from, to)
             onMenuRequested: (i, x, y) => frame.openTabMenu(side, i, bar, x, y)
             onDragMoved: (i, x, y) => {

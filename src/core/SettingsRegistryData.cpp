@@ -7,10 +7,10 @@ namespace erabu {
 const QList<SettingsPageDef> &SettingsRegistry::pages()
 {
     static const QList<SettingsPageDef> all{
-        {"General", "常规", "settings"},
+        {"General", "常规", "sliders-horizontal"},
         {"Appearance", "外观", "palette"},
         {"Browsing", "浏览", "folder"},
-        {"TabsWindows", "标签页与窗口", "app-window"},
+        {"TabsWindows", "标签页与窗口", "picture-in-picture-2"},
         {"SidebarHome", "侧边栏与主页", "panel-left"},
         {"FileOps", "文件操作", "copy"},
         {"Search", "搜索", "search"},

@@ -92,7 +92,7 @@ Item {
     readonly property var actionLooks: ({
         paste: { icon: "clipboard-paste", tip: qsTr("粘贴（Ctrl+V）") },
         newFolder: { icon: "folder-plus", tip: qsTr("新建文件夹（Ctrl+Shift+N）") },
-        open: { icon: "arrow-right", tip: qsTr("打开（Enter）") },
+        open: { icon: "folder-open", tip: qsTr("打开（Enter）") }, // Arke Icon::Open (properties/view.rs:242); not the Forward arrow (#69)
         rename: { icon: "pencil", tip: qsTr("重命名（F2）") },
         cut: { icon: "scissors", tip: qsTr("剪切（Ctrl+X）") },
         copy: { icon: "copy", tip: qsTr("复制（Ctrl+C）") },

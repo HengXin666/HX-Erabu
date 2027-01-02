@@ -128,6 +128,7 @@ AppWindow {
         if (kind === "home" || kind === "settings") win.page = kind;
         else if (kind === "palette") palette.open(true);
         else if (kind === "welcome") welcome.open();
+        else if (kind === "settings-use" || kind === "start") {} // Shooter clicks through the window itself (#69)
         else if (kind === "close") { win.page = ""; palette.close(); welcome.close(); fileUi.shot(kind); }
         else fileUi.shot(kind);
         return kind === "home" || kind === "settings" ? win.page === kind : kind === "palette" ? palette.visible
@@ -234,7 +235,6 @@ AppWindow {
             PaneExtras {
                 visible: sideRowItem.inUse
                 onVaultRequested: win.openVault()
-                onSettingsRequested: fileUi.editCommands()
             }
         }
     }
@@ -479,7 +479,9 @@ AppWindow {
                 dropPolicy: FileActions
                 dropInto: (list, target, kind) => fileUi.dropInto(list, target, kind)
                 folderIcon: (name, expanded) => Picker.folderIcon(name, expanded)
-                onHomeRequested: Picker.navigate("recent:///")
+                // the 主页 row opens the Home page (Arke events.rs:263 OpenHome → home_page.rs:238 open_home); it is never
+                // where the window starts (#69)
+                onHomeRequested: win.page = "home"
                 onLeaveRequested: if (view.item) view.item.forceActiveFocus()
                 settingsOpen: win.page === "settings"
                 // the sidebar's looks from the window's Look (qml/Look.qml, Arke theme.rs): the components keep their
@@ -524,6 +526,7 @@ AppWindow {
                 // the tab strip's place (Arke TabStripPlace, settings.rs:243-252; the setting tab_strip_place, HX-Erabu's
                 // default title_bar: src/core/SettingsStore.cpp)
                 tabsInTitle: Prefs.tab_strip_place !== "own_row"
+                newTabAsSet: () => win.newTabAsSet()
             }
             // each side its own full file view on its own Pane (Arke's one Explorer per side, sides.rs)
             // Instantiator, not Repeater: a Repeater puts its items in its own parent, each side goes into its slot
@@ -555,7 +558,7 @@ AppWindow {
                     // the header already picked the direction (DetailsHeader.startsAscending, sort.rs:53-57)
                     onSortRequested: (key, asc) => { inUse(); Picker.sortBy(key, asc); }
                     onGroupByRequested: on => { inUse(); Picker.grouped = on; }
-                    statusShown: Picker.browsing
+                    statusShown: Picker.browsing && !!Prefs.status_chip // Settings › 浏览 › 在列表下方显示状态栏
                     onFilesDropped: (target, paths, move) => win.dropFiles(target, paths, move)
                     onFolderDropped: p => { inUse(); if (p !== "") Picker.navigate(p); }
                     onZoomRequested: n => { inUse(); win.zoomBy(n); }
@@ -600,7 +603,7 @@ AppWindow {
                 anchors.fill: parent
                 visible: win.page === "settings"
                 z: 2
-                onCloseRequested: win.page = ""
+                onCloseRequested: { win.page = ""; if (view.item) view.item.forceActiveFocus(); }
                 onActionRequested: what => win.settingsAction(what)
             }
             SearchResults {
@@ -726,6 +729,8 @@ AppWindow {
         else if (what === "welcome") welcome.open();
         else if (what === "resetAll") Prefs.resetAll();
         else if (what === "backup") win.toast(qsTr("设置已导出到 %1").arg(Prefs.exportTo(Picker.homePath)), "info");
+        else if (what === "ownCommands") fileUi.editCommands(); // 右键菜单 › 自定义命令 (registry.rs:1476)
+        else if (what === "report") Qt.openUrlExternally("https://github.com/HengXin666/HX-Erabu/issues/new"); // about.rs report
     }
     // the palette lists the side's other tabs (palette_overlay.rs:132-139)
     function openPalette(commands) {
@@ -737,21 +742,22 @@ AppWindow {
         palette.open(commands);
     }
     // Ctrl+T and the New tab buttons (palette_overlay.rs:57-77): the Go to folder box, or straight to a new tab on the
-    // chosen folder, with Home, or on the current folder (settings.rs:257-267 NewTabAction, Prefs.new_tab)
+    // chosen folder, with Home, or on the current folder (settings.rs:257-267 NewTabAction, Prefs.new_tab). The owner's
+    // default is "folder" with none chosen: the home folder (#69)
     function newTabAsSet() {
         const how = Prefs.new_tab, folder = Prefs.new_tab_folder || "";
-        if (!frame.showTabs || how === "go_to_folder" || (how === "folder" && folder === "")) openPalette(false);
-        else if (how === "folder") Picker.panes.openFolderTab(folder, true);
+        if (!frame.showTabs || how === "go_to_folder") openPalette(false);
+        else if (how === "folder") Picker.panes.openFolderTab(folder !== "" ? folder : Picker.homePath, true);
         else if (how === "home") { Picker.panes.newTab(); win.page = "home"; }
         else Picker.panes.newTab();
     }
     // the welcome page (workspace/welcome.rs:5-12): on the very first run (no settings file) it opens by itself over
-    // the first tab, and when it is done that tab turns into Home in place; opened again from Settings › About or the
-    // palette, closing it goes back to where it was
+    // the first tab; when it is done that tab shows its folder, the home folder (the owner's own, #69: Arke turns it
+    // into Home); opened again from Settings › About or the palette, closing it goes back to where it was
     WelcomeDialog {
         id: welcome
         property bool firstRun: false
-        onClosed: if (firstRun) { firstRun = false; Prefs.onboarding_done = true; win.page = "home"; }
+        onClosed: if (firstRun) { firstRun = false; Prefs.onboarding_done = true; win.page = ""; }
     }
     property bool welcomeOffered: false
     function offerWelcome() {
@@ -762,6 +768,8 @@ AppWindow {
         welcome.open();
     }
     Connections { target: FileActions; function onBackgroundRequested(path) { Prefs.background_image = path; } }
+    // a place chosen in the sidebar leaves Home and Settings, the folder shown already too (Arke: a place opens in the tab)
+    Connections { target: Sidebar; function onOpenRequested(path) { win.page = ""; } }
 
     ConfirmDialog {
         id: overwrite

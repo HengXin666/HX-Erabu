@@ -1,10 +1,13 @@
 #include "Shooter.h"
 
 #include "Picker.h"
+#include "Prefs.h"
 
 #include <QCoreApplication>
 #include <QDir>
 #include <QKeyEvent>
+#include <QMouseEvent>
+#include <QQuickItem>
 #include <QFile>
 #include <QImage>
 #include <QPainter>
@@ -34,6 +37,7 @@ struct Shot
     // its window about 1440 x 940)
     int width = 0;
     int height = 0;
+    bool noFolder = false; // the window opened with no folder (hx-erabu alone): the first tab is the home folder (#69)
 };
 
 const Shot kShots[] = {
@@ -42,6 +46,8 @@ const Shot kShots[] = {
     {"open-preview", PickMode::Open, "list", false, true},
     {"save", PickMode::Save, "list", false, false},
     {"folder", PickMode::Open, "list", true, false},
+    // #69: no folder given and no session to restore (the first browse shot: none saved yet): the home folder, not the Home page
+    {"browse-start", PickMode::Open, "list", false, false, true, "start", 0, 0, false, false, 0, 0, true},
     {"browse", PickMode::Open, "list", false, false, true},
     {"browse-menu", PickMode::Open, "list", false, false, true, "menu"},
     {"browse-menu-empty", PickMode::Open, "list", false, false, true, "menuEmpty"},
@@ -61,7 +67,41 @@ const Shot kShots[] = {
     // at the size of Arke's hero window: the list's share of the height against Arke's (docs/arke-parity/window.md, W)
     {"browse-wide", PickMode::Open, "list", false, true, true, nullptr, 0, 0, false, true, 1440, 940},
     {"browse-wide-split", PickMode::Open, "list", false, false, true, nullptr, 0, 0, true, false, 1440, 940},
+    // #69: Settings opened from the sidebar's foot with the mouse, 浏览 chosen, 显示隐藏的项目 switched on: each step must
+    // take (the window's page, Picker.showHidden), so a page that takes no input fails the shots
+    {"browse-settings-use", PickMode::Open, "list", false, false, true, "settings-use"},
 };
+
+QQuickItem *findShown(QQuickItem *root, const QString &name)
+{
+    if (!root || !root->isVisible())
+        return nullptr;
+    if (root->objectName() == name)
+        return root;
+    for (QQuickItem *c : root->childItems())
+        if (QQuickItem *f = findShown(c, name))
+            return f;
+    return nullptr;
+}
+
+// a left click in the middle of the item, as the mouse gives it to the window
+bool clickShown(QQuickWindow *w, const QString &name)
+{
+    QQuickItem *it = findShown(w->contentItem(), name);
+    if (!it)
+        return false;
+    // the press and release straight to the control, at its middle: a QMouseEvent sent to the window by hand is
+    // pressed on the control but its release never reaches it (the window's delivery drops the grab of an event that
+    // did not come through the platform), so the click never ends
+    const QPointF local(it->width() / 2, it->height() / 2);
+    const QPointF at = it->mapToScene(local);
+    const QPointF global = w->mapToGlobal(at.toPoint());
+    QMouseEvent press(QEvent::MouseButtonPress, local, at, global, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QMouseEvent release(QEvent::MouseButtonRelease, local, at, global, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(it, &press);
+    QCoreApplication::sendEvent(it, &release);
+    return true;
+}
 
 QVariant plainFilter(const QString &name, const QStringList &globs)
 {
@@ -144,7 +184,7 @@ void Shooter::shoot(int i)
     const PickRequest req = PickRequest::fromOptions(s.mode, QStringLiteral("shooter"), QString(),
                                                      s.directory ? QStringLiteral("选择上传目录") : QString(), o);
     if (s.browse)
-        m_picker->browse(m_folder);
+        m_picker->browse(s.noFolder ? QString() : m_folder);
     else
         m_picker->begin(quint64(i + 1), req);
     if (s.width > 0)
@@ -200,6 +240,39 @@ void Shooter::shoot(int i)
                             QCoreApplication::sendEvent(m_window, &release);
                         }
                     });
+                if (qstrcmp(s.ui, "start") == 0 && (m_picker->folder() != QDir::homePath() || m_window->property("page").toString() != QString())) {
+                    qWarning() << "shot" << s.name << "opened" << m_picker->folder() << "page" << m_window->property("page");
+                    ++m_failures;
+                }
+                if (qstrcmp(s.ui, "settings-use") == 0) {
+                    const bool hiddenBefore = m_picker->showHidden();
+                    if (!clickShown(m_window, QStringLiteral("foot-settings"))) {
+                        qWarning() << "shot" << s.name << "no settings button in the sidebar's foot";
+                        ++m_failures;
+                    }
+                    QTimer::singleShot(300, this, [this, s] {
+                        if (m_window->property("page").toString() != QLatin1String("settings")) {
+                            qWarning() << "shot" << s.name << "the foot's button did not open Settings";
+                            ++m_failures;
+                        }
+                        if (!clickShown(m_window, QStringLiteral("settings-page-Browsing"))) {
+                            qWarning() << "shot" << s.name << "no 浏览 page in Settings";
+                            ++m_failures;
+                        }
+                    });
+                    QTimer::singleShot(700, this, [this, s, hiddenBefore] {
+                        if (!clickShown(m_window, QStringLiteral("setting-show-hidden"))) {
+                            qWarning() << "shot" << s.name << "no 显示隐藏的项目 switch on 浏览";
+                            ++m_failures;
+                        }
+                        QTimer::singleShot(200, this, [this, s, hiddenBefore] {
+                            if (m_picker->showHidden() == hiddenBefore) {
+                                qWarning() << "shot" << s.name << "the switch did not show hidden items";
+                                ++m_failures;
+                            }
+                        });
+                    });
+                }
                 if (qstrcmp(s.ui, "menu") == 0) // open 打开方式, as a Right key on the highlighted row does
                     QTimer::singleShot(300, this, [this] {
                         QKeyEvent press(QEvent::KeyPress, Qt::Key_Right, Qt::NoModifier);
@@ -208,7 +281,8 @@ void Shooter::shoot(int i)
                         QCoreApplication::sendEvent(m_window, &release);
                     });
             }
-            QTimer::singleShot(s.ui || s.viewKey ? 900 : 250, this, [this, i, s] {
+            const bool slow = s.ui && qstrcmp(s.ui, "settings-use") == 0;
+            QTimer::singleShot(slow ? 1400 : s.ui || s.viewKey ? 900 : 250, this, [this, i, s] {
                 const QImage img = m_window->grabWindow();
                 auto *engine = qmlEngine(m_window);
                 qInfo() << "shot" << s.name << "folder" << m_picker->folder() << "rows" << m_picker->files()->rowCount()
@@ -218,6 +292,8 @@ void Shooter::shoot(int i)
                     ++m_failures;
                 if (s.ui)
                     QMetaObject::invokeMethod(m_window, "shotUi", Q_ARG(QVariant, QStringLiteral("close")));
+                if (s.ui && qstrcmp(s.ui, "settings-use") == 0 && Prefs::instance())
+                    Prefs::instance()->reset(QStringLiteral("show_hidden")); // the next shots as before
                 if (s.browse)
                     m_picker->reject();
                 else

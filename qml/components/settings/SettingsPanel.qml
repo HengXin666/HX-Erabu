@@ -21,7 +21,13 @@ Rectangle {
         page: "General"
     }
 
+    // the keys come in with the page (Arke settings_panel.rs:103 escape → CloseSettings in the SettingsPage context):
+    // shown, it takes the focus, so Esc closes it and Tab walks its controls instead of the file list behind it (#69)
+    activeFocusOnTab: false
     Keys.onEscapePressed: root.closeRequested()
+    onVisibleChanged: if (visible) root.forceActiveFocus()
+    // eats the presses and wheel turns that miss a control, so nothing under the page gets them
+    MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onPressed: root.forceActiveFocus(); onWheel: w => w.accepted = true }
 
     RowLayout {
         anchors.fill: parent
@@ -29,8 +35,16 @@ Rectangle {
 
         // ---- the pages (settings_panel.rs nav) ----
         ColumnLayout {
+            // a layout in a layout fills by default: with the page's ListView (no implicit width) the only other filler,
+            // the list of pages took the whole width and the page got 2 px, its rows drawn off to the right (#69)
+            Layout.fillWidth: false
             Layout.preferredWidth: Look.widthForText(240)
             Layout.fillHeight: true
+            // its rows are fixed-height, so its minimum is all of them: without this a window lower than the list of
+            // pages made the whole row that tall, the page's ListView with it, and the page ran off the bottom with
+            // nothing to scroll (#69). It gives way and clips instead; the page beside it scrolls.
+            Layout.minimumHeight: 0
+            clip: true
             Layout.margins: Look.s12
             spacing: Look.s4
             Text {
@@ -51,6 +65,7 @@ Rectangle {
                 model: rows.pages
                 delegate: SidebarItem {
                     required property var modelData
+                    objectName: "settings-page-" + modelData.id
                     Layout.fillWidth: true
                     text: modelData.title
                     iconName: modelData.icon

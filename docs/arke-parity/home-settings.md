@@ -2,6 +2,8 @@
 
 Arke rev df73254。每行 = Arke 一个可见元素/交互/快捷键/状态。设置表由 `scripts/arke/gen_parity_home_settings.py` 从 `scripts/arke/registry.json` 生成 (registry.rs 行号、中文、状态), HX-Erabu 侧文件:行号在生成时查找。主题 (Look) 见 #62。
 
+#69 之后的设置行状态 (哪些接上、哪些因没有代码读而隐藏) 见 [ui-settings.md](ui-settings.md) 第 3 节。
+
 状态: **已补** = 本 PR 做了; **其它区域** = 设置行与存储在本 PR, 读它的行为由该区域 PR 接 (行上注明); **不做** = 附原因 (Linux 上 Arke 也没有, 或 Windows 专属)。
 
 ## 1. 设置行 (crates/app/src/workspace/settings_panel/registry.rs)
