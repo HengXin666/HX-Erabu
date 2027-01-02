@@ -1,0 +1,51 @@
+{
+    "apps": {
+    },
+    "dirs": {
+        "/home/owner/Loli/h/v": {
+            "asc": false,
+            "icon": 88,
+            "sort": "name",
+            "t": 10,
+            "view": "list"
+        }
+    },
+    "ui": {
+        "collapsed": [
+            "network",
+            "favorites"
+        ],
+        "recent": [
+            "/home/owner/Loli/h/v",
+            "/home/owner/Loli/h",
+            "/home/owner/Loli",
+            "/home/owner/Downloads",
+            "/home/owner",
+            "/home",
+            "/srv/p8",
+            "/data/library"
+        ],
+        "session": {
+            "active": 0,
+            "preview": false,
+            "shown": [
+                0,
+                -1
+            ],
+            "tabs": [
+                {
+                    "folder": "/home/owner/Loli/h/v",
+                    "pinned": false
+                }
+            ],
+            "window": {
+                "height": 845,
+                "maximized": false,
+                "width": 1335,
+                "x": 1707,
+                "y": 0
+            }
+        }
+    },
+    "version": 1
+}

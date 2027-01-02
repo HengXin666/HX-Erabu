@@ -166,6 +166,26 @@ Item {
         first.reject();
     }
 
+    // #73: the one-window D-Bus name stays with this process after its window closed; a later start hands its folder
+    // over and exits, so the handed folder must open the window again, not be dropped
+    void handOverAfterCloseOpensTheWindowAgain()
+    {
+        Picker picker(m_dir.filePath(QStringLiteral("views.json")));
+        picker.browse(m_dir.path());
+        picker.reject(); // ×
+        QVERIFY(!picker.active());
+        picker.openInTab(m_sub);
+        QVERIFY(picker.browsing());
+        QVERIFY(picker.active());
+        QCOMPARE(picker.folder(), m_sub);
+        picker.reject();
+        // no folder handed over (the menu entry): the tabs it had come back
+        picker.openInTab(QString());
+        QVERIFY(picker.browsing());
+        QCOMPARE(picker.folder(), m_sub);
+        picker.reject();
+    }
+
     void pickAcceptsInsteadOfOpening()
     {
         Picker picker(m_dir.filePath(QStringLiteral("views.json")));
